@@ -1,4 +1,5 @@
-import type { ImageAsset, ImageItem, Panel, Project, Bubble } from './types';
+import type { ImageAsset, ImageItem, Panel, Project, Bubble, PanelTopology } from './types';
+import { validatePanelTopology } from './topology';
 
 export function splitPanelImagePlacements(
   images: ImageItem[],
@@ -32,6 +33,14 @@ export function normalizeProject(input: unknown): Project {
   const panels = input.panels as Panel[];
   const bubbles = input.bubbles as Bubble[];
   const sourceImages = input.images as ImageItem[];
+  let topology: PanelTopology | undefined;
+  if (input.version === 2 && input.topology !== undefined) {
+    if (!isRecord(input.topology) || !Array.isArray(input.topology.vertices) || !Array.isArray(input.topology.boundaries) || !Array.isArray(input.topology.edges) || !Array.isArray(input.topology.halfEdges) || !Array.isArray(input.topology.faces) || !isRecord(input.topology.page)) {
+      throw new Error('コマ境界データが不正です');
+    }
+    topology = input.topology as unknown as PanelTopology;
+    if (validatePanelTopology(topology).length) throw new Error('コマ境界データの整合性がありません');
+  }
   if (!Number.isFinite(page.width) || !Number.isFinite(page.height) ||
       (page.background !== 'white' && page.background !== 'transparent')) {
     throw new Error('ページ設定が不正です');
@@ -66,5 +75,6 @@ export function normalizeProject(input: unknown): Project {
     assets,
     images,
     bubbles,
+    ...(topology ? { topology } : {}),
   };
 }
