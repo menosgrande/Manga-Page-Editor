@@ -1,5 +1,22 @@
 import type { ImageAsset, ImageItem, Panel, Project, Bubble } from './types';
 
+export function splitPanelImagePlacements(
+  images: ImageItem[],
+  sourcePanelId: string,
+  leftPanelId: string,
+  rightPanelId: string,
+  createId: () => string = () => crypto.randomUUID(),
+): ImageItem[] {
+  const next = [...images];
+  for (const image of images.filter((item) => item.panelId === sourcePanelId)) {
+    const index = next.findIndex((item) => item.id === image.id);
+    if (index >= 0) next[index] = { ...image, panelId: leftPanelId };
+    next.push({ ...image, id: createId(), panelId: rightPanelId });
+  }
+  return next;
+}
+
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
