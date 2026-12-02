@@ -1,0 +1,392 @@
+import type { Panel, Point } from './types';
+
+export type TopologyVertex = {
+  id: string;
+  x: number;
+  y: number;
+  boundaryIds: string[];
+};
+
+export type TopologyBoundary = {
+  id: string;
+  normal: Point;
+  offset: number;
+  axis: 'vertical' | 'horizontal' | 'diagonal';
+  fixed: boolean;
+  edgeIds: string[];
+};
+
+export type TopologyEdge = {
+  id: string;
+  startVertexId: string;
+  endVertexId: string;
+  boundaryId: string;
+  strokeWidth: number;
+  kind: 'panel-border' | 'page-border';
+  halfEdgeIds: string[];
+};
+
+export type TopologyHalfEdge = {
+  id: string;
+  edgeId: string;
+  originVertexId: string;
+  twinId: string | null;
+  nextId: string;
+  faceId: string;
+};
+
+export type TopologyFace = {
+  id: string;
+  panelId: string;
+  outerHalfEdgeId: string;
+};
+
+export type PanelTopology = {
+  version: 1;
+  vertices: TopologyVertex[];
+  boundaries: TopologyBoundary[];
+  edges: TopologyEdge[];
+  halfEdges: TopologyHalfEdge[];
+  faces: TopologyFace[];
+};
+
+export type TopologyIssue = {
+  code: string;
+  message: string;
+  elementId?: string;
+};
+
+export type TopologyBuildResult = {
+  topology: PanelTopology;
+  issues: TopologyIssue[];
+};
+
+const EPSILON = 1e-5;
+const KEY_PRECISION = 1e4;
+
+function pointKey(p: Point): string {
+  return Math.round(p.x * KEY_PRECISION) + ':' + Math.round(p.y * KEY_PRECISION);
+}
+
+function lineFor(a: Point, b: Point) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  if (length < EPSILON) return null;
+  let nx = -dy / length;
+  let ny = dx / length;
+  if (nx < -EPSILON || (Math.abs(nx) <= EPSILON && ny < 0)) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const offset = nx * a.x + ny * a.y;
+  const qx = Math.round(nx * KEY_PRECISION) / KEY_PRECISION;
+  const qy = Math.round(ny * KEY_PRECISION) / KEY_PRECISION;
+  const qo = Math.round(offset * KEY_PRECISION) / KEY_PRECISION;
+  const id = 'boundary:' + qx + ':' + qy + ':' + qo;
+  return { id, normal: { x: nx, y: ny }, offset };
+}
+
+function isPageBorder(a: Point, b: Point, width: number, height: number): boolean {
+  return (
+    (Math.abs(a.x) <= EPSILON && Math.abs(b.x) <= EPSILON) ||
+    (Math.abs(a.x - width) <= EPSILON && Math.abs(b.x - width) <= EPSILON) ||
+    (Math.abs(a.y) <= EPSILON && Math.abs(b.y) <= EPSILON) ||
+    (Math.abs(a.y - height) <= EPSILON && Math.abs(b.y - height) <= EPSILON)
+  );
+}
+
+function pointsOnSegment(a: Point, b: Point, points: Point[]): Point[] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length2 = dx * dx + dy * dy;
+  if (length2 < EPSILON * EPSILON) return [];
+  return points
+    .map((p) => {
+      const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2;
+      const px = a.x + t * dx;
+      const py = a.y + t * dy;
+      const distance = Math.hypot(p.x - px, p.y - py);
+      return { point: p, t, distance };
+    })
+    .filter((item) => item.t >= -EPSILON && item.t <= 1 + EPSILON && item.distance <= EPSILON)
+    .sort((left, right) => left.t - right.t)
+    .map((item) => item.point);
+}
+
+export function buildPanelTopology(
+  panels: Panel[],
+  page: { width: number; height: number },
+): TopologyBuildResult {
+  const issues: TopologyIssue[] = [];
+  const uniquePoints = new Map<string, Point>();
+  for (const panel of panels) {
+    for (const point of panel.points) uniquePoints.set(pointKey(point), point);
+  }
+  const allPoints = Array.from(uniquePoints.values());
+  const vertices = new Map<string, TopologyVertex>();
+  const boundaries = new Map<string, TopologyBoundary>();
+  const edges = new Map<string, TopologyEdge>();
+  const halfEdges: TopologyHalfEdge[] = [];
+  const faces: TopologyFace[] = [];
+
+  const getVertex = (point: Point): TopologyVertex => {
+    const key = pointKey(point);
+    let vertex = vertices.get(key);
+    if (!vertex) {
+      vertex = { id: 'vertex:' + key, x: point.x, y: point.y, boundaryIds: [] };
+      vertices.set(key, vertex);
+    }
+    return vertex;
+  };
+
+  for (const panel of panels) {
+    if (panel.points.length < 3) {
+      issues.push({ code: 'invalid-panel', message: 'コマの頂点が3点未満です', elementId: panel.id });
+      continue;
+    }
+    const faceId = 'face:' + panel.id;
+    const faceHalfEdges: TopologyHalfEdge[] = [];
+
+    for (let i = 0; i < panel.points.length; i++) {
+      const a = panel.points[i];
+      const b = panel.points[(i + 1) % panel.points.length];
+      const line = lineFor(a, b);
+      if (!line) {
+        issues.push({ code: 'zero-length-edge', message: '長さゼロの辺があります', elementId: panel.id });
+        continue;
+      }
+
+      let boundary = boundaries.get(line.id);
+      if (!boundary) {
+        const vertical = Math.abs(line.normal.x) > 1 - 1e-4;
+        const horizontal = Math.abs(line.normal.y) > 1 - 1e-4;
+        boundary = {
+          id: line.id,
+          normal: line.normal,
+          offset: line.offset,
+          axis: vertical ? 'vertical' : horizontal ? 'horizontal' : 'diagonal',
+          fixed: isPageBorder(a, b, page.width, page.height),
+          edgeIds: [],
+        };
+        boundaries.set(line.id, boundary);
+      }
+
+      const splitPoints = pointsOnSegment(a, b, allPoints);
+      for (let j = 0; j < splitPoints.length - 1; j++) {
+        const start = getVertex(splitPoints[j]);
+        const end = getVertex(splitPoints[j + 1]);
+        if (start.id === end.id) continue;
+        if (!start.boundaryIds.includes(line.id)) start.boundaryIds.push(line.id);
+        if (!end.boundaryIds.includes(line.id)) end.boundaryIds.push(line.id);
+
+        const ordered = start.id < end.id ? [start, end] : [end, start];
+        const edgeId = 'edge:' + ordered[0].id + '|' + ordered[1].id;
+        let edge = edges.get(edgeId);
+        if (!edge) {
+          edge = {
+            id: edgeId,
+            startVertexId: ordered[0].id,
+            endVertexId: ordered[1].id,
+            boundaryId: line.id,
+            strokeWidth: panel.strokeWidth,
+            kind: boundary.fixed ? 'page-border' : 'panel-border',
+            halfEdgeIds: [],
+          };
+          edges.set(edgeId, edge);
+          boundary.edgeIds.push(edgeId);
+        } else if (edge.boundaryId !== line.id) {
+          issues.push({ code: 'edge-boundary-conflict', message: '同じ辺に異なる境界が割り当てられています', elementId: edgeId });
+        }
+
+        const halfEdgeId = 'half:' + panel.id + ':' + i + ':' + j;
+        const halfEdge: TopologyHalfEdge = {
+          id: halfEdgeId,
+          edgeId,
+          originVertexId: start.id,
+          twinId: null,
+          nextId: '',
+          faceId,
+        };
+        edge.halfEdgeIds.push(halfEdgeId);
+        faceHalfEdges.push(halfEdge);
+      }
+    }
+
+    if (faceHalfEdges.length < 3) {
+      issues.push({ code: 'incomplete-face', message: 'コマの境界を構築できません', elementId: panel.id });
+      continue;
+    }
+    for (let i = 0; i < faceHalfEdges.length; i++) {
+      faceHalfEdges[i].nextId = faceHalfEdges[(i + 1) % faceHalfEdges.length].id;
+      halfEdges.push(faceHalfEdges[i]);
+    }
+    faces.push({ id: faceId, panelId: panel.id, outerHalfEdgeId: faceHalfEdges[0].id });
+  }
+
+  for (const edge of edges.values()) {
+    if (edge.halfEdgeIds.length > 2) {
+      issues.push({ code: 'non-manifold-edge', message: '3つ以上のコマが同じ辺を共有しています', elementId: edge.id });
+    }
+    if (edge.halfEdgeIds.length === 2) {
+      const first = halfEdges.find((item) => item.id === edge.halfEdgeIds[0]);
+      const second = halfEdges.find((item) => item.id === edge.halfEdgeIds[1]);
+      if (first && second) {
+        first.twinId = second.id;
+        second.twinId = first.id;
+        if (first.originVertexId === second.originVertexId) {
+          issues.push({ code: 'same-direction-twins', message: '共有辺の向きが一致しています', elementId: edge.id });
+        }
+      }
+    }
+  }
+
+  const topology: PanelTopology = {
+    version: 1,
+    vertices: Array.from(vertices.values()),
+    boundaries: Array.from(boundaries.values()),
+    edges: Array.from(edges.values()),
+    halfEdges,
+    faces,
+  };
+  issues.push(...validatePanelTopology(topology));
+  return { topology, issues };
+}
+
+export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] {
+  const issues: TopologyIssue[] = [];
+  const vertexIds = new Set(topology.vertices.map((item) => item.id));
+  const edgeIds = new Set(topology.edges.map((item) => item.id));
+  const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
+  const faceIds = new Set(topology.faces.map((item) => item.id));
+  const boundaryIds = new Set(topology.boundaries.map((item) => item.id));
+
+  for (const edge of topology.edges) {
+    if (!vertexIds.has(edge.startVertexId) || !vertexIds.has(edge.endVertexId)) {
+      issues.push({ code: 'missing-edge-vertex', message: '辺の頂点が存在しません', elementId: edge.id });
+    }
+    if (!boundaryIds.has(edge.boundaryId)) {
+      issues.push({ code: 'missing-edge-boundary', message: '辺の境界が存在しません', elementId: edge.id });
+    }
+    if (edge.halfEdgeIds.length < 1 || edge.halfEdgeIds.length > 2) {
+      issues.push({ code: 'invalid-edge-incidence', message: '辺に接続する面の数が不正です', elementId: edge.id });
+    }
+  }
+
+  for (const halfEdge of topology.halfEdges) {
+    if (!edgeIds.has(halfEdge.edgeId) || !vertexIds.has(halfEdge.originVertexId) || !faceIds.has(halfEdge.faceId)) {
+      issues.push({ code: 'dangling-half-edge', message: 'HalfEdgeの参照先が存在しません', elementId: halfEdge.id });
+    }
+    const next = halfEdgeMap.get(halfEdge.nextId);
+    if (!next || next.faceId !== halfEdge.faceId) {
+      issues.push({ code: 'invalid-next', message: 'nextが同じ面のHalfEdgeを参照していません', elementId: halfEdge.id });
+    }
+    if (halfEdge.twinId) {
+      const twin = halfEdgeMap.get(halfEdge.twinId);
+      if (!twin || twin.twinId !== halfEdge.id || twin.edgeId !== halfEdge.edgeId) {
+        issues.push({ code: 'invalid-twin', message: 'twin参照が相互になっていません', elementId: halfEdge.id });
+      }
+    }
+  }
+
+  for (const face of topology.faces) {
+    const visited = new Set<string>();
+    let current = halfEdgeMap.get(face.outerHalfEdgeId);
+    while (current && !visited.has(current.id) && visited.size <= topology.halfEdges.length) {
+      visited.add(current.id);
+      current = halfEdgeMap.get(current.nextId);
+      if (current?.id === face.outerHalfEdgeId) break;
+    }
+    if (!current || current.id !== face.outerHalfEdgeId || visited.size < 3) {
+      issues.push({ code: 'invalid-face-loop', message: 'コマの境界ループが閉じていません', elementId: face.id });
+    }
+  }
+
+  for (const boundary of topology.boundaries) {
+    for (const edgeId of boundary.edgeIds) {
+      const edge = topology.edges.find((item) => item.id === edgeId);
+      if (!edge || edge.boundaryId !== boundary.id) {
+        issues.push({ code: 'invalid-boundary-edge', message: '境界と辺の対応が不正です', elementId: boundary.id });
+      }
+    }
+  }
+  return issues;
+}
+
+function intersectBoundaries(a: TopologyBoundary, b: TopologyBoundary): Point | null {
+  const determinant = a.normal.x * b.normal.y - a.normal.y * b.normal.x;
+  if (Math.abs(determinant) < EPSILON) return null;
+  return {
+    x: (a.offset * b.normal.y - a.normal.y * b.offset) / determinant,
+    y: (a.normal.x * b.offset - a.offset * b.normal.x) / determinant,
+  };
+}
+
+export type BoundaryMoveResult =
+  | { ok: true; topology: PanelTopology }
+  | { ok: false; reason: string };
+
+export function moveTopologyBoundary(
+  source: PanelTopology,
+  boundaryId: string,
+  distance: number,
+): BoundaryMoveResult {
+  const selected = source.boundaries.find((item) => item.id === boundaryId);
+  if (!selected) return { ok: false, reason: '移動対象の境界がありません' };
+  if (selected.fixed) return { ok: false, reason: 'ページ外周は移動できません' };
+  if (!Number.isFinite(distance)) return { ok: false, reason: '移動量が不正です' };
+
+  const topology: PanelTopology = {
+    version: 1,
+    vertices: source.vertices.map((item) => ({ ...item, boundaryIds: [...item.boundaryIds] })),
+    boundaries: source.boundaries.map((item) => ({ ...item, normal: { ...item.normal }, edgeIds: [...item.edgeIds] })),
+    edges: source.edges.map((item) => ({ ...item, halfEdgeIds: [...item.halfEdgeIds] })),
+    halfEdges: source.halfEdges.map((item) => ({ ...item })),
+    faces: source.faces.map((item) => ({ ...item })),
+  };
+  const moving = topology.boundaries.find((item) => item.id === boundaryId)!;
+  moving.offset += distance;
+
+  const boundaryMap = new Map(topology.boundaries.map((item) => [item.id, item]));
+  for (const vertex of topology.vertices) {
+    if (!vertex.boundaryIds.includes(boundaryId)) continue;
+    const constraints = vertex.boundaryIds
+      .map((id) => boundaryMap.get(id))
+      .filter((item): item is TopologyBoundary => Boolean(item));
+    let point: Point | null = null;
+    for (let i = 0; i < constraints.length && !point; i++) {
+      for (let j = i + 1; j < constraints.length && !point; j++) {
+        point = intersectBoundaries(constraints[i], constraints[j]);
+      }
+    }
+    if (!point) return { ok: false, reason: '境界の交点を一意に計算できません' };
+    for (const constraint of constraints) {
+      const error = Math.abs(constraint.normal.x * point.x + constraint.normal.y * point.y - constraint.offset);
+      if (error > 0.01) return { ok: false, reason: '複数の境界拘束を同時に満たせません' };
+    }
+    vertex.x = point.x;
+    vertex.y = point.y;
+  }
+
+  const issues = validatePanelTopology(topology);
+  if (issues.length) return { ok: false, reason: issues[0].message };
+  return { ok: true, topology };
+}
+
+export function topologyToPanels(topology: PanelTopology, strokeWidth = 5): Panel[] {
+  const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
+  const vertexMap = new Map(topology.vertices.map((item) => [item.id, item]));
+  return topology.faces.map((face) => {
+    const points: Point[] = [];
+    const visited = new Set<string>();
+    let current = halfEdgeMap.get(face.outerHalfEdgeId);
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id);
+      const vertex = vertexMap.get(current.originVertexId);
+      if (vertex) points.push({ x: vertex.x, y: vertex.y });
+      current = halfEdgeMap.get(current.nextId);
+      if (current?.id === face.outerHalfEdgeId) break;
+    }
+    return { id: face.panelId, points, strokeWidth };
+  });
+}
