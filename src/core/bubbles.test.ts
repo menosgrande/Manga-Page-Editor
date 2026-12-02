@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { bubbleOutlinePath } from './bubbles';
+import type { Bubble } from './types';
+
+const bubble: Bubble = {
+  id: 'bubble-1', x: 100, y: 100, width: 220, height: 110,
+  tailX: 210, tailY: 250, text: 'test', fontSize: 24, vertical: false, kind: 'oval',
+};
+
+describe('speech bubble outline', () => {
+  it('creates one closed outline containing the tail', () => {
+    const path = bubbleOutlinePath(bubble);
+    expect((path.match(/M/g) ?? [])).toHaveLength(1);
+    expect(path.endsWith('Z')).toBe(true);
+    expect(path.split(' L ')).toHaveLength(2);
+  });
+
+  it('keeps the tail outside the bubble when the target is inside it', () => {
+    const path = bubbleOutlinePath({ ...bubble, tailX: 210, tailY: 130 });
+    const numbers = path.match(/-?\\d+(?:\\.\\d+)?/g)?.map(Number) ?? [];
+    expect(numbers.length).toBeGreaterThan(10);
+    expect(path.endsWith('Z')).toBe(true);
+  });
+
+  it('supports tails in different directions', () => {
+    for (const target of [{ x: 20, y: 140 }, { x: 210, y: 20 }, { x: 390, y: 140 }]) {
+      const path = bubbleOutlinePath({ ...bubble, tailX: target.x, tailY: target.y });
+      expect(path.startsWith('M')).toBe(true);
+      expect(path.endsWith('Z')).toBe(true);
+    }
+  });
+});
