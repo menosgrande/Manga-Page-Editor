@@ -1,0 +1,120 @@
+import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { clipPolygon, pointsToPath, polygonArea } from './core/geometry';
+import { PAGE_H, PAGE_W, uid, type Bubble, type ImageItem, type Panel, type Point, type Project } from './core/types';
+
+const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0},{x:PAGE_W,y:PAGE_H},{x:0,y:PAGE_H}], strokeWidth: 5 };
+type Tool = 'select'|'split'|'image'|'bubble'|'text';
+type Snapshot = { panels:Panel[]; images:ImageItem[]; bubbles:Bubble[] };
+
+export default function App() {
+  const [tool,setTool] = useState<Tool>('select');
+  const [panels,setPanels] = useState<Panel[]>([initialPanel]);
+  const [images,setImages] = useState<ImageItem[]>([]);
+  const [bubbles,setBubbles] = useState<Bubble[]>([]);
+  const [selected,setSelected] = useState<string|null>(null);
+  const [background,setBackground] = useState<'white'|'transparent'>('white');
+  const [zoom,setZoom] = useState(.62);
+  const [history,setHistory] = useState<Snapshot[]>([]);
+  const [future,setFuture] = useState<Snapshot[]>([]);
+  const [splitStart,setSplitStart] = useState<Point|null>(null);
+  const [splitEnd,setSplitEnd] = useState<Point|null>(null);
+  const [notice,setNotice] = useState('準備完了');
+  const svgRef = useRef<SVGSVGElement>(null);
+  const imageRef = useRef<HTMLInputElement>(null);
+  const projectRef = useRef<HTMLInputElement>(null);
+  const dragRef = useRef<{id:string;start:Point;x:number;y:number;before:Snapshot}|null>(null);
+  const snapshot = ():Snapshot => ({panels,images,bubbles});
+  const commit = (next:Snapshot) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setPanels(next.panels); setImages(next.images); setBubbles(next.bubbles); };
+  const project:Project = useMemo(()=>({version:1,page:{width:PAGE_W,height:PAGE_H,background},panels,images,bubbles}),[background,panels,images,bubbles]);
+  const point = (e:PointerEvent<SVGSVGElement>):Point => {
+    const svg=svgRef.current; if(!svg) return {x:0,y:0};
+    const p=svg.createSVGPoint(); p.x=e.clientX; p.y=e.clientY;
+    const matrix=svg.getScreenCTM(); if(!matrix) return {x:0,y:0};
+    const q=p.matrixTransform(matrix.inverse()); return {x:q.x,y:q.y};
+  };
+  const split = (a:Point,b:Point) => {
+    if(Math.hypot(b.x-a.x,b.y-a.y)<35){setNotice('分割線が短すぎます');return;}
+    let changed=false; const next:Panel[]=[];
+    for(const panel of panels){
+      const left=clipPolygon(panel.points,a,b,true),right=clipPolygon(panel.points,a,b,false);
+      if(left.length>=3&&right.length>=3&&polygonArea(left)>1500&&polygonArea(right)>1500){
+        next.push({...panel,id:uid(),points:left},{...panel,id:uid(),points:right}); changed=true;
+      } else next.push(panel);
+    }
+    if(changed){commit({panels:next,images,bubbles});setNotice('コマを分割しました');}
+    else setNotice('分割線がコマを適切に横切っていません');
+  };
+  const onDown = (e:PointerEvent<SVGSVGElement>) => {
+    const p=point(e);
+    if(tool==='split'){setSplitStart(p);e.currentTarget.setPointerCapture(e.pointerId);return;}
+    if(tool==='bubble'||tool==='text'){
+      const isText=tool==='text';
+      const b:Bubble={id:uid(),x:p.x-(isText?90:115),y:p.y-(isText?30:55),width:isText?180:230,height:isText?60:110,tailX:p.x,tailY:p.y+(isText?60:125),text:isText?'テキスト':'セリフを入力',fontSize:isText?30:28,vertical:false,kind:'oval'};
+      commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setTool('select');return;
+    }
+    if(tool==='image'){imageRef.current?.click();return;}
+    setSelected(null);
+  };
+  const addImage = (file:File) => {
+    const reader=new FileReader();
+    reader.onload=()=>{const img=new Image();img.onload=()=>{
+      const w=Math.min(420,img.width),h=Math.min(w*img.height/img.width,620);
+      const item:ImageItem={id:uid(),src:String(reader.result),name:file.name,x:190,y:210,width:w,height:h,rotation:0,panelId:null,opacity:1};
+      commit({panels,images:[...images,item],bubbles});setSelected(item.id);setTool('select');setNotice(file.name+' を追加しました');
+    };img.src=String(reader.result);};reader.readAsDataURL(file);
+  };
+  const beginDrag = (e:PointerEvent<SVGGElement>,id:string,x:number,y:number) => {
+    e.stopPropagation();setSelected(id);
+    const p=svgRef.current?.createSVGPoint();
+    if(!p||!svgRef.current)return;
+    p.x=e.clientX;p.y=e.clientY;const m=svgRef.current.getScreenCTM();if(!m)return;
+    const q=p.matrixTransform(m.inverse());dragRef.current={id,start:{x:q.x,y:q.y},x,y,before:snapshot()};
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onMove = (e:PointerEvent<SVGSVGElement>) => {
+    const p=point(e);
+    if(tool==='split'&&splitStart){setSplitEnd(p);return;}
+    const d=dragRef.current;if(!d)return;
+    const dx=p.x-d.start.x,dy=p.y-d.start.y;
+    setImages(v=>v.map(i=>i.id===d.id?{...i,x:d.x+dx,y:d.y+dy}:i));
+    setBubbles(v=>v.map(b=>b.id===d.id?{...b,x:d.x+dx,y:d.y+dy,tailX:b.tailX+dx,tailY:b.tailY+dy}:b));
+  };
+  const onUp = (e:PointerEvent<SVGSVGElement>) => {
+    if(tool==='split'&&splitStart){split(splitStart,point(e));setSplitStart(null);setSplitEnd(null);}
+    if(dragRef.current){setHistory(h=>[...h.slice(-49),dragRef.current!.before]);setFuture([]);dragRef.current=null;}
+  };
+  const undo=()=>{if(!history.length)return;const prev=history[history.length-1];setFuture(f=>[snapshot(),...f]);setHistory(h=>h.slice(0,-1));setPanels(prev.panels);setImages(prev.images);setBubbles(prev.bubbles);};
+  const redo=()=>{if(!future.length)return;const next=future[0];setHistory(h=>[...h,snapshot()]);setFuture(f=>f.slice(1));setPanels(next.panels);setImages(next.images);setBubbles(next.bubbles);};
+  const remove=()=>{if(!selected)return;commit({panels,images:images.filter(i=>i.id!==selected),bubbles:bubbles.filter(b=>b.id!==selected)});setSelected(null);};
+  const download=(blob:Blob,name:string)=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);};
+  const save=()=>download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'manga-project.json');
+  const load=(file:File)=>{const r=new FileReader();r.onload=()=>{try{const p=JSON.parse(String(r.result)) as Project;if(p.version!==1||!p.panels||!p.images||!p.bubbles)throw Error();setPanels(p.panels);setImages(p.images);setBubbles(p.bubbles);setBackground(p.page.background);setHistory([]);setFuture([]);setSelected(null);setNotice('プロジェクトを読み込みました');}catch{setNotice('プロジェクトを読み込めませんでした');}};r.readAsText(file);};
+  const exportPng=()=>{if(!svgRef.current)return;const clone=svgRef.current.cloneNode(true) as SVGSVGElement;clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width',String(PAGE_W));clone.setAttribute('height',String(PAGE_H));clone.querySelectorAll('.editor-only').forEach(n=>n.remove());const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=PAGE_W*2;c.height=PAGE_H*2;const ctx=c.getContext('2d');if(!ctx)return;if(background==='white'){ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);}ctx.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{if(b)download(b,'manga-page.png');URL.revokeObjectURL(url);},'image/png');};img.onerror=()=>{URL.revokeObjectURL(url);setNotice('PNG出力に失敗しました');};img.src=url;};
+  const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected);
+  const updateBubble=(patch:Partial<Bubble>)=>bubble&&setBubbles(v=>v.map(b=>b.id===bubble.id?{...b,...patch}:b));
+  const updateImage=(key:keyof ImageItem,value:number)=>image&&setImages(v=>v.map(i=>i.id===image.id?{...i,[key]:value}:i));
+  return <div className="app-shell">
+    <header className="topbar"><div className="brand"><div className="brand-mark">M</div><div><strong>Manga Page Editor</strong><small>AI image comic workspace</small></div></div><div className="top-actions">
+      <button onClick={undo} disabled={!history.length} title="元に戻す"><Undo2 size={16}/></button><button onClick={redo} disabled={!future.length} title="やり直す"><Redo2 size={16}/></button><button onClick={()=>projectRef.current?.click()}><FolderOpen size={16}/> 開く</button><button onClick={save}><ArrowDownToLine size={16}/> 保存</button><button className="primary" onClick={exportPng}><FileImage size={16}/> PNG出力</button>
+    </div></header>
+    <div className="workspace">
+      <aside className="toolrail"><div className="rail-label">編集ツール</div><Tool active={tool==='select'} icon={<MousePointer2/>} label="選択" onClick={()=>setTool('select')}/><Tool active={tool==='split'} icon={<Scissors/>} label="コマ分割" onClick={()=>setTool('split')}/><Tool active={tool==='image'} icon={<ImagePlus/>} label="画像追加" onClick={()=>setTool('image')}/><Tool active={tool==='bubble'} icon={<MessageCircle/>} label="吹き出し" onClick={()=>setTool('bubble')}/><Tool active={tool==='text'} icon={<Type/>} label="テキスト" onClick={()=>setTool('text')}/><div className="rail-spacer"/><button className="rail-tool" onClick={()=>setZoom(z=>Math.min(1.2,z+.08))}><ZoomIn/><span>拡大</span></button><button className="rail-tool" onClick={()=>setZoom(z=>Math.max(.28,z-.08))}><ZoomOut/><span>縮小</span></button></aside>
+      <main className="canvas-area"><div className="canvas-toolbar"><div><span className="crumb">ページ 01</span><span className="canvas-meta">{PAGE_W} × {PAGE_H} px</span></div><div className="canvas-controls"><button onClick={()=>setBackground(v=>v==='white'?'transparent':'white')}><Circle size={14}/> 背景：{background==='white'?'白':'透明'}</button><span>{Math.round(zoom*100)}%</span></div></div>
+        <div className="canvas-scroll"><div className="page-wrap" style={{width:PAGE_W*zoom,height:PAGE_H*zoom}}><svg ref={svgRef} className="page-svg" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} style={{width:PAGE_W*zoom,height:PAGE_H*zoom,cursor:tool==='split'?'crosshair':'default'}} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={()=>{dragRef.current=null;setSplitStart(null);setSplitEnd(null);}}>
+          <defs>{panels.map(p=><clipPath id={`clip-${p.id}`} key={p.id}><path d={pointsToPath(p.points)}/></clipPath>)}</defs><rect width={PAGE_W} height={PAGE_H} fill={background==='white'?'#fff':'transparent'} pointerEvents="none"/>
+          {images.map(im=><g key={im.id} clipPath={im.panelId?`url(#clip-${im.panelId})`:undefined} opacity={im.opacity} onPointerDown={e=>beginDrag(e,im.id,im.x,im.y)} className={selected===im.id?'selected-object':''}><image href={im.src} x={im.x} y={im.y} width={im.width} height={im.height} preserveAspectRatio="xMidYMid meet" transform={`rotate(${im.rotation} ${im.x+im.width/2} ${im.y+im.height/2})`}/>{selected===im.id&&<rect className="selection-box" x={im.x} y={im.y} width={im.width} height={im.height} fill="none"/>}</g>)}
+          {panels.map(p=><path key={p.id} d={pointsToPath(p.points)} fill="none" stroke="#20242b" strokeWidth={p.strokeWidth} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" pointerEvents="none"/>)}
+          {bubbles.map(b=><g key={b.id} onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)}><path d={`M ${b.x+b.width*.35} ${b.y+b.height*.88} Q ${b.tailX} ${b.tailY} ${b.x+b.width*.53} ${b.y+b.height*.88}`} fill="#fff" stroke="#17191d" strokeWidth="3"/><ellipse cx={b.x+b.width/2} cy={b.y+b.height/2} rx={b.width/2} ry={b.height/2} fill="#fff" stroke="#17191d" strokeWidth="3"/>{b.vertical?<text x={b.x+b.width/2} y={b.y+22} textAnchor="middle" fontSize={b.fontSize} writingMode="vertical-rl">{b.text}</text>:<foreignObject x={b.x+12} y={b.y+8} width={b.width-24} height={b.height-16}><div xmlns="http://www.w3.org/1999/xhtml" className="bubble-text" style={{fontSize:b.fontSize}}>{b.text}</div></foreignObject>}{selected===b.id&&<ellipse className="selection-box" cx={b.x+b.width/2} cy={b.y+b.height/2} rx={b.width/2+5} ry={b.height/2+5} fill="none"/>}</g>)}
+          {splitStart&&splitEnd&&<line className="editor-only" x1={splitStart.x} y1={splitStart.y} x2={splitEnd.x} y2={splitEnd.y} stroke="#d84e55" strokeWidth="3" strokeDasharray="9 6"/>}
+        </svg></div></div><footer className="statusbar"><span className="status-dot"/>{notice}<span className="status-right">Ctrl/Cmd + Z：元に戻す　|　Delete：削除</span></footer>
+      </main>
+      <aside className="inspector"><div className="inspector-head"><div><strong>プロパティ</strong><small>選択中の要素を編集</small></div><Layers size={18}/></div>
+        {bubble?<><section className="property-section"><label>セリフ</label><textarea value={bubble.text} onChange={e=>updateBubble({text:e.target.value})}/><div className="field-row"><label>文字サイズ</label><input type="number" min="8" max="96" value={bubble.fontSize} onChange={e=>updateBubble({fontSize:Number(e.target.value)})}/></div><label className="check-row"><input type="checkbox" checked={bubble.vertical} onChange={e=>updateBubble({vertical:e.target.checked})}/> 縦書き</label></section><section className="property-section"><label>形状</label><div className="segmented"><button className={bubble.kind==='oval'?'chosen':''} onClick={()=>updateBubble({kind:'oval'})}>楕円</button><button className={bubble.kind==='shout'?'chosen':''} onClick={()=>updateBubble({kind:'shout'})}>叫び</button></div><p className="hint">輪郭・トゲの詳細編集は今後の実装対象です。</p></section></>:image?<section className="property-section"><label>画像</label><div className="file-name">{image.name}</div>{(['x','y','width','height','rotation'] as const).map(k=><div className="field-row" key={k}><label>{{x:'X位置',y:'Y位置',width:'幅',height:'高さ',rotation:'回転'}[k]}</label><input type="number" value={Math.round(image[k])} onChange={e=>updateImage(k,Number(e.target.value))}/></div>)}</section>:<div className="empty-inspector"><Layers size={28}/><strong>要素が選択されていません</strong><p>画像や吹き出しを選択すると、編集項目が表示されます。</p></div>}
+        <div className="property-bottom"><button className="delete-button" onClick={remove} disabled={!selected}><Trash2 size={15}/> 選択要素を削除</button></div>
+      </aside>
+    </div>
+    <input ref={projectRef} type="file" accept="application/json,.json" hidden onChange={e=>{const f=e.target.files?.[0];if(f)load(f);e.currentTarget.value='';}}/><input ref={imageRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];if(f)addImage(f);e.currentTarget.value='';}}/>
+  </div>;
+}
+function Tool({active,icon,label,onClick}:{active:boolean;icon:ReactNode;label:string;onClick:()=>void}){return <button className={`rail-tool ${active?'active':''}`} onClick={onClick}>{icon}<span>{label}</span></button>;}
