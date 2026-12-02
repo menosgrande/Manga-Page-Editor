@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { clipPolygon, pointsToPath, polygonArea } from './core/geometry';
 import { buildPanelTopology, moveTopologyBoundary, topologyToPanels, type PanelTopology } from './core/topology';
@@ -170,6 +170,7 @@ export default function App() {
   const undo=()=>{if(!history.length)return;const prev=history[history.length-1];setFuture(f=>[snapshot(),...f]);setHistory(h=>h.slice(0,-1));restorePanels(prev.panels);setImages(prev.images);setBubbles(prev.bubbles);};
   const redo=()=>{if(!future.length)return;const next=future[0];setHistory(h=>[...h,snapshot()]);setFuture(f=>f.slice(1));restorePanels(next.panels);setImages(next.images);setBubbles(next.bubbles);};
   const remove=()=>{if(!selected)return;commit({panels,images:images.filter(i=>i.id!==selected),bubbles:bubbles.filter(b=>b.id!==selected)});setSelected(null);};
+  useEffect(()=>{const onKeyDown=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const editing=target?.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target?.tagName??'');if(editing)return;const mod=event.ctrlKey||event.metaKey;if(mod&&event.key.toLowerCase()==='z'){event.preventDefault();if(event.shiftKey)redo();else undo();return;}if(mod&&event.key.toLowerCase()==='y'){event.preventDefault();redo();return;}if((event.key==='Delete'||event.key==='Backspace')&&selected){event.preventDefault();remove();}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[undo,redo,remove,selected]);
   const download=(blob:Blob,name:string)=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);};
   const save=()=>download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'manga-project.json');
   const load=(file:File)=>{const r=new FileReader();r.onload=()=>{try{const p=normalizeProject(JSON.parse(String(r.result)));setAssets(p.assets);restorePanels(p.panels);setImages(p.images);setBubbles(p.bubbles);setBackground(p.page.background);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setNotice('プロジェクトを読み込みました');}catch{setNotice('プロジェクトを読み込めませんでした');}};r.readAsText(file);};
