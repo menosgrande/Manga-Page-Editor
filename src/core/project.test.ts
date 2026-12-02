@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeProject } from './project';
+import { normalizeProject, splitPanelImagePlacements } from './project';
 
 const page = { width: 800, height: 1131, background: 'white' as const };
 const panel = { id: 'panel-1', points: [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }], strokeWidth: 5 };
@@ -26,6 +26,18 @@ describe('project normalization', () => {
     const result = normalizeProject({ version: 2, page, panels: [panel], assets: [asset], images: [image], bubbles: [] });
     expect(result.assets).toEqual([asset]);
     expect(result.images).toEqual([image]);
+  });
+
+  it('duplicates placements on both sides of a split while sharing the asset', () => {
+    const image = { id: 'placement-1', assetId: 'asset-1', name: 'a.png', x: 5, y: 6, width: 100, height: 80, rotation: 12, panelId: 'panel-old', opacity: 1 };
+    const result = splitPanelImagePlacements([image], 'panel-old', 'panel-left', 'panel-right', () => 'placement-2');
+    expect(result).toHaveLength(2);
+    expect(result[0].panelId).toBe('panel-left');
+    expect(result[1].panelId).toBe('panel-right');
+    expect(result[0].assetId).toBe('asset-1');
+    expect(result[1].assetId).toBe('asset-1');
+    expect(result[1].x).toBe(image.x);
+    expect(result[1].rotation).toBe(image.rotation);
   });
 
   it('rejects image placements without a source', () => {
