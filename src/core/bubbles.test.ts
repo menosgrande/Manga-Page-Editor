@@ -22,6 +22,12 @@ describe('speech bubble outline', () => {
     expect(path.endsWith('Z')).toBe(true);
   });
 
+  it('renders shout bubbles as a jagged closed outline', () => {
+    const path = bubbleOutlinePath({ ...bubble, kind: 'shout' });
+    expect(path.endsWith('Z')).toBe(true);
+    expect((path.match(/ L /g) ?? []).length).toBeGreaterThan(30);
+  });
+
   it('supports tails in different directions', () => {
     for (const target of [{ x: 20, y: 140 }, { x: 210, y: 20 }, { x: 390, y: 140 }]) {
       const path = bubbleOutlinePath({ ...bubble, tailX: target.x, tailY: target.y });
