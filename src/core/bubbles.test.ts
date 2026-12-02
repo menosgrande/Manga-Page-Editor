@@ -37,6 +37,12 @@ describe('speech bubble outline', () => {
     }
   });
 
+  it('responds to editable tail width and length', () => {
+    const base = bubbleOutlinePath(bubble);
+    expect(bubbleOutlinePath({ ...bubble, tailWidth: 8 })).not.toBe(base);
+    expect(bubbleOutlinePath({ ...bubble, tailLength: 140 })).not.toBe(base);
+  });
+
   it('supports tails in different directions', () => {
     for (const target of [{ x: 20, y: 140 }, { x: 210, y: 20 }, { x: 390, y: 140 }]) {
       const path = bubbleOutlinePath({ ...bubble, tailX: target.x, tailY: target.y });
