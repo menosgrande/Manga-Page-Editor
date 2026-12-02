@@ -107,7 +107,8 @@ describe('panel topology', () => {
     const result = buildPanelTopology([
       panel('left', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
     ], page);
-    expect(result.issues.some(issue => issue.code === 'page-area-mismatch')).toBe(true);
+    expect(validatePanelTopology(result.topology).some(issue => issue.code === 'page-area-mismatch')).toBe(false);
+    expect(validatePanelTopology(result.topology, { requireFullPageCoverage: true }).some(issue => issue.code === 'page-area-mismatch')).toBe(true);
   });
 
 });
