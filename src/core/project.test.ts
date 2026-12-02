@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeProject, splitPanelImagePlacements } from './project';
+import { buildPanelTopology } from './topology';
 
 const page = { width: 800, height: 1131, background: 'white' as const };
 const panel = { id: 'panel-1', points: [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }], strokeWidth: 5 };
@@ -38,6 +39,12 @@ describe('project normalization', () => {
     expect(result[1].assetId).toBe('asset-1');
     expect(result[1].x).toBe(image.x);
     expect(result[1].rotation).toBe(image.rotation);
+  });
+
+  it('preserves a validated shared topology in project v2', () => {
+    const topology = buildPanelTopology([panel], { width: 800, height: 1131 }).topology;
+    const result = normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [], topology });
+    expect(result.topology).toEqual(topology);
   });
 
   it('rejects image placements without a source', () => {
