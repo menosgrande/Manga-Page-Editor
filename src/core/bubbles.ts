@@ -24,6 +24,23 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   const first = { x: cx + rx * Math.cos(angle - delta), y: cy + ry * Math.sin(angle - delta) };
   const second = { x: cx + rx * Math.cos(angle + delta), y: cy + ry * Math.sin(angle + delta) };
 
+  if (bubble.kind === 'shout') {
+    const commands: (string | number)[] = ['M', first.x, first.y, 'L', tip.x, tip.y, 'L', second.x, second.y];
+    const arcLength = Math.PI * 2 - delta * 2;
+    const spikes = 40;
+    for (let index = 1; index < spikes; index++) {
+      const pointAngle = angle + delta + arcLength * index / spikes;
+      const scale = index % 2 === 0 ? 1 : 0.88;
+      commands.push(
+        'L',
+        cx + rx * scale * Math.cos(pointAngle),
+        cy + ry * scale * Math.sin(pointAngle),
+      );
+    }
+    commands.push('L', first.x, first.y, 'Z');
+    return commands.join(' ');
+  }
+
   return [
     'M', first.x, first.y,
     'L', tip.x, tip.y,
