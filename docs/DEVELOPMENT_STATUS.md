@@ -24,12 +24,12 @@
 
 ## 検証状況
 
-- [ ] npm install
-- [ ] TypeScript 型チェック
-- [ ] production build
-- [ ] ブラウザ操作確認
+- [x] npm install（GitHub Actions run #7）
+- [x] TypeScript 型チェック（GitHub Actions run #7）
+- [x] production build（GitHub Actions run #7）
+- [ ] ブラウザ操作確認（未実施）
 
-この作業環境で `npm install --no-audit --no-fund` を実行したが、120秒でタイムアウトした。依存パッケージが利用可能な状態にならず、型チェックではReact、React DOM、lucide-react等の未解決エラーが発生した。依存不足に起因するため、ソースの型エラーと断定できない。GitHub Actionsで依存を新規導入した環境にて検証する。
+ローカル作業環境では依存導入がタイムアウトしたため、GitHub Actions run #7（commit `df2abdb68fcda934c5d7c8afee9837fb7b7c46f9`）で検証した。`npm install`、`npm run typecheck`、`npm run build` はすべて成功。ブラウザでの操作確認は未実施。
 
 ## 未完了・次の実装対象
 
