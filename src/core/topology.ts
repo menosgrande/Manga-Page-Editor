@@ -249,6 +249,10 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     if (edge.halfEdgeIds.length < 1 || edge.halfEdgeIds.length > 2) {
       issues.push({ code: 'invalid-edge-incidence', message: '辺に接続する面の数が不正です', elementId: edge.id });
     }
+    for (const halfEdgeId of edge.halfEdgeIds) {
+      const halfEdge = halfEdgeMap.get(halfEdgeId);
+      if (!halfEdge || halfEdge.edgeId !== edge.id) issues.push({ code: 'invalid-edge-halfedge', message: '辺とHalfEdgeの対応が不正です', elementId: edge.id });
+    }
     const a = vertexMap.get(edge.startVertexId);
     const b = vertexMap.get(edge.endVertexId);
     const boundary = topology.boundaries.find((item) => item.id === edge.boundaryId);
@@ -276,15 +280,24 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     if (!edgeIds.has(halfEdge.edgeId) || !vertexIds.has(halfEdge.originVertexId) || !faceIds.has(halfEdge.faceId)) {
       issues.push({ code: 'dangling-half-edge', message: 'HalfEdgeの参照先が存在しません', elementId: halfEdge.id });
     }
+    const edge = topology.edges.find((item) => item.id === halfEdge.edgeId);
+    if (edge && halfEdge.originVertexId !== edge.startVertexId && halfEdge.originVertexId !== edge.endVertexId) {
+      issues.push({ code: 'invalid-halfedge-origin', message: 'HalfEdgeの始点が所属辺の端点ではありません', elementId: halfEdge.id });
+    }
+    const destination = edge ? (halfEdge.originVertexId === edge.startVertexId ? edge.endVertexId : edge.startVertexId) : null;
     const next = halfEdgeMap.get(halfEdge.nextId);
     if (!next || next.faceId !== halfEdge.faceId) {
       issues.push({ code: 'invalid-next', message: 'nextが同じ面のHalfEdgeを参照していません', elementId: halfEdge.id });
+    } else if (destination && next.originVertexId !== destination) {
+      issues.push({ code: 'disconnected-face-loop', message: '隣接するHalfEdgeの端点が接続していません', elementId: halfEdge.id });
     }
     if (halfEdge.twinId) {
       const twin = halfEdgeMap.get(halfEdge.twinId);
-      if (!twin || twin.twinId !== halfEdge.id || twin.edgeId !== halfEdge.edgeId) {
-        issues.push({ code: 'invalid-twin', message: 'twin参照が相互になっていません', elementId: halfEdge.id });
+      if (!twin || twin.twinId !== halfEdge.id || twin.edgeId !== halfEdge.edgeId || twin.originVertexId !== destination) {
+        issues.push({ code: 'invalid-twin', message: 'twin参照が相互または逆向きになっていません', elementId: halfEdge.id });
       }
+    } else if (edge?.halfEdgeIds.length === 2) {
+      issues.push({ code: 'missing-twin', message: '共有辺にtwinがありません', elementId: halfEdge.id });
     }
   }
 
@@ -292,6 +305,7 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     const visited = new Set<string>();
     let current = halfEdgeMap.get(face.outerHalfEdgeId);
     while (current && !visited.has(current.id) && visited.size <= topology.halfEdges.length) {
+      if (current.faceId !== face.id) issues.push({ code: 'face-loop-owner-mismatch', message: 'コマの境界に別の面のHalfEdgeが含まれています', elementId: face.id });
       visited.add(current.id);
       current = halfEdgeMap.get(current.nextId);
       if (current?.id === face.outerHalfEdgeId) break;
