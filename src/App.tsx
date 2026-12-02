@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { clipPolygon, pointsToPath, polygonArea } from './core/geometry';
-import { buildPanelTopology, moveTopologyBoundary, topologyToPanels } from './core/topology';
+import { buildPanelTopology, moveTopologyBoundary, topologyToPanels, validatePanelTopology } from './core/topology';
 import { bubbleOutlinePath, defaultTailMetrics } from './core/bubbles';
 import { normalizeProject, splitPanelImagePlacements } from './core/project';
 import { layoutBubbleText } from './core/text-layout';
@@ -70,7 +70,7 @@ export default function App() {
         changed=true;
       } else next.push(panel);
     }
-    if(changed){const built=buildPanelTopology(next,{width:pageSize.width,height:pageSize.height});if(built.issues.length){setNotice('分割結果に不整合があるため取り消しました：'+built.issues[0].message);return;}commitTopology(built.topology,nextImages);setSelectedPanelId(null);setNotice('コマを分割しました');}
+    if(changed){const built=buildPanelTopology(next,{width:pageSize.width,height:pageSize.height});const validationIssues=validatePanelTopology(built.topology,{requireFullPageCoverage:true});if(built.issues.length||validationIssues.length){const issue=built.issues[0]??validationIssues[0];setNotice('分割結果に不整合があるため取り消しました：'+issue.message);return;}commitTopology(built.topology,nextImages);setSelectedPanelId(null);setNotice('コマを分割しました');}
     else setNotice('分割線がコマを適切に横切っていません');
   };
   const resizePage = (nextSize:{width:number;height:number}) => {
