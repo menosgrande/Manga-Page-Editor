@@ -17,7 +17,7 @@ describe('speech bubble outline', () => {
 
   it('keeps the tail outside the bubble when the target is inside it', () => {
     const path = bubbleOutlinePath({ ...bubble, tailX: 210, tailY: 130 });
-    const numbers = path.match(/-?\\d+(?:\\.\\d+)?/g)?.map(Number) ?? [];
+    const numbers = path.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
     expect(numbers.length).toBeGreaterThan(10);
     expect(path.endsWith('Z')).toBe(true);
   });
