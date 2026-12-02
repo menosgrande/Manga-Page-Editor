@@ -59,7 +59,7 @@ export default function App() {
   const addImage = (file:File) => {
     const reader=new FileReader();
     reader.onload=()=>{const img=new Image();img.onload=()=>{
-      const w=Math.min(420,img.width),h=Math.min(w*img.height/img.width,620);
+      const scale=Math.min(1,420/img.width,620/img.height),w=img.width*scale,h=img.height*scale;
       const item:ImageItem={id:uid(),src:String(reader.result),name:file.name,x:190,y:210,width:w,height:h,rotation:0,panelId:null,opacity:1};
       commit({panels,images:[...images,item],bubbles});setSelected(item.id);setTool('select');setNotice(file.name+' を追加しました');
     };img.src=String(reader.result);};reader.readAsDataURL(file);
@@ -78,7 +78,7 @@ export default function App() {
     const d=dragRef.current;if(!d)return;
     const dx=p.x-d.start.x,dy=p.y-d.start.y;
     setImages(v=>v.map(i=>i.id===d.id?{...i,x:d.x+dx,y:d.y+dy}:i));
-    setBubbles(v=>v.map(b=>b.id===d.id?{...b,x:d.x+dx,y:d.y+dy,tailX:b.tailX+dx,tailY:b.tailY+dy}:b));
+    setBubbles(v=>v.map(b=>b.id===d.id?{...b,x:d.x+dx,y:d.y+dy,tailX:(d.before.bubbles.find(origin=>origin.id===d.id)?.tailX??b.tailX)+dx,tailY:(d.before.bubbles.find(origin=>origin.id===d.id)?.tailY??b.tailY)+dy}:b));
   };
   const onUp = (e:PointerEvent<SVGSVGElement>) => {
     if(tool==='split'&&splitStart){split(splitStart,point(e));setSplitStart(null);setSplitEnd(null);}
