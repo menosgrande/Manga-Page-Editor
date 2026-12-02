@@ -64,7 +64,7 @@
 ## 検証状況
 
 - GitHub Actionsで npm install、npm run typecheck、npm test、npm run build を継続検証する。
-- 直近の成功ビルドはRun 46822862246（commit 88206f350efb35312d816c809653451241d8404f）。
+- 直近の成功ビルドはRun 46823196950（commit 82ce8e2f3737693d6bc8d36193baa70ecf3f73b8）。`npm install`、`npm run typecheck`、`npm test`、`npm run build` がすべて成功。GitHub PagesへのデプロイはRun 46823196827で実行中。
 - ブラウザ上での実操作確認はまだ実施していない。ビルド成功をブラウザ動作確認とは扱わない。
 
 ## 開発原則
