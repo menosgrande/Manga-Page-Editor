@@ -103,4 +103,11 @@ describe('panel topology', () => {
     expect(validatePanelTopology(broken).some(issue => issue.code === 'vertex-off-boundary')).toBe(true);
   });
 
+  it('detects panel coverage gaps through total face area validation', () => {
+    const result = buildPanelTopology([
+      panel('left', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+    ], page);
+    expect(result.issues.some(issue => issue.code === 'page-area-mismatch')).toBe(true);
+  });
+
 });
