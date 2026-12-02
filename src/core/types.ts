@@ -1,7 +1,8 @@
 export type Point = { x: number; y: number };
 export type Panel = { id: string; points: Point[]; strokeWidth: number };
+export type ImageAsset = { id: string; src: string; name: string; width: number; height: number };
 export type ImageItem = {
-  id: string; src: string; name: string; x: number; y: number;
+  id: string; assetId?: string; src?: string; name: string; x: number; y: number;
   width: number; height: number; rotation: number; panelId: string | null; opacity: number;
 };
 export type Bubble = {
@@ -10,6 +11,11 @@ export type Bubble = {
   vertical: boolean; kind: 'oval' | 'shout';
 };
 export type Project = {
+  version: 2;
+  page: { width: number; height: number; background: 'transparent' | 'white' };
+  panels: Panel[]; assets: ImageAsset[]; images: ImageItem[]; bubbles: Bubble[];
+};
+export type LegacyProject = {
   version: 1;
   page: { width: number; height: number; background: 'transparent' | 'white' };
   panels: Panel[]; images: ImageItem[]; bubbles: Bubble[];
