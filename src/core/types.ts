@@ -16,7 +16,7 @@ export type Bubble = {
   id: string; x: number; y: number; width: number; height: number;
   tailX: number; tailY: number; text: string; fontSize: number;
   vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud'; fontFamily?: 'Noto Sans JP' | 'Noto Serif JP';
-  tailWidth?: number; tailLength?: number;
+  tailWidth?: number; tailLength?: number; tailFixed?: boolean;
 };
 export type Project = {
   version: 2;
