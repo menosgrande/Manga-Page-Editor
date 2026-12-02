@@ -13,6 +13,7 @@
 - [x] 背景の白／透明切り替え
 - [x] 画像読み込み・配置・ドラッグ移動
 - [x] 画像の位置・サイズ・回転の数値調整
+- [x] 画像の縦横比固定／解除、不透明度調整
 - [x] 画像読み込み時の縦横比を維持する縮小処理
 - [x] 吹き出しドラッグ時にトゲの相対位置を維持
 - [x] SVGポリゴン領域の直線分割（縦・横・斜め）
@@ -20,7 +21,8 @@
 - [x] 文字サイズ・縦書き切り替え
 - [x] JSONプロジェクト保存・読み込み
 - [x] PNG出力
-- [x] Undo／Redoの基本実装
+- [x] Undo／Redo（画像・吹き出し・ページ背景など主要編集操作）
+- [x] Ctrl/Cmd+Z、Ctrl/Cmd+Shift+Z、Ctrl/Cmd+Y、Deleteのショートカット
 
 ## 検証状況
 
@@ -30,7 +32,7 @@
 - [x] production build（GitHub Actions run `46821257112`）
 - [ ] ブラウザ操作確認（未実施）
 
-最新の検証はGitHub Actions run `46821257112`（commit `a71b26dc5252ac444d83cd47ec9eb30f05be2db9`）。`npm install`、`npm run typecheck`、`npm test`、`npm run build` はすべて成功。ブラウザでの実操作確認は未実施。
+最新の検証はGitHub Actions run `46822344985`（commit `d6dc6a2e276ad3c3419922d5c2e53f790fd47f48`）。`npm install`、`npm run typecheck`、`npm test`、`npm run build` はすべて成功。ブラウザでの実操作確認は未実施。
 
 ## 未完了・次の実装対象
 
