@@ -43,6 +43,7 @@ export type TopologyFace = {
 
 export type PanelTopology = {
   version: 1;
+  page: { width: number; height: number };
   vertices: TopologyVertex[];
   boundaries: TopologyBoundary[];
   edges: TopologyEdge[];
@@ -243,6 +244,7 @@ export function buildPanelTopology(
 
   const topology: PanelTopology = {
     version: 1,
+    page: { ...page },
     vertices: Array.from(vertices.values()),
     boundaries: Array.from(boundaries.values()),
     edges: Array.from(edges.values()),
@@ -253,13 +255,40 @@ export function buildPanelTopology(
   return { topology, issues };
 }
 
+function signedArea(points: Point[]): number {
+  return points.reduce((sum, point, index) => {
+    const next = points[(index + 1) % points.length];
+    return sum + point.x * next.y - next.x * point.y;
+  }, 0) / 2;
+}
+
+function orientation(a: Point, b: Point, c: Point): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
+  const abC = orientation(a, b, c);
+  const abD = orientation(a, b, d);
+  const cdA = orientation(c, d, a);
+  const cdB = orientation(c, d, b);
+  return ((abC > EPSILON && abD < -EPSILON) || (abC < -EPSILON && abD > EPSILON)) &&
+    ((cdA > EPSILON && cdB < -EPSILON) || (cdA < -EPSILON && cdB > EPSILON));
+}
+
 export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] {
   const issues: TopologyIssue[] = [];
+  const vertexMap = new Map(topology.vertices.map((item) => [item.id, item]));
   const vertexIds = new Set(topology.vertices.map((item) => item.id));
   const edgeIds = new Set(topology.edges.map((item) => item.id));
   const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
   const faceIds = new Set(topology.faces.map((item) => item.id));
   const boundaryIds = new Set(topology.boundaries.map((item) => item.id));
+
+  for (const vertex of topology.vertices) {
+    if (vertex.x < -EPSILON || vertex.y < -EPSILON || vertex.x > topology.page.width + EPSILON || vertex.y > topology.page.height + EPSILON) {
+      issues.push({ code: 'vertex-out-of-page', message: 'コマの頂点がページ範囲を超えています', elementId: vertex.id });
+    }
+  }
 
   for (const edge of topology.edges) {
     if (!vertexIds.has(edge.startVertexId) || !vertexIds.has(edge.endVertexId)) {
@@ -270,6 +299,27 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     }
     if (edge.halfEdgeIds.length < 1 || edge.halfEdgeIds.length > 2) {
       issues.push({ code: 'invalid-edge-incidence', message: '辺に接続する面の数が不正です', elementId: edge.id });
+    }
+    const a = vertexMap.get(edge.startVertexId);
+    const b = vertexMap.get(edge.endVertexId);
+    const boundary = topology.boundaries.find((item) => item.id === edge.boundaryId);
+    if (a && b && boundary) {
+      const errorA = Math.abs(boundary.normal.x * a.x + boundary.normal.y * a.y - boundary.offset);
+      const errorB = Math.abs(boundary.normal.x * b.x + boundary.normal.y * b.y - boundary.offset);
+      if (errorA > 0.01 || errorB > 0.01) issues.push({ code: 'edge-off-boundary', message: '辺が所属する境界線上にありません', elementId: edge.id });
+      if (Math.hypot(a.x - b.x, a.y - b.y) < EPSILON) issues.push({ code: 'zero-length-edge', message: '長さゼロの辺があります', elementId: edge.id });
+    }
+  }
+
+  for (let i = 0; i < topology.edges.length; i++) {
+    const first = topology.edges[i];
+    const a = vertexMap.get(first.startVertexId), b = vertexMap.get(first.endVertexId);
+    if (!a || !b) continue;
+    for (let j = i + 1; j < topology.edges.length; j++) {
+      const second = topology.edges[j];
+      if (first.startVertexId === second.startVertexId || first.startVertexId === second.endVertexId || first.endVertexId === second.startVertexId || first.endVertexId === second.endVertexId) continue;
+      const c = vertexMap.get(second.startVertexId), d = vertexMap.get(second.endVertexId);
+      if (c && d && segmentsCross(a, b, c, d)) issues.push({ code: 'crossing-edges', message: '境界線同士が交差しています', elementId: second.id });
     }
   }
 
@@ -299,6 +349,18 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     }
     if (!current || current.id !== face.outerHalfEdgeId || visited.size < 3) {
       issues.push({ code: 'invalid-face-loop', message: 'コマの境界ループが閉じていません', elementId: face.id });
+    } else {
+      const points = Array.from(visited).map((id) => halfEdgeMap.get(id)).filter((item): item is TopologyHalfEdge => Boolean(item)).map((item) => vertexMap.get(item.originVertexId)).filter((item): item is TopologyVertex => Boolean(item));
+      if (Math.abs(signedArea(points)) < 1) issues.push({ code: 'degenerate-face', message: '面積がほぼゼロのコマがあります', elementId: face.id });
+      for (let i = 0; i < points.length; i++) {
+        const a = points[i], b = points[(i + 1) % points.length];
+        for (let j = i + 1; j < points.length; j++) {
+          if (j === i || j === (i + 1) % points.length || (j + 1) % points.length === i) continue;
+          if (segmentsCross(a, b, points[j], points[(j + 1) % points.length])) {
+            issues.push({ code: 'self-intersecting-face', message: 'コマの輪郭が自己交差しています', elementId: face.id });
+          }
+        }
+      }
     }
   }
 
@@ -338,6 +400,7 @@ export function moveTopologyBoundary(
 
   const topology: PanelTopology = {
     version: 1,
+    page: { ...source.page },
     vertices: source.vertices.map((item) => ({ ...item, boundaryIds: [...item.boundaryIds] })),
     boundaries: source.boundaries.map((item) => ({ ...item, normal: { ...item.normal }, edgeIds: [...item.edgeIds] })),
     edges: source.edges.map((item) => ({ ...item, halfEdgeIds: [...item.halfEdgeIds] })),
