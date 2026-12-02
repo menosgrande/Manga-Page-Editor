@@ -85,7 +85,7 @@ export default function App() {
       const dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
       const t=len2?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2)):0;
       const distance=Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
-      if(distance<=12&&(!best||distance<best.distance))best={id:boundary.id,distance};
+      if(distance<=12/zoom&&(!best||distance<best.distance))best={id:boundary.id,distance};
     }
     return best?.id??null;
   };
