@@ -30,6 +30,7 @@ export default function App() {
   const projectRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{id:string;start:Point;x:number;y:number;before:Snapshot}|null>(null);
   const boundaryDragRef = useRef<{id:string;start:Point;before:PanelTopology;beforePanels:Snapshot}|null>(null);
+  const tailDragRef = useRef<{id:string;start:Point;tailX:number;tailY:number;before:Snapshot}|null>(null);
   const snapshot = ():Snapshot => ({panels,images,bubbles});
   const restorePanels = (value:Panel[]) => { setPanels(value); setTopology(buildPanelTopology(value,{width:PAGE_W,height:PAGE_H}).topology); };
   const commit = (next:Snapshot) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); restorePanels(next.panels); setImages(next.images); setBubbles(next.bubbles); };
@@ -111,6 +112,13 @@ export default function App() {
       commit({panels,images:[...images,item],bubbles});setSelected(item.id);setSelectedPanelId(null);setTool('select');setNotice(file.name+' を追加しました');
     };img.src=String(reader.result);};reader.readAsDataURL(file);
   };
+  const beginTailDrag = (e:PointerEvent<SVGCircleElement>,b:Bubble) => {
+    e.stopPropagation();setSelected(b.id);setSelectedPanelId(null);
+    const svg=svgRef.current;if(!svg)return;
+    const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const matrix=svg.getScreenCTM();if(!matrix)return;
+    const q=p.matrixTransform(matrix.inverse());tailDragRef.current={id:b.id,start:{x:q.x,y:q.y},tailX:b.tailX,tailY:b.tailY,before:snapshot()};
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
   const beginDrag = (e:PointerEvent<SVGGElement>,id:string,x:number,y:number) => {
     e.stopPropagation();setSelected(id);
     const p=svgRef.current?.createSVGPoint();
@@ -122,6 +130,8 @@ export default function App() {
   const onMove = (e:PointerEvent<SVGSVGElement>) => {
     const p=point(e);
     if(tool==='split'&&splitStart){setSplitEnd(p);return;}
+    const tailDrag=tailDragRef.current;
+    if(tailDrag){const dx=p.x-tailDrag.start.x,dy=p.y-tailDrag.start.y;setBubbles(v=>v.map(b=>b.id===tailDrag.id?{...b,tailX:tailDrag.tailX+dx,tailY:tailDrag.tailY+dy}:b));return;}
     const boundaryDrag=boundaryDragRef.current;
     if(boundaryDrag){
       const boundary=boundaryDrag.before.boundaries.find(item=>item.id===boundaryDrag.id);
@@ -135,11 +145,17 @@ export default function App() {
     const d=dragRef.current;if(!d)return;
     const dx=p.x-d.start.x,dy=p.y-d.start.y;
     setImages(v=>v.map(i=>i.id===d.id?{...i,x:d.x+dx,y:d.y+dy}:i));
-    setBubbles(v=>v.map(b=>b.id===d.id?{...b,x:d.x+dx,y:d.y+dy,tailX:(d.before.bubbles.find(origin=>origin.id===d.id)?.tailX??b.tailX)+dx,tailY:(d.before.bubbles.find(origin=>origin.id===d.id)?.tailY??b.tailY)+dy}:b));
+    setBubbles(v=>v.map(b=>{
+      if(b.id!==d.id)return b;
+      const origin=d.before.bubbles.find(item=>item.id===d.id)??b;
+      const autoReorient=Math.hypot(dx,dy)>=Math.max(40,Math.min(origin.width,origin.height)*.7);
+      return {...b,x:d.x+dx,y:d.y+dy,tailX:autoReorient?origin.tailX:origin.tailX+dx,tailY:autoReorient?origin.tailY:origin.tailY+dy};
+    }));
   };
   const onUp = (e:PointerEvent<SVGSVGElement>) => {
     if(tool==='split'&&splitStart){split(splitStart,point(e));setSplitStart(null);setSplitEnd(null);}
     if(boundaryDragRef.current){setHistory(h=>[...h.slice(-49),boundaryDragRef.current!.beforePanels]);setFuture([]);boundaryDragRef.current=null;setNotice('コマ境界を調整しました');}
+    if(tailDragRef.current){setHistory(h=>[...h.slice(-49),tailDragRef.current!.before]);setFuture([]);tailDragRef.current=null;setNotice('吹き出しのトゲ先端を調整しました');}
     if(dragRef.current){setHistory(h=>[...h.slice(-49),dragRef.current!.before]);setFuture([]);dragRef.current=null;}
   };
   const undo=()=>{if(!history.length)return;const prev=history[history.length-1];setFuture(f=>[snapshot(),...f]);setHistory(h=>h.slice(0,-1));restorePanels(prev.panels);setImages(prev.images);setBubbles(prev.bubbles);};
@@ -161,11 +177,11 @@ export default function App() {
     <div className="workspace">
       <aside className="toolrail"><div className="rail-label">編集ツール</div><Tool active={tool==='select'} icon={<MousePointer2/>} label="選択" onClick={()=>setTool('select')}/><Tool active={tool==='split'} icon={<Scissors/>} label="コマ分割" onClick={()=>setTool('split')}/><Tool active={tool==='image'} icon={<ImagePlus/>} label="画像追加" onClick={()=>setTool('image')}/><Tool active={tool==='bubble'} icon={<MessageCircle/>} label="吹き出し" onClick={()=>setTool('bubble')}/><Tool active={tool==='text'} icon={<Type/>} label="テキスト" onClick={()=>setTool('text')}/><div className="rail-spacer"/><button className="rail-tool" onClick={()=>setZoom(z=>Math.min(1.2,z+.08))}><ZoomIn/><span>拡大</span></button><button className="rail-tool" onClick={()=>setZoom(z=>Math.max(.28,z-.08))}><ZoomOut/><span>縮小</span></button></aside>
       <main className="canvas-area"><div className="canvas-toolbar"><div><span className="crumb">ページ 01</span><span className="canvas-meta">{PAGE_W} × {PAGE_H} px</span></div><div className="canvas-controls"><button onClick={()=>setBackground(v=>v==='white'?'transparent':'white')}><Circle size={14}/> 背景：{background==='white'?'白':'透明'}</button><span>{Math.round(zoom*100)}%</span></div></div>
-        <div className="canvas-scroll"><div className="page-wrap" style={{width:PAGE_W*zoom,height:PAGE_H*zoom}}><svg ref={svgRef} className="page-svg" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} style={{width:PAGE_W*zoom,height:PAGE_H*zoom,cursor:tool==='split'?'crosshair':'default'}} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={()=>{if(boundaryDragRef.current){restorePanels(boundaryDragRef.current.beforePanels.panels);boundaryDragRef.current=null;}dragRef.current=null;setSplitStart(null);setSplitEnd(null);}}>
+        <div className="canvas-scroll"><div className="page-wrap" style={{width:PAGE_W*zoom,height:PAGE_H*zoom}}><svg ref={svgRef} className="page-svg" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} style={{width:PAGE_W*zoom,height:PAGE_H*zoom,cursor:tool==='split'?'crosshair':'default'}} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={()=>{if(boundaryDragRef.current){restorePanels(boundaryDragRef.current.beforePanels.panels);boundaryDragRef.current=null;}if(tailDragRef.current){setBubbles(tailDragRef.current.before.bubbles);tailDragRef.current=null;}dragRef.current=null;setSplitStart(null);setSplitEnd(null);}}>
           <defs>{panels.map(p=><clipPath id={`clip-${p.id}`} key={p.id}><path d={pointsToPath(p.points)}/></clipPath>)}</defs><rect width={PAGE_W} height={PAGE_H} fill={background==='white'?'#fff':'transparent'} pointerEvents="none"/>
           {images.map(im=><g key={im.id} clipPath={im.panelId?`url(#clip-${im.panelId})`:undefined} opacity={im.opacity} onPointerDown={e=>beginDrag(e,im.id,im.x,im.y)} className={selected===im.id?'selected-object':''}><image href={im.src} x={im.x} y={im.y} width={im.width} height={im.height} preserveAspectRatio="xMidYMid meet" transform={`rotate(${im.rotation} ${im.x+im.width/2} ${im.y+im.height/2})`}/>{selected===im.id&&<rect className="selection-box" x={im.x} y={im.y} width={im.width} height={im.height} fill="none"/>}</g>)}
           {panels.map(p=><path key={p.id} d={pointsToPath(p.points)} fill="none" stroke="#20242b" strokeWidth={p.strokeWidth} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" pointerEvents="none"/>)}
-          {bubbles.map(b=><g key={b.id} onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)}><path d={bubbleOutlinePath(b)} fill="#fff" stroke="#17191d" strokeWidth="3" strokeLinejoin="round"/>{b.vertical?<text x={b.x+b.width/2} y={b.y+22} textAnchor="middle" fontSize={b.fontSize} writingMode="vertical-rl">{b.text}</text>:<foreignObject x={b.x+12} y={b.y+8} width={b.width-24} height={b.height-16}><div className="bubble-text" style={{fontSize:b.fontSize}}>{b.text}</div></foreignObject>}{selected===b.id&&<ellipse className="selection-box" cx={b.x+b.width/2} cy={b.y+b.height/2} rx={b.width/2+5} ry={b.height/2+5} fill="none"/>}</g>)}
+          {bubbles.map(b=><g key={b.id} onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)}><path d={bubbleOutlinePath(b)} fill="#fff" stroke="#17191d" strokeWidth="3" strokeLinejoin="round"/>{b.vertical?<text x={b.x+b.width/2} y={b.y+22} textAnchor="middle" fontSize={b.fontSize} writingMode="vertical-rl">{b.text}</text>:<foreignObject x={b.x+12} y={b.y+8} width={b.width-24} height={b.height-16}><div className="bubble-text" style={{fontSize:b.fontSize}}>{b.text}</div></foreignObject>}{selected===b.id&&<><ellipse className="selection-box" cx={b.x+b.width/2} cy={b.y+b.height/2} rx={b.width/2+5} ry={b.height/2+5} fill="none"/><circle className="editor-only tail-handle" cx={b.tailX} cy={b.tailY} r="8" onPointerDown={e=>beginTailDrag(e,b)}/></>}</g>)}
           {splitStart&&splitEnd&&<line className="editor-only" x1={splitStart.x} y1={splitStart.y} x2={splitEnd.x} y2={splitEnd.y} stroke="#d84e55" strokeWidth="3" strokeDasharray="9 6"/>}
         </svg></div></div><footer className="statusbar"><span className="status-dot"/>{notice}<span className="status-right">Ctrl/Cmd + Z：元に戻す　|　Delete：削除</span></footer>
       </main>
