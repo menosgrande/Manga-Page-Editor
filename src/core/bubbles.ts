@@ -1,5 +1,28 @@
 import type { Bubble } from './types';
 
+function shapePoint(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  angle: number,
+  kind: Bubble['kind'],
+): { x: number; y: number } {
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  if (kind === 'rounded' || kind === 'rect') {
+    const exponent = kind === 'rounded' ? 4 : 12;
+    return {
+      x: cx + rx * Math.sign(cosine) * Math.pow(Math.abs(cosine), 2 / exponent),
+      y: cy + ry * Math.sign(sine) * Math.pow(Math.abs(sine), 2 / exponent),
+    };
+  }
+  let scale = 1;
+  if (kind === 'shout') scale = Math.cos(angle * 20) >= 0 ? 1 : 0.88;
+  if (kind === 'cloud') scale = 1 + 0.055 * Math.cos(angle * 8);
+  return { x: cx + rx * cosine * scale, y: cy + ry * sine * scale };
+}
+
 export function bubbleOutlinePath(bubble: Bubble): string {
   const rx = Math.max(1, bubble.width / 2);
   const ry = Math.max(1, bubble.height / 2);
@@ -21,31 +44,27 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   const angle = Math.atan2(uy / ry, ux / rx);
   const halfWidth = Math.max(8, Math.min(20, Math.min(rx, ry) * 0.22));
   const delta = Math.max(0.06, Math.min(0.34, Math.atan2(halfWidth, tipDistance)));
-  const first = { x: cx + rx * Math.cos(angle - delta), y: cy + ry * Math.sin(angle - delta) };
-  const second = { x: cx + rx * Math.cos(angle + delta), y: cy + ry * Math.sin(angle + delta) };
+  const first = shapePoint(cx, cy, rx, ry, angle - delta, bubble.kind);
+  const second = shapePoint(cx, cy, rx, ry, angle + delta, bubble.kind);
 
-  if (bubble.kind === 'shout') {
-    const commands: (string | number)[] = ['M', first.x, first.y, 'L', tip.x, tip.y, 'L', second.x, second.y];
-    const arcLength = Math.PI * 2 - delta * 2;
-    const spikes = 40;
-    for (let index = 1; index < spikes; index++) {
-      const pointAngle = angle + delta + arcLength * index / spikes;
-      const scale = index % 2 === 0 ? 1 : 0.88;
-      commands.push(
-        'L',
-        cx + rx * scale * Math.cos(pointAngle),
-        cy + ry * scale * Math.sin(pointAngle),
-      );
-    }
-    commands.push('L', first.x, first.y, 'Z');
-    return commands.join(' ');
+  if (bubble.kind === 'oval') {
+    return [
+      'M', first.x, first.y,
+      'L', tip.x, tip.y,
+      'L', second.x, second.y,
+      'A', rx, ry, 0, 1, 1, first.x, first.y,
+      'Z',
+    ].join(' ');
   }
 
-  return [
-    'M', first.x, first.y,
-    'L', tip.x, tip.y,
-    'L', second.x, second.y,
-    'A', rx, ry, 0, 1, 1, first.x, first.y,
-    'Z',
-  ].join(' ');
+  const commands: (string | number)[] = ['M', first.x, first.y, 'L', tip.x, tip.y, 'L', second.x, second.y];
+  const steps = bubble.kind === 'shout' ? 80 : 64;
+  const arcLength = Math.PI * 2 - delta * 2;
+  for (let index = 1; index < steps; index++) {
+    const pointAngle = angle + delta + arcLength * index / steps;
+    const point = shapePoint(cx, cy, rx, ry, pointAngle, bubble.kind);
+    commands.push('L', point.x, point.y);
+  }
+  commands.push('L', first.x, first.y, 'Z');
+  return commands.join(' ');
 }
