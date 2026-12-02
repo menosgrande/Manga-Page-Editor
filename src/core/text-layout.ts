@@ -13,7 +13,7 @@ function graphemes(text: string): string[] {
 }
 
 function advanceFor(character: string, fontSize: number, vertical: boolean, letterSpacing = 0): number {
-  if (vertical) return fontSize * 1.15;
+  if (vertical) return Math.max(1, fontSize * 1.15 + letterSpacing);
   let advance = fontSize;
   if (!vertical && character === ' ') advance = fontSize * 0.35;
   else if (!vertical && /^[\u0000-\u00ff]$/.test(character)) advance = fontSize * 0.62;
