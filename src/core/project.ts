@@ -1,0 +1,53 @@
+import type { ImageAsset, ImageItem, LegacyProject, Panel, Project, Bubble } from './types';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+export function normalizeProject(input: unknown): Project {
+  if (!isRecord(input) || (input.version !== 1 && input.version !== 2)) {
+    throw new Error('未対応のプロジェクト形式です');
+  }
+  if (!isRecord(input.page) || !Array.isArray(input.panels) || !Array.isArray(input.images) || !Array.isArray(input.bubbles)) {
+    throw new Error('プロジェクトの必須データが不足しています');
+  }
+  const page = input.page as Project['page'];
+  const panels = input.panels as Panel[];
+  const bubbles = input.bubbles as Bubble[];
+  const sourceImages = input.images as ImageItem[];
+  if (!Number.isFinite(page.width) || !Number.isFinite(page.height) ||
+      (page.background !== 'white' && page.background !== 'transparent')) {
+    throw new Error('ページ設定が不正です');
+  }
+
+  const assets: ImageAsset[] = input.version === 2 && Array.isArray(input.assets)
+    ? [...input.assets as ImageAsset[]]
+    : [];
+  const assetsBySource = new Map(assets.map((asset) => [asset.src, asset]));
+  const images = sourceImages.map((image) => {
+    if (image.assetId && assets.some((asset) => asset.id === image.assetId)) return image;
+    if (!image.src) throw new Error('画像データまたは参照先がありません');
+    let asset = assetsBySource.get(image.src);
+    if (!asset) {
+      asset = {
+        id: crypto.randomUUID(),
+        src: image.src,
+        name: image.name,
+        width: image.width,
+        height: image.height,
+      };
+      assets.push(asset);
+      assetsBySource.set(image.src, asset);
+    }
+    return { ...image, assetId: asset.id, src: undefined };
+  });
+
+  return {
+    version: 2,
+    page,
+    panels,
+    assets,
+    images,
+    bubbles,
+  };
+}
