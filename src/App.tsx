@@ -69,10 +69,11 @@ export default function App() {
   };
   const resizePage = (nextSize:{width:number;height:number}) => {
     if(nextSize.width===pageSize.width&&nextSize.height===pageSize.height)return;
-    const scale=Math.min(nextSize.width/pageSize.width,nextSize.height/pageSize.height);
+    const scaleX=nextSize.width/pageSize.width,scaleY=nextSize.height/pageSize.height;
+    const scale=Math.min(scaleX,scaleY);
     const offsetX=(nextSize.width-pageSize.width*scale)/2,offsetY=(nextSize.height-pageSize.height*scale)/2;
-    const mapPoint=(p:Point):Point=>({x:p.x*scale+offsetX,y:p.y*scale+offsetY});
-    const nextPanels=panels.map(panel=>({...panel,points:panel.points.map(mapPoint),strokeWidth:panel.strokeWidth*scale}));
+    const mapPanelPoint=(p:Point):Point=>({x:p.x*scaleX,y:p.y*scaleY});
+    const nextPanels=panels.map(panel=>({...panel,points:panel.points.map(mapPanelPoint),strokeWidth:panel.strokeWidth*scale}));
     const nextImages=images.map(item=>({...item,x:item.x*scale+offsetX,y:item.y*scale+offsetY,width:item.width*scale,height:item.height*scale}));
     const nextBubbles=bubbles.map(item=>({...item,x:item.x*scale+offsetX,y:item.y*scale+offsetY,width:item.width*scale,height:item.height*scale,tailX:item.tailX*scale+offsetX,tailY:item.tailY*scale+offsetY,fontSize:item.fontSize*scale,tailWidth:item.tailWidth===undefined?undefined:item.tailWidth*scale,tailLength:item.tailLength===undefined?undefined:item.tailLength*scale}));
     setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setPanels(nextPanels);setTopology(buildPanelTopology(nextPanels,nextSize).topology);setImages(nextImages);setBubbles(nextBubbles);setHasUserEdited(true);setNotice('ページサイズを変更しました');
