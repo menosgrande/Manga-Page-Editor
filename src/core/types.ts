@@ -1,5 +1,12 @@
 export type Point = { x: number; y: number };
 export type Panel = { id: string; points: Point[]; strokeWidth: number };
+export type TopologyVertex = { id: string; x: number; y: number; boundaryIds: string[] };
+export type TopologyBoundary = { id: string; normal: Point; offset: number; axis: 'vertical' | 'horizontal' | 'diagonal'; fixed: boolean; edgeIds: string[] };
+export type TopologyEdge = { id: string; startVertexId: string; endVertexId: string; boundaryId: string; strokeWidth: number; kind: 'panel-border' | 'page-border'; halfEdgeIds: string[] };
+export type TopologyHalfEdge = { id: string; edgeId: string; originVertexId: string; twinId: string | null; nextId: string; faceId: string };
+export type TopologyFace = { id: string; panelId: string; outerHalfEdgeId: string };
+export type PanelTopology = { version: 1; page: { width: number; height: number }; vertices: TopologyVertex[]; boundaries: TopologyBoundary[]; edges: TopologyEdge[]; halfEdges: TopologyHalfEdge[]; faces: TopologyFace[] };
+
 export type ImageAsset = { id: string; src: string; name: string; width: number; height: number };
 export type ImageItem = {
   id: string; assetId?: string; src?: string; name: string; x: number; y: number;
@@ -14,7 +21,7 @@ export type Bubble = {
 export type Project = {
   version: 2;
   page: { width: number; height: number; background: 'transparent' | 'white' };
-  panels: Panel[]; assets: ImageAsset[]; images: ImageItem[]; bubbles: Bubble[];
+  panels: Panel[]; assets: ImageAsset[]; images: ImageItem[]; bubbles: Bubble[]; topology?: PanelTopology;
 };
 export type LegacyProject = {
   version: 1;
