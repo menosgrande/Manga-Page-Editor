@@ -188,9 +188,9 @@ export default function App() {
   const exportPng=()=>{if(!svgRef.current)return;const clone=svgRef.current.cloneNode(true) as SVGSVGElement;clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width',String(PAGE_W));clone.setAttribute('height',String(PAGE_H));clone.querySelectorAll('.editor-only').forEach(n=>n.remove());clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=PAGE_W*2;c.height=PAGE_H*2;const ctx=c.getContext('2d');if(!ctx)return;if(background==='white'){ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);}ctx.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{if(b)download(b,'manga-page.png');URL.revokeObjectURL(url);},'image/png');};img.onerror=()=>{URL.revokeObjectURL(url);setNotice('PNG出力に失敗しました');};img.src=url;};
   const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected);
   const bubbleTail=bubble?defaultTailMetrics(bubble):null;
-  const updateBubble=(patch:Partial<Bubble>)=>bubble&&setBubbles(v=>v.map(b=>b.id===bubble.id?{...b,...patch}:b))&&setHasUserEdited(true);
-  const updateImage=(key:keyof ImageItem,value:number)=>image&&setImages(v=>v.map(i=>i.id===image.id?{...i,[key]:value}:i))&&setHasUserEdited(true);
-  const updateImagePanel=(panelId:string)=>image&&setImages(v=>v.map(i=>i.id===image.id?{...i,panelId:panelId||null}:i))&&setHasUserEdited(true);
+  const updateBubble=(patch:Partial<Bubble>)=>{if(!bubble)return;setBubbles(v=>v.map(b=>b.id===bubble.id?{...b,...patch}:b));setHasUserEdited(true);};
+  const updateImage=(key:keyof ImageItem,value:number)=>{if(!image)return;setImages(v=>v.map(i=>i.id===image.id?{...i,[key]:value}:i));setHasUserEdited(true);};
+  const updateImagePanel=(panelId:string)=>{if(!image)return;setImages(v=>v.map(i=>i.id===image.id?{...i,panelId:panelId||null}:i));setHasUserEdited(true);};
   const duplicateImagePlacement=()=>{if(!image)return;const copy={...image,id:uid(),panelId:null};commit({panels,images:[...images,copy],bubbles});setSelected(copy.id);setNotice('同じ元画像の配置を複製しました');};
   const selectedPanel=panels.find(p=>p.id===selectedPanelId);
   return <div className="app-shell">
