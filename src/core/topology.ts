@@ -224,7 +224,7 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
     ((cdA > EPSILON && cdB < -EPSILON) || (cdA < -EPSILON && cdB > EPSILON));
 }
 
-export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] {
+export function validatePanelTopology(topology: PanelTopology, options: { requireFullPageCoverage?: boolean } = {}): TopologyIssue[] {
   const issues: TopologyIssue[] = [];
   const checkUniqueIds = (items: { id: string }[], code: string, label: string) => {
     const seen = new Set<string>();
@@ -373,7 +373,7 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
   }
 
   const pageArea = topology.page.width * topology.page.height;
-  if (Number.isFinite(pageArea) && pageArea > 0 && Math.abs(totalFaceArea - pageArea) > Math.max(1, pageArea * 1e-6)) {
+  if (options.requireFullPageCoverage && Number.isFinite(pageArea) && pageArea > 0 && Math.abs(totalFaceArea - pageArea) > Math.max(1, pageArea * 1e-6)) {
     issues.push({ code: 'page-area-mismatch', message: 'コマ領域の合計面積がページ面積と一致しません' });
   }
 
