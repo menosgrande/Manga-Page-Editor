@@ -23,6 +23,23 @@ function shapePoint(
   return { x: cx + rx * cosine * scale, y: cy + ry * sine * scale };
 }
 
+export function defaultTailMetrics(bubble: Bubble): { tailWidth: number; tailLength: number } {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  const dx = bubble.tailX - cx;
+  const dy = bubble.tailY - cy;
+  const distance = Math.hypot(dx, dy);
+  const ux = distance > 1e-4 ? dx / distance : 0;
+  const uy = distance > 1e-4 ? dy / distance : 1;
+  const radius = 1 / Math.sqrt((ux * ux) / (rx * rx) + (uy * uy) / (ry * ry));
+  return {
+    tailWidth: Math.max(16, Math.min(40, Math.min(rx, ry) * 0.44)),
+    tailLength: Math.max(18, distance - radius),
+  };
+}
+
 export function bubbleOutlinePath(bubble: Bubble): string {
   const rx = Math.max(1, bubble.width / 2);
   const ry = Math.max(1, bubble.height / 2);
@@ -39,10 +56,12 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   const ux = dx / distance;
   const uy = dy / distance;
   const ellipseRadius = 1 / Math.sqrt((ux * ux) / (rx * rx) + (uy * uy) / (ry * ry));
-  const tipDistance = Math.max(distance, ellipseRadius + Math.max(18, Math.min(rx, ry) * 0.45));
+  const defaults = defaultTailMetrics(bubble);
+  const tailLength = Math.max(4, bubble.tailLength ?? defaults.tailLength);
+  const tipDistance = ellipseRadius + tailLength;
   const tip = { x: cx + ux * tipDistance, y: cy + uy * tipDistance };
   const angle = Math.atan2(uy / ry, ux / rx);
-  const halfWidth = Math.max(8, Math.min(20, Math.min(rx, ry) * 0.22));
+  const halfWidth = Math.max(4, Math.min(40, (bubble.tailWidth ?? defaults.tailWidth) / 2));
   const delta = Math.max(0.06, Math.min(0.34, Math.atan2(halfWidth, tipDistance)));
   const first = shapePoint(cx, cy, rx, ry, angle - delta, bubble.kind);
   const second = shapePoint(cx, cy, rx, ry, angle + delta, bubble.kind);
