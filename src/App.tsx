@@ -3,7 +3,7 @@ import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, Mess
 import { clipPolygon, pointsToPath, polygonArea } from './core/geometry';
 import { buildPanelTopology, moveTopologyBoundary, topologyToPanels, type PanelTopology } from './core/topology';
 import { bubbleOutlinePath } from './core/bubbles';
-import { PAGE_H, PAGE_W, uid, type Bubble, type ImageItem, type Panel, type Point, type Project } from './core/types';
+import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type LegacyProject, type Panel, type Point, type Project } from './core/types';
 
 const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0},{x:PAGE_W,y:PAGE_H},{x:0,y:PAGE_H}], strokeWidth: 5 };
 type Tool = 'select'|'split'|'image'|'bubble'|'text';
@@ -13,6 +13,7 @@ export default function App() {
   const [tool,setTool] = useState<Tool>('select');
   const [panels,setPanels] = useState<Panel[]>([initialPanel]);
   const [topology,setTopology] = useState<PanelTopology>(()=>buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology);
+  const [assets,setAssets] = useState<ImageAsset[]>([]);
   const [images,setImages] = useState<ImageItem[]>([]);
   const [bubbles,setBubbles] = useState<Bubble[]>([]);
   const [selected,setSelected] = useState<string|null>(null);
@@ -34,7 +35,7 @@ export default function App() {
   const snapshot = ():Snapshot => ({panels,images,bubbles});
   const restorePanels = (value:Panel[]) => { setPanels(value); setTopology(buildPanelTopology(value,{width:PAGE_W,height:PAGE_H}).topology); };
   const commit = (next:Snapshot) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); restorePanels(next.panels); setImages(next.images); setBubbles(next.bubbles); };
-  const project:Project = useMemo(()=>({version:1,page:{width:PAGE_W,height:PAGE_H,background},panels,images,bubbles}),[background,panels,images,bubbles]);
+  const project:Project = useMemo(()=>({version:2,page:{width:PAGE_W,height:PAGE_H,background},panels,assets,images,bubbles}),[background,panels,assets,images,bubbles]);
   const point = (e:PointerEvent<SVGSVGElement>):Point => {
     const svg=svgRef.current; if(!svg) return {x:0,y:0};
     const p=svg.createSVGPoint(); p.x=e.clientX; p.y=e.clientY;
@@ -114,7 +115,10 @@ export default function App() {
       const scale=Math.min(1,maxW/img.width,maxH/img.height),w=img.width*scale,h=img.height*scale;
       const x=bounds?(bounds.left+bounds.right-w)/2:190;
       const y=bounds?(bounds.top+bounds.bottom-h)/2:210;
-      const item:ImageItem={id:uid(),src:String(reader.result),name:file.name,x,y,width:w,height:h,rotation:0,panelId:targetPanel?.id??null,opacity:1};
+      const assetId=uid();
+      const asset:ImageAsset={id:assetId,src:String(reader.result),name:file.name,width:img.naturalWidth||img.width,height:img.naturalHeight||img.height};
+      const item:ImageItem={id:uid(),assetId,name:file.name,x,y,width:w,height:h,rotation:0,panelId:targetPanel?.id??null,opacity:1};
+      setAssets(current=>[...current,asset]);
       pendingPanelIdRef.current=null;
       commit({panels,images:[...images,item],bubbles});setSelected(item.id);setSelectedPanelId(null);setTool('select');setNotice(file.name+' を追加しました');
     };img.src=String(reader.result);};reader.readAsDataURL(file);
@@ -170,7 +174,7 @@ export default function App() {
   const remove=()=>{if(!selected)return;commit({panels,images:images.filter(i=>i.id!==selected),bubbles:bubbles.filter(b=>b.id!==selected)});setSelected(null);};
   const download=(blob:Blob,name:string)=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);};
   const save=()=>download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'manga-project.json');
-  const load=(file:File)=>{const r=new FileReader();r.onload=()=>{try{const p=JSON.parse(String(r.result)) as Project;if(p.version!==1||!p.panels||!p.images||!p.bubbles)throw Error();restorePanels(p.panels);setImages(p.images);setBubbles(p.bubbles);setBackground(p.page.background);setHistory([]);setFuture([]);setSelected(null);setNotice('プロジェクトを読み込みました');}catch{setNotice('プロジェクトを読み込めませんでした');}};r.readAsText(file);};
+  const load=(file:File)=>{const r=new FileReader();r.onload=()=>{try{const p=JSON.parse(String(r.result)) as Project|LegacyProject;if((p.version!==1&&p.version!==2)||!p.panels||!p.images||!p.bubbles)throw Error();let loadedAssets:ImageAsset[]=p.version===2?(p.assets??[]):[];let loadedImages:ImageItem[]=p.images;if(p.version===1){const bySource=new Map<string,ImageAsset>();loadedImages=p.images.map(item=>{const source=item.src??'';let asset=bySource.get(source);if(!asset){asset={id:uid(),src:source,name:item.name,width:item.width,height:item.height};bySource.set(source,asset);loadedAssets.push(asset);}return {...item,assetId:asset.id,src:undefined};});}setAssets(loadedAssets);restorePanels(p.panels);setImages(loadedImages);setBubbles(p.bubbles);setBackground(p.page.background);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setNotice('プロジェクトを読み込みました');}catch{setNotice('プロジェクトを読み込めませんでした');}};r.readAsText(file);};
   const exportPng=()=>{if(!svgRef.current)return;const clone=svgRef.current.cloneNode(true) as SVGSVGElement;clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width',String(PAGE_W));clone.setAttribute('height',String(PAGE_H));clone.querySelectorAll('.editor-only').forEach(n=>n.remove());clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=PAGE_W*2;c.height=PAGE_H*2;const ctx=c.getContext('2d');if(!ctx)return;if(background==='white'){ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);}ctx.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{if(b)download(b,'manga-page.png');URL.revokeObjectURL(url);},'image/png');};img.onerror=()=>{URL.revokeObjectURL(url);setNotice('PNG出力に失敗しました');};img.src=url;};
   const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected);
   const updateBubble=(patch:Partial<Bubble>)=>bubble&&setBubbles(v=>v.map(b=>b.id===bubble.id?{...b,...patch}:b));
@@ -186,7 +190,7 @@ export default function App() {
       <main className="canvas-area"><div className="canvas-toolbar"><div><span className="crumb">ページ 01</span><span className="canvas-meta">{PAGE_W} × {PAGE_H} px</span></div><div className="canvas-controls"><button onClick={()=>setBackground(v=>v==='white'?'transparent':'white')}><Circle size={14}/> 背景：{background==='white'?'白':'透明'}</button><span>{Math.round(zoom*100)}%</span></div></div>
         <div className="canvas-scroll"><div className="page-wrap" style={{width:PAGE_W*zoom,height:PAGE_H*zoom}}><svg ref={svgRef} className="page-svg" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} style={{width:PAGE_W*zoom,height:PAGE_H*zoom,cursor:tool==='split'?'crosshair':'default'}} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={()=>{if(boundaryDragRef.current){restorePanels(boundaryDragRef.current.beforePanels.panels);boundaryDragRef.current=null;}if(tailDragRef.current){setBubbles(tailDragRef.current.before.bubbles);tailDragRef.current=null;}dragRef.current=null;setSplitStart(null);setSplitEnd(null);}}>
           <defs>{panels.map(p=><clipPath id={`clip-${p.id}`} key={p.id}><path d={pointsToPath(p.points)}/></clipPath>)}</defs><rect width={PAGE_W} height={PAGE_H} fill={background==='white'?'#fff':'transparent'} pointerEvents="none"/>
-          {images.map(im=><g key={im.id} clipPath={im.panelId?`url(#clip-${im.panelId})`:undefined} opacity={im.opacity} onPointerDown={e=>beginDrag(e,im.id,im.x,im.y)} className={selected===im.id?'selected-object':''}><image href={im.src} x={im.x} y={im.y} width={im.width} height={im.height} preserveAspectRatio="xMidYMid meet" transform={`rotate(${im.rotation} ${im.x+im.width/2} ${im.y+im.height/2})`}/>{selected===im.id&&<rect className="selection-box" x={im.x} y={im.y} width={im.width} height={im.height} fill="none"/>}</g>)}
+          {images.map(im=>{const src=assets.find(asset=>asset.id===im.assetId)?.src??im.src??'';return <g key={im.id} clipPath={im.panelId?`url(#clip-${im.panelId})`:undefined} opacity={im.opacity} onPointerDown={e=>beginDrag(e,im.id,im.x,im.y)} className={selected===im.id?'selected-object':''}><image href={src} x={im.x} y={im.y} width={im.width} height={im.height} preserveAspectRatio="xMidYMid meet" transform={`rotate(${im.rotation} ${im.x+im.width/2} ${im.y+im.height/2})`}/>{selected===im.id&&<rect className="selection-box" x={im.x} y={im.y} width={im.width} height={im.height} fill="none"/>}</g>;})}
           {panels.map(p=><path key={p.id} d={pointsToPath(p.points)} fill="none" stroke="#20242b" strokeWidth={p.strokeWidth} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" pointerEvents="none"/>)}
           {bubbles.map(b=><g key={b.id} onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)}><path d={bubbleOutlinePath(b)} fill="#fff" stroke="#17191d" strokeWidth="3" strokeLinejoin="round"/>{b.vertical?<text x={b.x+b.width/2} y={b.y+22} textAnchor="middle" fontSize={b.fontSize} writingMode="vertical-rl">{b.text}</text>:<foreignObject x={b.x+12} y={b.y+8} width={b.width-24} height={b.height-16}><div className="bubble-text" style={{fontSize:b.fontSize}}>{b.text}</div></foreignObject>}{selected===b.id&&<><ellipse className="selection-box" cx={b.x+b.width/2} cy={b.y+b.height/2} rx={b.width/2+5} ry={b.height/2+5} fill="none"/><circle className="editor-only tail-handle" cx={b.tailX} cy={b.tailY} r="8" onPointerDown={e=>beginTailDrag(e,b)}/></>}</g>)}
           {splitStart&&splitEnd&&<line className="editor-only" x1={splitStart.x} y1={splitStart.y} x2={splitEnd.x} y2={splitEnd.y} stroke="#d84e55" strokeWidth="3" strokeDasharray="9 6"/>}
