@@ -42,7 +42,7 @@ export default function App() {
   const snapshot = ():Snapshot => ({panels,images,bubbles});
   const restorePanels = (value:Panel[]) => { setPanels(value); setTopology(buildPanelTopology(value,{width:PAGE_W,height:PAGE_H}).topology); };
   const commit = (next:Snapshot) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); restorePanels(next.panels); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
-  const project:Project = useMemo(()=>({version:2,page:{width:PAGE_W,height:PAGE_H,background},panels,assets:assets.filter(asset=>images.some(image=>image.assetId===asset.id)),images,bubbles}),[background,panels,assets,images,bubbles]);
+  const project:Project = useMemo(()=>({version:2,page:{width:PAGE_W,height:PAGE_H,background},panels,assets:assets.filter(asset=>images.some(image=>image.assetId===asset.id)),images,bubbles,topology}),[background,panels,assets,images,bubbles,topology]);
   const point = (e:PointerEvent<SVGSVGElement>):Point => {
     const svg=svgRef.current; if(!svg) return {x:0,y:0};
     const p=svg.createSVGPoint(); p.x=e.clientX; p.y=e.clientY;
@@ -181,7 +181,7 @@ export default function App() {
   useEffect(()=>{const onKeyDown=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const editing=target?.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target?.tagName??'');if(editing)return;const mod=event.ctrlKey||event.metaKey;if(mod&&event.key.toLowerCase()==='z'){event.preventDefault();if(event.shiftKey)redo();else undo();return;}if(mod&&event.key.toLowerCase()==='y'){event.preventDefault();redo();return;}if((event.key==='Delete'||event.key==='Backspace')&&selected){event.preventDefault();remove();}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[undo,redo,remove,selected]);
   const download=(blob:Blob,name:string)=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);};
   const save=()=>download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'manga-project.json');
-  const applyProject=(source:unknown)=>{const p=normalizeProject(source);setAssets(p.assets);restorePanels(p.panels);setImages(p.images);setBubbles(p.bubbles);setBackground(p.page.background);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setNotice('プロジェクトを読み込みました');};
+  const applyProject=(source:unknown)=>{const p=normalizeProject(source);setAssets(p.assets);if(p.topology){setTopology(p.topology);setPanels(topologyToPanels(p.topology));}else restorePanels(p.panels);setImages(p.images);setBubbles(p.bubbles);setBackground(p.page.background);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setNotice('プロジェクトを読み込みました');};
   const load=(file:File)=>{const r=new FileReader();r.onload=()=>{try{applyProject(JSON.parse(String(r.result)));}catch{setNotice('プロジェクトを読み込めませんでした');}};r.readAsText(file);};
   const restoreRecovery=()=>{if(recoveryRecord)applyProject(recoveryRecord.project);};
   const discardRecovery=()=>{clearAutosave().then(()=>{setRecoveryRecord(null);setRecoveryResolved(true);setNotice('自動保存データを破棄しました');}).catch(()=>setNotice('自動保存データを破棄できませんでした'));};
