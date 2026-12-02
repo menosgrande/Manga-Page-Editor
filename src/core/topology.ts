@@ -343,6 +343,7 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     }
   }
 
+  let totalFaceArea = 0;
   for (const face of topology.faces) {
     const visited = new Set<string>();
     let current = halfEdgeMap.get(face.outerHalfEdgeId);
@@ -356,7 +357,9 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
       issues.push({ code: 'invalid-face-loop', message: 'コマの境界ループが閉じていません', elementId: face.id });
     } else {
       const points = Array.from(visited).map((id) => halfEdgeMap.get(id)).filter((item): item is TopologyHalfEdge => Boolean(item)).map((item) => vertexMap.get(item.originVertexId)).filter((item): item is TopologyVertex => Boolean(item));
-      if (Math.abs(signedArea(points)) < 1) issues.push({ code: 'degenerate-face', message: '面積がほぼゼロのコマがあります', elementId: face.id });
+      const faceArea = Math.abs(signedArea(points));
+      totalFaceArea += faceArea;
+      if (faceArea < 1) issues.push({ code: 'degenerate-face', message: '面積がほぼゼロのコマがあります', elementId: face.id });
       for (let i = 0; i < points.length; i++) {
         const a = points[i], b = points[(i + 1) % points.length];
         for (let j = i + 1; j < points.length; j++) {
@@ -367,6 +370,11 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
         }
       }
     }
+  }
+
+  const pageArea = topology.page.width * topology.page.height;
+  if (Number.isFinite(pageArea) && pageArea > 0 && Math.abs(totalFaceArea - pageArea) > Math.max(1, pageArea * 1e-6)) {
+    issues.push({ code: 'page-area-mismatch', message: 'コマ領域の合計面積がページ面積と一致しません' });
   }
 
   for (const boundary of topology.boundaries) {
