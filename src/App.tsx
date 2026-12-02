@@ -15,6 +15,8 @@ export default function App() {
   const [images,setImages] = useState<ImageItem[]>([]);
   const [bubbles,setBubbles] = useState<Bubble[]>([]);
   const [selected,setSelected] = useState<string|null>(null);
+  const [selectedPanelId,setSelectedPanelId] = useState<string|null>(null);
+  const pendingPanelIdRef = useRef<string|null>(null);
   const [background,setBackground] = useState<'white'|'transparent'>('white');
   const [zoom,setZoom] = useState(.62);
   const [history,setHistory] = useState<Snapshot[]>([]);
@@ -76,15 +78,36 @@ export default function App() {
       const b:Bubble={id:uid(),x:p.x-(isText?90:115),y:p.y-(isText?30:55),width:isText?180:230,height:isText?60:110,tailX:p.x,tailY:p.y+(isText?60:125),text:isText?'テキスト':'セリフを入力',fontSize:isText?30:28,vertical:false,kind:'oval'};
       commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setTool('select');return;
     }
-    if(tool==='image'){imageRef.current?.click();return;}
-    setSelected(null);
+    if(tool==='image'){pendingPanelIdRef.current=panels.find(panel=>{
+      let inside=false;
+      for(let i=0,j=panel.points.length-1;i<panel.points.length;j=i++){
+        const a=panel.points[i],b=panel.points[j];
+        if(((a.y>p.y)!==(b.y>p.y))&&(p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x))inside=!inside;
+      }
+      return inside;
+    })?.id??null;imageRef.current?.click();return;}
+    let hitPanel:string|null=null;
+    for(const panel of panels){let inside=false;for(let i=0,j=panel.points.length-1;i<panel.points.length;j=i++){
+      const a=panel.points[i],b=panel.points[j];
+      if(((a.y>p.y)!==(b.y>p.y))&&(p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x))inside=!inside;
+    }if(inside){hitPanel=panel.id;break;}}
+    setSelectedPanelId(hitPanel);setSelected(null);
   };
   const addImage = (file:File) => {
     const reader=new FileReader();
     reader.onload=()=>{const img=new Image();img.onload=()=>{
-      const scale=Math.min(1,420/img.width,620/img.height),w=img.width*scale,h=img.height*scale;
-      const item:ImageItem={id:uid(),src:String(reader.result),name:file.name,x:190,y:210,width:w,height:h,rotation:0,panelId:null,opacity:1};
-      commit({panels,images:[...images,item],bubbles});setSelected(item.id);setTool('select');setNotice(file.name+' を追加しました');
+      const targetPanel=panels.find(p=>p.id===pendingPanelIdRef.current);
+      const xs=targetPanel?.points.map(p=>p.x)??[];
+      const ys=targetPanel?.points.map(p=>p.y)??[];
+      const bounds=targetPanel?{left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)}:null;
+      const maxW=bounds?Math.min(420,(bounds.right-bounds.left)*.9):420;
+      const maxH=bounds?Math.min(620,(bounds.bottom-bounds.top)*.9):620;
+      const scale=Math.min(1,maxW/img.width,maxH/img.height),w=img.width*scale,h=img.height*scale;
+      const x=bounds?(bounds.left+bounds.right-w)/2:190;
+      const y=bounds?(bounds.top+bounds.bottom-h)/2:210;
+      const item:ImageItem={id:uid(),src:String(reader.result),name:file.name,x,y,width:w,height:h,rotation:0,panelId:targetPanel?.id??null,opacity:1};
+      pendingPanelIdRef.current=null;
+      commit({panels,images:[...images,item],bubbles});setSelected(item.id);setSelectedPanelId(null);setTool('select');setNotice(file.name+' を追加しました');
     };img.src=String(reader.result);};reader.readAsDataURL(file);
   };
   const beginDrag = (e:PointerEvent<SVGGElement>,id:string,x:number,y:number) => {
@@ -128,6 +151,8 @@ export default function App() {
   const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected);
   const updateBubble=(patch:Partial<Bubble>)=>bubble&&setBubbles(v=>v.map(b=>b.id===bubble.id?{...b,...patch}:b));
   const updateImage=(key:keyof ImageItem,value:number)=>image&&setImages(v=>v.map(i=>i.id===image.id?{...i,[key]:value}:i));
+  const updateImagePanel=(panelId:string)=>image&&setImages(v=>v.map(i=>i.id===image.id?{...i,panelId:panelId||null}:i));
+  const selectedPanel=panels.find(p=>p.id===selectedPanelId);
   return <div className="app-shell">
     <header className="topbar"><div className="brand"><div className="brand-mark">M</div><div><strong>Manga Page Editor</strong><small>AI image comic workspace</small></div></div><div className="top-actions">
       <button onClick={undo} disabled={!history.length} title="元に戻す"><Undo2 size={16}/></button><button onClick={redo} disabled={!future.length} title="やり直す"><Redo2 size={16}/></button><button onClick={()=>projectRef.current?.click()}><FolderOpen size={16}/> 開く</button><button onClick={save}><ArrowDownToLine size={16}/> 保存</button><button className="primary" onClick={exportPng}><FileImage size={16}/> PNG出力</button>
@@ -145,6 +170,8 @@ export default function App() {
       </main>
       <aside className="inspector"><div className="inspector-head"><div><strong>プロパティ</strong><small>選択中の要素を編集</small></div><Layers size={18}/></div>
         {bubble?<><section className="property-section"><label>セリフ</label><textarea value={bubble.text} onChange={e=>updateBubble({text:e.target.value})}/><div className="field-row"><label>文字サイズ</label><input type="number" min="8" max="96" value={bubble.fontSize} onChange={e=>updateBubble({fontSize:Number(e.target.value)})}/></div><label className="check-row"><input type="checkbox" checked={bubble.vertical} onChange={e=>updateBubble({vertical:e.target.checked})}/> 縦書き</label></section><section className="property-section"><label>形状</label><div className="segmented"><button className={bubble.kind==='oval'?'chosen':''} onClick={()=>updateBubble({kind:'oval'})}>楕円</button><button className={bubble.kind==='shout'?'chosen':''} onClick={()=>updateBubble({kind:'shout'})}>叫び</button></div><p className="hint">輪郭・トゲの詳細編集は今後の実装対象です。</p></section></>:image?<section className="property-section"><label>画像</label><div className="file-name">{image.name}</div>{(['x','y','width','height','rotation'] as const).map(k=><div className="field-row" key={k}><label>{{x:'X位置',y:'Y位置',width:'幅',height:'高さ',rotation:'回転'}[k]}</label><input type="number" value={Math.round(image[k])} onChange={e=>updateImage(k,Number(e.target.value))}/></div>)}</section>:<div className="empty-inspector"><Layers size={28}/><strong>要素が選択されていません</strong><p>画像や吹き出しを選択すると、編集項目が表示されます。</p></div>}
+        {selectedPanel&&!bubble&&!image&&<section className="property-section"><label>選択中のコマ</label><div className="file-name">{selectedPanel.id}</div><button className="delete-button" onClick={()=>{pendingPanelIdRef.current=selectedPanel.id;imageRef.current?.click();}}><ImagePlus size={15}/> このコマに画像を追加</button><p className="hint">画像はコマの形状でマスクされます。元画像と配置情報は保持されます。</p></section>}
+        {image&&<section className="property-section"><label>画像の表示範囲</label><select value={image.panelId??''} onChange={e=>updateImagePanel(e.target.value)}><option value="">コマ外（マスクなし）</option>{panels.map(p=><option key={p.id} value={p.id}>{'コマ '+p.id.slice(-6)}</option>)}</select><p className="hint">コマを選ぶと、元画像を変更せずに表示範囲だけをクリッピングします。</p></section>}
         <div className="property-bottom"><button className="delete-button" onClick={remove} disabled={!selected}><Trash2 size={15}/> 選択要素を削除</button></div>
       </aside>
     </div>
