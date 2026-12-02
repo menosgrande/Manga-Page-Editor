@@ -47,6 +47,11 @@ describe('project normalization', () => {
     expect(result.topology).toEqual(topology);
   });
 
+  it('rejects a corrupted saved topology', () => {
+    const topology = buildPanelTopology([panel], { width: 800, height: 1131 }).topology;
+    expect(() => normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [], topology: { ...topology, edges: [] } })).toThrow('コマ境界データの整合性がありません');
+  });
+
   it('rejects image placements without a source', () => {
     expect(() => normalizeProject({
       version: 2, page, panels: [panel], assets: [], bubbles: [],
