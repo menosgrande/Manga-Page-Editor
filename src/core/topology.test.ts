@@ -39,8 +39,8 @@ describe('panel topology', () => {
 
   it('moves a vertical boundary while preserving its diagonal intersection', () => {
     const result = buildPanelTopology([
-      panel('a', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 300, y: 500 }, { x: 0, y: 500 }]),
-      panel('b', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 500 }, { x: 300, y: 500 }]),
+      panel('a', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 200 }, { x: 300, y: 500 }, { x: 0, y: 500 }]),
+      panel('b', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 500 }, { x: 300, y: 500 }, { x: 400, y: 200 }]),
     ], { width: 800, height: 500 });
 
     expect(result.issues).toEqual([]);
@@ -50,8 +50,8 @@ describe('panel topology', () => {
     expect(moved.ok).toBe(true);
     if (!moved.ok) return;
     const intersection = moved.topology.vertices.find((item) => item.boundaryIds.includes(vertical!.id) && item.y > 1 && item.y < 499);
-    expect(intersection?.x).toBeCloseTo(340, 4);
-    expect(intersection?.y).toBeCloseTo(300, 4);
+    expect(intersection?.x).toBeCloseTo(440, 4);
+    expect(intersection?.y).toBeCloseTo(80, 4);
     expect(validatePanelTopology(moved.topology)).toEqual([]);
     expect(topologyToPanels(moved.topology)).toHaveLength(2);
   });
