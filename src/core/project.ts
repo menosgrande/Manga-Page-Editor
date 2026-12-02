@@ -39,7 +39,9 @@ export function normalizeProject(input: unknown): Project {
       throw new Error('コマ境界データが不正です');
     }
     topology = input.topology as unknown as PanelTopology;
-    if (validatePanelTopology(topology).length) throw new Error('コマ境界データの整合性がありません');
+    if (topology.version !== 1 || topology.faces.length === 0 || topology.page.width !== page.width || topology.page.height !== page.height || validatePanelTopology(topology).length) {
+      throw new Error('コマ境界データの整合性がありません');
+    }
   }
   if (!Number.isFinite(page.width) || !Number.isFinite(page.height) ||
       (page.background !== 'white' && page.background !== 'transparent')) {
