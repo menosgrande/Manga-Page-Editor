@@ -28,6 +28,15 @@ describe('speech bubble outline', () => {
     expect((path.match(/ L /g) ?? []).length).toBeGreaterThan(30);
   });
 
+  it('renders rounded, rectangular, and cloud outlines', () => {
+    for (const kind of ['rounded', 'rect', 'cloud'] as const) {
+      const path = bubbleOutlinePath({ ...bubble, kind });
+      expect(path.startsWith('M')).toBe(true);
+      expect(path.endsWith('Z')).toBe(true);
+      expect((path.match(/ L /g) ?? []).length).toBeGreaterThan(50);
+    }
+  });
+
   it('supports tails in different directions', () => {
     for (const target of [{ x: 20, y: 140 }, { x: 210, y: 20 }, { x: 390, y: 140 }]) {
       const path = bubbleOutlinePath({ ...bubble, tailX: target.x, tailY: target.y });
