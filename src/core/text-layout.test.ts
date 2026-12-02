@@ -37,6 +37,15 @@ describe('Japanese bubble text layout', () => {
     expect(Array.from(lines.values()).some((line) => line[line.length - 1] === '「')).toBe(false);
   });
 
+  it('changes line spacing and letter spacing predictably', () => {
+    const base = layoutBubbleText({ text: 'あいうえおかきくけこ', x: 0, y: 0, width: 80, height: 200, fontSize: 20, vertical: false, lineSpacing: 1, letterSpacing: 0 });
+    const spaced = layoutBubbleText({ text: 'あいうえおかきくけこ', x: 0, y: 0, width: 80, height: 200, fontSize: 20, vertical: false, lineSpacing: 1.8, letterSpacing: 2 });
+    const baseRows = Array.from(new Set(base.map((glyph) => glyph.y))).sort((a, b) => a - b);
+    const spacedRows = Array.from(new Set(spaced.map((glyph) => glyph.y))).sort((a, b) => a - b);
+    expect(spacedRows[1] - spacedRows[0]).toBeGreaterThan(baseRows[1] - baseRows[0]);
+    expect(spaced[0].x).not.toBe(base[0].x);
+  });
+
   it('returns no glyphs for empty text', () => {
     expect(layoutBubbleText({
       text: '', x: 0, y: 0, width: 100, height: 100, fontSize: 20, vertical: false,
