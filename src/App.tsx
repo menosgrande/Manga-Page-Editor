@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { clipPolygon, pointsToPath, polygonArea } from './core/geometry';
-import { buildPanelTopology, moveTopologyBoundary, topologyToPanels, type PanelTopology } from './core/topology';
+import { buildPanelTopology, moveTopologyBoundary, topologyToPanels } from './core/topology';
 import { bubbleOutlinePath, defaultTailMetrics } from './core/bubbles';
 import { normalizeProject, splitPanelImagePlacements } from './core/project';
 import { layoutBubbleText } from './core/text-layout';
 import { clearAutosave, loadAutosave, saveAutosave, type AutosaveRecord } from './core/autosave';
-import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type Panel, type Point, type Project } from './core/types';
+import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type Panel, type PanelTopology, type Point, type Project } from './core/types';
 
 const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0},{x:PAGE_W,y:PAGE_H},{x:0,y:PAGE_H}], strokeWidth: 5 };
 type Tool = 'select'|'split'|'image'|'bubble'|'text';
