@@ -1,4 +1,4 @@
-import type { ImageAsset, ImageItem, LegacyProject, Panel, Project, Bubble } from './types';
+import type { ImageAsset, ImageItem, Panel, Project, Bubble } from './types';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
