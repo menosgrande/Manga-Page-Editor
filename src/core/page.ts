@@ -47,6 +47,7 @@ export function resizePageContents(
     fontSize: bubble.fontSize * scale,
     tailWidth: bubble.tailWidth === undefined ? undefined : bubble.tailWidth * scale,
     tailLength: bubble.tailLength === undefined ? undefined : bubble.tailLength * scale,
+    letterSpacing: bubble.letterSpacing === undefined ? undefined : bubble.letterSpacing * scale,
   }));
 
   return {
