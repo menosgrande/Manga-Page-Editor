@@ -12,7 +12,7 @@ describe('speech bubble outline', () => {
     const path = bubbleOutlinePath(bubble);
     expect((path.match(/M/g) ?? [])).toHaveLength(1);
     expect(path.endsWith('Z')).toBe(true);
-    expect(path.split(' L ')).toHaveLength(2);
+    expect(path.split(' L ')).toHaveLength(3);
   });
 
   it('keeps the tail outside the bubble when the target is inside it', () => {
