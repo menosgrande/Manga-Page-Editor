@@ -35,7 +35,7 @@ export default function App() {
   const snapshot = ():Snapshot => ({panels,images,bubbles});
   const restorePanels = (value:Panel[]) => { setPanels(value); setTopology(buildPanelTopology(value,{width:PAGE_W,height:PAGE_H}).topology); };
   const commit = (next:Snapshot) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); restorePanels(next.panels); setImages(next.images); setBubbles(next.bubbles); };
-  const project:Project = useMemo(()=>({version:2,page:{width:PAGE_W,height:PAGE_H,background},panels,assets,images,bubbles}),[background,panels,assets,images,bubbles]);
+  const project:Project = useMemo(()=>({version:2,page:{width:PAGE_W,height:PAGE_H,background},panels,assets:assets.filter(asset=>images.some(image=>image.assetId===asset.id)),images,bubbles}),[background,panels,assets,images,bubbles]);
   const point = (e:PointerEvent<SVGSVGElement>):Point => {
     const svg=svgRef.current; if(!svg) return {x:0,y:0};
     const p=svg.createSVGPoint(); p.x=e.clientX; p.y=e.clientY;
@@ -180,6 +180,7 @@ export default function App() {
   const updateBubble=(patch:Partial<Bubble>)=>bubble&&setBubbles(v=>v.map(b=>b.id===bubble.id?{...b,...patch}:b));
   const updateImage=(key:keyof ImageItem,value:number)=>image&&setImages(v=>v.map(i=>i.id===image.id?{...i,[key]:value}:i));
   const updateImagePanel=(panelId:string)=>image&&setImages(v=>v.map(i=>i.id===image.id?{...i,panelId:panelId||null}:i));
+  const duplicateImagePlacement=()=>{if(!image)return;const copy={...image,id:uid(),panelId:null};commit({panels,images:[...images,copy],bubbles});setSelected(copy.id);setNotice('同じ元画像の配置を複製しました');};
   const selectedPanel=panels.find(p=>p.id===selectedPanelId);
   return <div className="app-shell">
     <header className="topbar"><div className="brand"><div className="brand-mark">M</div><div><strong>Manga Page Editor</strong><small>AI image comic workspace</small></div></div><div className="top-actions">
@@ -199,7 +200,7 @@ export default function App() {
       <aside className="inspector"><div className="inspector-head"><div><strong>プロパティ</strong><small>選択中の要素を編集</small></div><Layers size={18}/></div>
         {bubble?<><section className="property-section"><label>セリフ</label><textarea value={bubble.text} onChange={e=>updateBubble({text:e.target.value})}/><div className="field-row"><label>文字サイズ</label><input type="number" min="8" max="96" value={bubble.fontSize} onChange={e=>updateBubble({fontSize:Number(e.target.value)})}/></div><label className="check-row"><input type="checkbox" checked={bubble.vertical} onChange={e=>updateBubble({vertical:e.target.checked})}/> 縦書き</label></section><section className="property-section"><label>形状</label><div className="segmented"><button className={bubble.kind==='oval'?'chosen':''} onClick={()=>updateBubble({kind:'oval'})}>楕円</button><button className={bubble.kind==='shout'?'chosen':''} onClick={()=>updateBubble({kind:'shout'})}>叫び</button></div><p className="hint">輪郭・トゲの詳細編集は今後の実装対象です。</p></section></>:image?<section className="property-section"><label>画像</label><div className="file-name">{image.name}</div>{(['x','y','width','height','rotation'] as const).map(k=><div className="field-row" key={k}><label>{{x:'X位置',y:'Y位置',width:'幅',height:'高さ',rotation:'回転'}[k]}</label><input type="number" value={Math.round(image[k])} onChange={e=>updateImage(k,Number(e.target.value))}/></div>)}</section>:<div className="empty-inspector"><Layers size={28}/><strong>要素が選択されていません</strong><p>画像や吹き出しを選択すると、編集項目が表示されます。</p></div>}
         {selectedPanel&&!bubble&&!image&&<section className="property-section"><label>選択中のコマ</label><div className="file-name">{selectedPanel.id}</div><button className="delete-button" onClick={()=>{pendingPanelIdRef.current=selectedPanel.id;imageRef.current?.click();}}><ImagePlus size={15}/> このコマに画像を追加</button><p className="hint">画像はコマの形状でマスクされます。元画像と配置情報は保持されます。</p></section>}
-        {image&&<section className="property-section"><label>画像の表示範囲</label><select value={image.panelId??''} onChange={e=>updateImagePanel(e.target.value)}><option value="">コマ外（マスクなし）</option>{panels.map(p=><option key={p.id} value={p.id}>{'コマ '+p.id.slice(-6)}</option>)}</select><p className="hint">コマを選ぶと、元画像を変更せずに表示範囲だけをクリッピングします。</p></section>}
+        {image&&<section className="property-section"><label>画像の表示範囲</label><button className="delete-button" onClick={duplicateImagePlacement}><ImagePlus size={15}/> 同じ画像を別コマにも配置</button><select value={image.panelId??''} onChange={e=>updateImagePanel(e.target.value)}><option value="">コマ外（マスクなし）</option>{panels.map(p=><option key={p.id} value={p.id}>{'コマ '+p.id.slice(-6)}</option>)}</select><p className="hint">コマを選ぶと、元画像を変更せずに表示範囲だけをクリッピングします。</p></section>}
         <div className="property-bottom"><button className="delete-button" onClick={remove} disabled={!selected}><Trash2 size={15}/> 選択要素を削除</button></div>
       </aside>
     </div>
