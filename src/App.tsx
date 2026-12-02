@@ -46,6 +46,7 @@ export default function App() {
   const restorePanels = (value:Panel[]) => { setPanels(value); setTopology(buildPanelTopology(value,pageSize).topology); };
   const commit = (next:Pick<Snapshot,'panels'|'images'|'bubbles'>) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); if(next.panels!==panels)restorePanels(next.panels);else setPanels(next.panels); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
   const commitElements = (next:Pick<Snapshot,'images'|'bubbles'>) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
+  const commitTopology = (nextTopology:PanelTopology,nextImages:ImageItem[]) => { const nextPanels=topologyToPanels(nextTopology); setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setTopology(nextTopology); setPanels(nextPanels); setImages(nextImages); setHasUserEdited(true); };
   const project:Project = useMemo(()=>({version:2,page:{...pageSize,background},panels,assets:assets.filter(asset=>images.some(image=>image.assetId===asset.id)),images,bubbles,topology}),[pageSize,background,panels,assets,images,bubbles,topology]);
   const point = (e:PointerEvent<SVGSVGElement>):Point => {
     const svg=svgRef.current; if(!svg) return {x:0,y:0};
@@ -69,7 +70,7 @@ export default function App() {
         changed=true;
       } else next.push(panel);
     }
-    if(changed){commit({panels:next,images:nextImages,bubbles});setSelectedPanelId(null);setNotice('コマを分割しました');}
+    if(changed){const built=buildPanelTopology(next,{width:pageSize.width,height:pageSize.height});if(built.issues.length){setNotice('分割結果に不整合があるため取り消しました：'+built.issues[0].message);return;}commitTopology(built.topology,nextImages);setSelectedPanelId(null);setNotice('コマを分割しました');}
     else setNotice('分割線がコマを適切に横切っていません');
   };
   const resizePage = (nextSize:{width:number;height:number}) => {
