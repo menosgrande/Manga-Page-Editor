@@ -56,6 +56,16 @@ describe('panel topology', () => {
     expect(topologyToPanels(moved.topology)).toHaveLength(2);
   });
 
+  it('rejects a boundary move that would push a panel outside the page', () => {
+    const result = buildPanelTopology([
+      panel('left', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 500 }, { x: 0, y: 500 }]),
+      panel('right', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 500 }, { x: 400, y: 500 }]),
+    ], { width: 800, height: 500 });
+    const vertical = result.topology.boundaries.find((item) => item.axis === 'vertical' && !item.fixed)!;
+    const moved = moveTopologyBoundary(result.topology, vertical.id, 500);
+    expect(moved.ok).toBe(false);
+  });
+
   it('rejects moving a page boundary', () => {
     const result = buildPanelTopology([
       panel('whole', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }]),
