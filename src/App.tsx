@@ -5,6 +5,7 @@ import { buildPanelTopology, moveTopologyBoundary, topologyToPanels } from './co
 import { bubbleOutlinePath, defaultTailMetrics } from './core/bubbles';
 import { normalizeProject, splitPanelImagePlacements } from './core/project';
 import { layoutBubbleText } from './core/text-layout';
+import { resizePageContents } from './core/page';
 import { clearAutosave, loadAutosave, saveAutosave, type AutosaveRecord } from './core/autosave';
 import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type Panel, type PanelTopology, type Point, type Project } from './core/types';
 
@@ -70,14 +71,8 @@ export default function App() {
   };
   const resizePage = (nextSize:{width:number;height:number}) => {
     if(nextSize.width===pageSize.width&&nextSize.height===pageSize.height)return;
-    const scaleX=nextSize.width/pageSize.width,scaleY=nextSize.height/pageSize.height;
-    const scale=Math.min(scaleX,scaleY);
-    const offsetX=(nextSize.width-pageSize.width*scale)/2,offsetY=(nextSize.height-pageSize.height*scale)/2;
-    const mapPanelPoint=(p:Point):Point=>({x:p.x*scaleX,y:p.y*scaleY});
-    const nextPanels=panels.map(panel=>({...panel,points:panel.points.map(mapPanelPoint),strokeWidth:panel.strokeWidth*scale}));
-    const nextImages=images.map(item=>({...item,x:item.x*scale+offsetX,y:item.y*scale+offsetY,width:item.width*scale,height:item.height*scale}));
-    const nextBubbles=bubbles.map(item=>({...item,x:item.x*scale+offsetX,y:item.y*scale+offsetY,width:item.width*scale,height:item.height*scale,tailX:item.tailX*scale+offsetX,tailY:item.tailY*scale+offsetY,fontSize:item.fontSize*scale,tailWidth:item.tailWidth===undefined?undefined:item.tailWidth*scale,tailLength:item.tailLength===undefined?undefined:item.tailLength*scale}));
-    setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setPanels(nextPanels);setTopology(buildPanelTopology(nextPanels,nextSize).topology);setImages(nextImages);setBubbles(nextBubbles);setHasUserEdited(true);setNotice('ページサイズを変更しました');
+    const resized=resizePageContents(panels,images,bubbles,pageSize,nextSize);
+    setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setPanels(resized.panels);setTopology(resized.topology);setImages(resized.images);setBubbles(resized.bubbles);setHasUserEdited(true);setNotice('ページサイズを変更しました');
   };
   const nearestBoundary = (p:Point) => {
     const vertices=new Map(topology.vertices.map(v=>[v.id,v]));
