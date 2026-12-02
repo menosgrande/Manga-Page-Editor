@@ -3,7 +3,7 @@ import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, Mess
 import { clipPolygon, pointsToPath, polygonArea } from './core/geometry';
 import { buildPanelTopology, moveTopologyBoundary, topologyToPanels, type PanelTopology } from './core/topology';
 import { bubbleOutlinePath } from './core/bubbles';
-import { normalizeProject } from './core/project';
+import { normalizeProject, splitPanelImagePlacements } from './core/project';
 import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type Panel, type Point, type Project } from './core/types';
 
 const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0},{x:PAGE_W,y:PAGE_H},{x:0,y:PAGE_H}], strokeWidth: 5 };
@@ -51,11 +51,8 @@ export default function App() {
       if(left.length>=3&&right.length>=3&&polygonArea(left)>1500&&polygonArea(right)>1500){
         const leftPanel={...panel,id:uid(),points:left},rightPanel={...panel,id:uid(),points:right};
         next.push(leftPanel,rightPanel);
-        for(const item of images.filter(image=>image.panelId===panel.id)){
-          const originalIndex=nextImages.findIndex(image=>image.id===item.id);
-          if(originalIndex>=0)nextImages[originalIndex]={...item,panelId:leftPanel.id};
-          nextImages.push({...item,id:uid(),panelId:rightPanel.id});
-        }
+        const splitPlacements=splitPanelImagePlacements(nextImages,panel.id,leftPanel.id,rightPanel.id,uid);
+        nextImages.splice(0,nextImages.length,...splitPlacements);
         changed=true;
       } else next.push(panel);
     }
