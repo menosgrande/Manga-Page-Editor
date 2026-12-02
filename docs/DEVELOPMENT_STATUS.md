@@ -24,25 +24,31 @@
 
 ## 検証状況
 
-- [x] npm install（GitHub Actions run #7）
-- [x] TypeScript 型チェック（GitHub Actions run #7）
-- [x] production build（GitHub Actions run #7）
+- [x] npm install（GitHub Actions run `46821257112`）
+- [x] TypeScript 型チェック（GitHub Actions run `46821257112`）
+- [x] Vitest単体テスト（GitHub Actions run `46821257112`）
+- [x] production build（GitHub Actions run `46821257112`）
 - [ ] ブラウザ操作確認（未実施）
 
-ローカル作業環境では依存導入がタイムアウトしたため、GitHub Actions run #7（commit `df2abdb68fcda934c5d7c8afee9837fb7b7c46f9`）で検証した。`npm install`、`npm run typecheck`、`npm run build` はすべて成功。ブラウザでの操作確認は未実施。
+最新の検証はGitHub Actions run `46821257112`（commit `a71b26dc5252ac444d83cd47ec9eb30f05be2db9`）。`npm install`、`npm run typecheck`、`npm test`、`npm run build` はすべて成功。ブラウザでの実操作確認は未実施。
 
 ## 未完了・次の実装対象
 
 - [x] コマ境界線のドラッグによる隣接領域の連動変形（初期実装）
 - [x] 共有境界・領域接続を保持するコマデータモデル（旧Panel形式から構築）
 - [x] 画像のコマ割り当てUIと非破壊クリッピング編集
+- [x] 画像アセットと配置を分離し、複数コマから同じ元画像を参照
+- [x] Project v1からv2への読み込み移行
 - [x] 吹き出し本体とトゲを一体化した輪郭生成・編集（楕円／叫び形状、先端ドラッグ）
-- [ ] 吹き出し形状の追加、トゲ幅・鋭さ・複数トゲ
-- [ ] 日本語縦書きの正確な組版・禁則処理・フォント選択
-- [ ] IndexedDBによる自動保存・復旧
+- [x] 楕円・角丸・四角・雲形・叫び形状、トゲ幅・長さの調整
+- [ ] トゲ複数化、曲線輪郭、方向固定・自動調整閾値の詳細設定
+- [x] 日本語横書き・縦書きの基本レイアウト、禁則処理、ゴシック／明朝フォント選択
+- [ ] 縦書き約物の高度な字形処理、縦中横、行間・字間・揃えの詳細制御
+- [x] IndexedDBによる自動保存・復旧（復元／破棄を選択可能）
 - [ ] 複数ページ管理
 - [ ] PSD／ORA／SVG出力
 - [x] コアロジックのユニットテストとCI実行
+- [x] Undo／Redo、Delete、Ctrl/Cmd+Z、Ctrl/Cmd+Shift+Zの基本ショートカット
 - [ ] E2Eテスト、アクセシビリティ、性能最適化
 - [ ] タブレット・スマートフォン対応
 
