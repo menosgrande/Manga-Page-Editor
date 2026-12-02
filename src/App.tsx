@@ -43,14 +43,21 @@ export default function App() {
   };
   const split = (a:Point,b:Point) => {
     if(Math.hypot(b.x-a.x,b.y-a.y)<35){setNotice('分割線が短すぎます');return;}
-    let changed=false; const next:Panel[]=[];
+    let changed=false; const next:Panel[]=[]; const nextImages:ImageItem[]=[...images];
     for(const panel of panels){
       const left=clipPolygon(panel.points,a,b,true),right=clipPolygon(panel.points,a,b,false);
       if(left.length>=3&&right.length>=3&&polygonArea(left)>1500&&polygonArea(right)>1500){
-        next.push({...panel,id:uid(),points:left},{...panel,id:uid(),points:right}); changed=true;
+        const leftPanel={...panel,id:uid(),points:left},rightPanel={...panel,id:uid(),points:right};
+        next.push(leftPanel,rightPanel);
+        for(const item of images.filter(image=>image.panelId===panel.id)){
+          const originalIndex=nextImages.findIndex(image=>image.id===item.id);
+          if(originalIndex>=0)nextImages[originalIndex]={...item,panelId:leftPanel.id};
+          nextImages.push({...item,id:uid(),panelId:rightPanel.id});
+        }
+        changed=true;
       } else next.push(panel);
     }
-    if(changed){commit({panels:next,images,bubbles});setNotice('コマを分割しました');}
+    if(changed){commit({panels:next,images:nextImages,bubbles});setSelectedPanelId(null);setNotice('コマを分割しました');}
     else setNotice('分割線がコマを適切に横切っていません');
   };
   const nearestBoundary = (p:Point) => {
