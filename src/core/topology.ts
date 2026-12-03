@@ -224,8 +224,24 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
     ((cdA > EPSILON && cdB < -EPSILON) || (cdA < -EPSILON && cdB > EPSILON));
 }
 
-export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] {
+export function validatePanelTopology(topology: PanelTopology, options: { requireFullPageCoverage?: boolean } = {}): TopologyIssue[] {
   const issues: TopologyIssue[] = [];
+  const checkUniqueIds = (items: { id: string }[], code: string, label: string) => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (!item.id || seen.has(item.id)) issues.push({ code, message: label + 'のIDが空または重複しています', elementId: item.id });
+      seen.add(item.id);
+    }
+  };
+  checkUniqueIds(topology.vertices, 'duplicate-vertex-id', '頂点');
+  checkUniqueIds(topology.boundaries, 'duplicate-boundary-id', '境界');
+  checkUniqueIds(topology.edges, 'duplicate-edge-id', '辺');
+  checkUniqueIds(topology.halfEdges, 'duplicate-halfedge-id', 'HalfEdge');
+  checkUniqueIds(topology.faces, 'duplicate-face-id', '面');
+
+  if (!Number.isFinite(topology.page.width) || !Number.isFinite(topology.page.height) || topology.page.width <= 0 || topology.page.height <= 0) {
+    issues.push({ code: 'invalid-page-size', message: 'ページサイズが不正です' });
+  }
   const vertexMap = new Map(topology.vertices.map((item) => [item.id, item]));
   const vertexIds = new Set(topology.vertices.map((item) => item.id));
   const edgeIds = new Set(topology.edges.map((item) => item.id));
@@ -233,7 +249,27 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
   const faceIds = new Set(topology.faces.map((item) => item.id));
   const boundaryIds = new Set(topology.boundaries.map((item) => item.id));
 
+  for (const boundary of topology.boundaries) {
+    const normalLength = Math.hypot(boundary.normal.x, boundary.normal.y);
+    if (!Number.isFinite(boundary.offset) || !Number.isFinite(normalLength) || Math.abs(normalLength - 1) > 1e-4) {
+      issues.push({ code: 'invalid-boundary-equation', message: '境界線の法線またはオフセットが不正です', elementId: boundary.id });
+    }
+    if (new Set(boundary.edgeIds).size !== boundary.edgeIds.length) {
+      issues.push({ code: 'duplicate-boundary-edge', message: '境界に同じ辺が複数回登録されています', elementId: boundary.id });
+    }
+  }
+
   for (const vertex of topology.vertices) {
+    if (new Set(vertex.boundaryIds).size !== vertex.boundaryIds.length) {
+      issues.push({ code: 'duplicate-vertex-boundary', message: '頂点に同じ境界が複数回登録されています', elementId: vertex.id });
+    }
+    for (const boundaryId of vertex.boundaryIds) {
+      const boundary = topology.boundaries.find(item => item.id === boundaryId);
+      if (!boundary) issues.push({ code: 'missing-vertex-boundary', message: '頂点が存在しない境界を参照しています', elementId: vertex.id });
+      else if (Math.abs(boundary.normal.x * vertex.x + boundary.normal.y * vertex.y - boundary.offset) > 0.01) {
+        issues.push({ code: 'vertex-off-boundary', message: '頂点が所属する境界線上にありません', elementId: vertex.id });
+      }
+    }
     if (vertex.x < -EPSILON || vertex.y < -EPSILON || vertex.x > topology.page.width + EPSILON || vertex.y > topology.page.height + EPSILON) {
       issues.push({ code: 'vertex-out-of-page', message: 'コマの頂点がページ範囲を超えています', elementId: vertex.id });
     }
@@ -245,6 +281,12 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     }
     if (!boundaryIds.has(edge.boundaryId)) {
       issues.push({ code: 'missing-edge-boundary', message: '辺の境界が存在しません', elementId: edge.id });
+    }
+    if (edge.startVertexId === edge.endVertexId) {
+      issues.push({ code: 'edge-same-endpoints', message: '辺の始点と終点が同じです', elementId: edge.id });
+    }
+    if (new Set(edge.halfEdgeIds).size !== edge.halfEdgeIds.length) {
+      issues.push({ code: 'duplicate-edge-halfedge', message: '辺に同じHalfEdgeが複数回登録されています', elementId: edge.id });
     }
     if (edge.halfEdgeIds.length < 1 || edge.halfEdgeIds.length > 2) {
       issues.push({ code: 'invalid-edge-incidence', message: '辺に接続する面の数が不正です', elementId: edge.id });
@@ -301,6 +343,7 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     }
   }
 
+  let totalFaceArea = 0;
   for (const face of topology.faces) {
     const visited = new Set<string>();
     let current = halfEdgeMap.get(face.outerHalfEdgeId);
@@ -314,7 +357,9 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
       issues.push({ code: 'invalid-face-loop', message: 'コマの境界ループが閉じていません', elementId: face.id });
     } else {
       const points = Array.from(visited).map((id) => halfEdgeMap.get(id)).filter((item): item is TopologyHalfEdge => Boolean(item)).map((item) => vertexMap.get(item.originVertexId)).filter((item): item is TopologyVertex => Boolean(item));
-      if (Math.abs(signedArea(points)) < 1) issues.push({ code: 'degenerate-face', message: '面積がほぼゼロのコマがあります', elementId: face.id });
+      const faceArea = Math.abs(signedArea(points));
+      totalFaceArea += faceArea;
+      if (faceArea < 1) issues.push({ code: 'degenerate-face', message: '面積がほぼゼロのコマがあります', elementId: face.id });
       for (let i = 0; i < points.length; i++) {
         const a = points[i], b = points[(i + 1) % points.length];
         for (let j = i + 1; j < points.length; j++) {
@@ -327,7 +372,17 @@ export function validatePanelTopology(topology: PanelTopology): TopologyIssue[] 
     }
   }
 
+  const pageArea = topology.page.width * topology.page.height;
+  if (options.requireFullPageCoverage && Number.isFinite(pageArea) && pageArea > 0 && Math.abs(totalFaceArea - pageArea) > Math.max(1, pageArea * 1e-6)) {
+    issues.push({ code: 'page-area-mismatch', message: 'コマ領域の合計面積がページ面積と一致しません' });
+  }
+
   for (const boundary of topology.boundaries) {
+    const expectedEdgeIds = topology.edges.filter(edge => edge.boundaryId === boundary.id).map(edge => edge.id).sort();
+    const actualEdgeIds = [...boundary.edgeIds].sort();
+    if (expectedEdgeIds.length !== actualEdgeIds.length || expectedEdgeIds.some((id, index) => id !== actualEdgeIds[index])) {
+      issues.push({ code: 'boundary-edge-index-mismatch', message: '境界と辺の一覧が一致していません', elementId: boundary.id });
+    }
     for (const edgeId of boundary.edgeIds) {
       const edge = topology.edges.find((item) => item.id === edgeId);
       if (!edge || edge.boundaryId !== boundary.id) {

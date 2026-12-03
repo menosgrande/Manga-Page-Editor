@@ -76,4 +76,39 @@ describe('panel topology', () => {
       reason: 'ページ外周は移動できません',
     });
   });
+  it('detects duplicate references in boundary edge indexes', () => {
+    const result = buildPanelTopology([
+      panel('whole', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }]),
+    ], page);
+    const broken = {
+      ...result.topology,
+      boundaries: result.topology.boundaries.map((boundary, index) =>
+        index === 0 ? { ...boundary, edgeIds: [...boundary.edgeIds, ...boundary.edgeIds.slice(0, 1)] } : boundary,
+      ),
+    };
+    expect(validatePanelTopology(broken).some(issue => issue.code === 'duplicate-boundary-edge')).toBe(true);
+    expect(validatePanelTopology(broken).some(issue => issue.code === 'boundary-edge-index-mismatch')).toBe(true);
+  });
+
+  it('detects vertices detached from their declared boundary equations', () => {
+    const result = buildPanelTopology([
+      panel('whole', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }]),
+    ], page);
+    const broken = {
+      ...result.topology,
+      vertices: result.topology.vertices.map((vertex, index) =>
+        index === 0 ? { ...vertex, x: vertex.x + 20 } : vertex,
+      ),
+    };
+    expect(validatePanelTopology(broken).some(issue => issue.code === 'vertex-off-boundary')).toBe(true);
+  });
+
+  it('detects panel coverage gaps through total face area validation', () => {
+    const result = buildPanelTopology([
+      panel('left', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+    ], page);
+    expect(validatePanelTopology(result.topology).some(issue => issue.code === 'page-area-mismatch')).toBe(false);
+    expect(validatePanelTopology(result.topology, { requireFullPageCoverage: true }).some(issue => issue.code === 'page-area-mismatch')).toBe(true);
+  });
+
 });
