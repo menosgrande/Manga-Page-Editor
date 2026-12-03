@@ -1,5 +1,15 @@
-import type { ImageAsset, ImageItem, Panel, Project, Bubble, PanelTopology } from './types';
+import type { ImageAsset, ImageItem, Panel, PanelBorderSettings, Project, Bubble, PanelTopology } from './types';
 import { validatePanelTopology } from './topology';
+
+export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: 'white', visible: true };
+
+export function normalizePanelBorder(value: unknown): PanelBorderSettings {
+  if (value === undefined) return { ...DEFAULT_PANEL_BORDER };
+  if (!isRecord(value) || (value.color !== 'white' && value.color !== 'black') || typeof value.visible !== 'boolean') {
+    throw new Error('ページ設定が不正です');
+  }
+  return { color: value.color, visible: value.visible };
+}
 
 export function splitPanelImagePlacements(
   images: ImageItem[],
@@ -72,7 +82,7 @@ export function normalizeProject(input: unknown): Project {
 
   return {
     version: 2,
-    page,
+    page: { ...page, panelBorder: normalizePanelBorder(page.panelBorder) },
     panels,
     assets,
     images,

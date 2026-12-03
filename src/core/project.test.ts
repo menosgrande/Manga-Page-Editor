@@ -52,6 +52,21 @@ describe('project normalization', () => {
     expect(() => normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [], topology: { ...topology, edges: [] } })).toThrow('コマ境界データの整合性がありません');
   });
 
+  it('defaults panel border settings for projects saved before they existed', () => {
+    const result = normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [] });
+    expect(result.page.panelBorder).toEqual({ color: 'white', visible: true });
+  });
+
+  it('preserves saved panel border settings', () => {
+    const result = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'black', visible: false } }, panels: [panel], assets: [], images: [], bubbles: [] });
+    expect(result.page.panelBorder).toEqual({ color: 'black', visible: false });
+  });
+
+  it('rejects invalid panel border settings', () => {
+    expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'red', visible: true } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
+    expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: 'yes' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
+  });
+
   it('rejects image placements without a source', () => {
     expect(() => normalizeProject({
       version: 2, page, panels: [panel], assets: [], bubbles: [],

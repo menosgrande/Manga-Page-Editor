@@ -18,9 +18,10 @@ export type Bubble = {
   vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud'; fontFamily?: 'Noto Sans JP' | 'Noto Serif JP';
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; lineSpacing?: number; letterSpacing?: number;
 };
+export type PanelBorderSettings = { color: 'white' | 'black'; visible: boolean };
 export type Project = {
   version: 2;
-  page: { width: number; height: number; background: 'transparent' | 'white' };
+  page: { width: number; height: number; background: 'transparent' | 'white'; panelBorder?: PanelBorderSettings };
   panels: Panel[]; assets: ImageAsset[]; images: ImageItem[]; bubbles: Bubble[]; topology?: PanelTopology;
 };
 export type LegacyProject = {
