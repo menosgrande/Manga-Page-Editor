@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
-import { clipPolygon, pointsToPath, polygonArea } from './core/geometry';
-import { buildPanelTopology, moveTopologyBoundary, topologyToPanels, validatePanelTopology } from './core/topology';
+import { pointsToPath } from './core/geometry';
+import { buildPanelTopology, moveTopologyBoundary, splitPanelTopology, topologyToPanels, validatePanelTopology } from './core/topology';
 import { bubbleOutlinePath, defaultTailMetrics } from './core/bubbles';
 import { DEFAULT_PANEL_BORDER, normalizeProject, splitPanelImagePlacements } from './core/project';
 import { layoutBubbleText } from './core/text-layout';
@@ -57,22 +57,18 @@ export default function App() {
   };
   const split = (a:Point,b:Point) => {
     if(Math.hypot(b.x-a.x,b.y-a.y)<35){setNotice('分割線が短すぎます');return;}
-    // The topology is the authoritative panel geometry. Panels are a derived view
-    // used by the current clipping implementation and image-placement UI.
-    const sourcePanels = topologyToPanels(topology);
-    let changed=false; const next:Panel[]=[]; const nextImages:ImageItem[]=[...images];
-    for(const panel of sourcePanels){
-      const left=clipPolygon(panel.points,a,b,true),right=clipPolygon(panel.points,a,b,false);
-      if(left.length>=3&&right.length>=3&&polygonArea(left)>1500&&polygonArea(right)>1500){
-        const leftPanel={...panel,id:uid(),points:left},rightPanel={...panel,id:uid(),points:right};
-        next.push(leftPanel,rightPanel);
-        const splitPlacements=splitPanelImagePlacements(nextImages,panel.id,leftPanel.id,rightPanel.id,uid);
-        nextImages.splice(0,nextImages.length,...splitPlacements);
-        changed=true;
-      } else next.push(panel);
+    // Split directly on the topology: shared edges are cut once and both
+    // neighboring faces stay connected. Panels are derived afterwards.
+    const result=splitPanelTopology(topology,a,b,uid);
+    if(result.issues.length){setNotice('分割結果に不整合があるため取り消しました：'+result.issues[0].message);return;}
+    if(!result.splits.length){setNotice('分割線がコマを適切に横切っていません');return;}
+    const validationIssues=validatePanelTopology(result.topology,{requireFullPageCoverage:true});
+    if(validationIssues.length){setNotice('分割結果に不整合があるため取り消しました：'+validationIssues[0].message);return;}
+    let nextImages:ImageItem[]=[...images];
+    for(const item of result.splits){
+      nextImages=splitPanelImagePlacements(nextImages,item.sourcePanelId,item.panelIds[0],item.panelIds[1],uid);
     }
-    if(changed){const built=buildPanelTopology(next,{width:pageSize.width,height:pageSize.height});const validationIssues=validatePanelTopology(built.topology,{requireFullPageCoverage:true});if(built.issues.length||validationIssues.length){const issue=built.issues[0]??validationIssues[0];setNotice('分割結果に不整合があるため取り消しました：'+issue.message);return;}commitTopology(built.topology,nextImages);setSelectedPanelId(null);setNotice('コマを分割しました');}
-    else setNotice('分割線がコマを適切に横切っていません');
+    commitTopology(result.topology,nextImages);setSelectedPanelId(null);setNotice('コマを分割しました');
   };
   const resizePage = (nextSize:{width:number;height:number}) => {
     if(nextSize.width===pageSize.width&&nextSize.height===pageSize.height)return;
