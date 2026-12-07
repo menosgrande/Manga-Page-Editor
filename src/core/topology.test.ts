@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPanelTopology, moveTopologyBoundary, splitPanelTopology, topologyToPanels, validatePanelTopology } from './topology';
+import { buildPanelTopology, faceMinWidth, MIN_PANEL_WIDTH, moveTopologyBoundary, splitPanelTopology, topologyToPanels, validatePanelTopology } from './topology';
 import type { Panel } from './types';
 
 const page = { width: 800, height: 1131 };
@@ -194,6 +194,126 @@ describe('panel topology', () => {
     ], page);
     expect(validatePanelTopology(result.topology).some(issue => issue.code === 'page-area-mismatch')).toBe(false);
     expect(validatePanelTopology(result.topology, { requireFullPageCoverage: true }).some(issue => issue.code === 'page-area-mismatch')).toBe(true);
+  });
+
+  it('detects collinear overlapping edges', () => {
+    const result = buildPanelTopology([
+      panel('left', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+      panel('right', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }]),
+    ], page);
+    expect(validatePanelTopology(result.topology)).toEqual([]);
+    const shared = result.topology.edges.find((edge) => edge.halfEdgeIds.length === 2)!;
+    // A second edge covering the same segment overlaps the shared edge fully.
+    const broken = {
+      ...result.topology,
+      edges: [...result.topology.edges, { ...shared, id: 'edge:duplicate', halfEdgeIds: [...shared.halfEdgeIds] }],
+    };
+    expect(validatePanelTopology(broken).some((issue) => issue.code === 'collinear-overlapping-edges')).toBe(true);
+  });
+
+  it('detects a panel contained inside another as overlapping faces', () => {
+    const result = buildPanelTopology([
+      panel('outer', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }]),
+      panel('inner', [{ x: 200, y: 200 }, { x: 600, y: 200 }, { x: 600, y: 600 }, { x: 200, y: 600 }]),
+    ], page);
+    expect(validatePanelTopology(result.topology).some((issue) => issue.code === 'overlapping-faces')).toBe(true);
+  });
+
+  it('does not flag adjacent panels sharing an edge as overlapping', () => {
+    const result = buildPanelTopology([
+      panel('left-top', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 500 }, { x: 0, y: 500 }]),
+      panel('left-bottom', [{ x: 0, y: 500 }, { x: 400, y: 500 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+      panel('right', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }]),
+    ], page);
+    expect(validatePanelTopology(result.topology)).toEqual([]);
+  });
+
+  it('measures minimum panel width for rectangles and triangles', () => {
+    expect(faceMinWidth([{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }])).toBeCloseTo(400, 4);
+    expect(faceMinWidth([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }])).toBeCloseTo(100 / Math.SQRT2, 4);
+    expect(faceMinWidth([{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 10 }, { x: 0, y: 10 }])).toBeCloseTo(10, 4);
+  });
+
+  it('rejects a boundary move that would make a panel narrower than the minimum width', () => {
+    const result = buildPanelTopology([
+      panel('left', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+      panel('right', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }]),
+    ], page);
+    const vertical = result.topology.boundaries.find((item) => item.axis === 'vertical' && !item.fixed)!;
+    // Moving to x=790 leaves the right panel 10 wide (area still large).
+    const moved = moveTopologyBoundary(result.topology, vertical.id, 390);
+    expect(moved.ok).toBe(false);
+    if (!moved.ok) expect(moved.reason).toContain('小さくなりすぎます');
+    // Moving to exactly the minimum width is allowed.
+    expect(moveTopologyBoundary(result.topology, vertical.id, 400 - MIN_PANEL_WIDTH).ok).toBe(true);
+  });
+
+  it('still allows enlarging a panel that is already below the minimum width', () => {
+    let counter = 0;
+    const createId = () => 's-' + (++counter);
+    const built = buildPanelTopology([panel('whole', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }])], page);
+    // Split with relaxed limits to create a 10-wide panel.
+    const split = splitPanelTopology(built.topology, { x: 10, y: 0 }, { x: 10, y: 1131 }, createId, { minArea: 1, minWidth: 1 });
+    expect(split.splits).toHaveLength(1);
+    const vertical = split.topology.boundaries.find((item) => item.axis === 'vertical' && !item.fixed)!;
+    // Enlarging the narrow panel is fine; shrinking it further is not.
+    expect(moveTopologyBoundary(split.topology, vertical.id, 20).ok).toBe(true);
+    expect(moveTopologyBoundary(split.topology, vertical.id, -5).ok).toBe(false);
+  });
+
+  it('rejects a split that would leave a panel narrower than the minimum width', () => {
+    let counter = 0;
+    const createId = () => 'w-' + (++counter);
+    const built = buildPanelTopology([panel('whole', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }])], page);
+    // x=10 leaves area 11310 (above the area minimum) but width 10.
+    const result = splitPanelTopology(built.topology, { x: 10, y: 0 }, { x: 10, y: 1131 }, createId);
+    expect(result.splits).toEqual([]);
+    expect(result.skipReasons).toContain('too-small');
+  });
+
+  it('splits only the panel the segment passes through, creating T-junctions', () => {
+    let counter = 0;
+    const createId = () => 'j-' + (++counter);
+    const built = buildPanelTopology([
+      panel('left', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+      panel('right', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }]),
+    ], page);
+    // The segment lies entirely inside the right panel: only it splits, and
+    // the cut extends to its edges, forming T-junctions on both sides.
+    const result = splitPanelTopology(built.topology, { x: 500, y: 500 }, { x: 700, y: 500 }, createId);
+    expect(result.issues).toEqual([]);
+    expect(result.splits).toHaveLength(1);
+    expect(result.splits[0].sourcePanelId).toBe('right');
+    expect(topologyToPanels(result.topology)).toHaveLength(3);
+    expect(validatePanelTopology(result.topology, { requireFullPageCoverage: true })).toEqual([]);
+    // The horizontal boundary now exists only across the right panel.
+    const horizontal = result.topology.boundaries.find((item) => item.axis === 'horizontal' && !item.fixed)!;
+    const moved = moveTopologyBoundary(result.topology, horizontal.id, 40);
+    expect(moved.ok).toBe(true);
+  });
+
+  it('reports why a split was skipped for collinear and non-convex cases', () => {
+    let counter = 0;
+    const createId = () => 'r-' + (++counter);
+    const built = buildPanelTopology([
+      panel('left', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+      panel('right', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }]),
+    ], page);
+    const collinear = splitPanelTopology(built.topology, { x: 400, y: 0 }, { x: 400, y: 1131 }, createId);
+    expect(collinear.splits).toEqual([]);
+    expect(collinear.skipReasons).toContain('collinear');
+
+    // An L-shaped (non-convex) panel crossed four times by one line.
+    const lShape = buildPanelTopology([
+      panel('l', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 500 }, { x: 400, y: 500 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+      panel('fill', [{ x: 400, y: 500 }, { x: 800, y: 500 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }]),
+    ], page);
+    const crossed = splitPanelTopology(lShape.topology, { x: 600, y: 0 }, { x: 600, y: 1131 }, createId);
+    // The fill panel splits, the L panel is crossed only twice at x=600
+    // (top bar) so it also splits; use a line through the notch instead.
+    expect(crossed.splits.length).toBeGreaterThan(0);
+    const notch = splitPanelTopology(lShape.topology, { x: 0, y: 800 }, { x: 800, y: 300 }, createId);
+    expect(notch.skipReasons).toContain('crossings');
   });
 
 });

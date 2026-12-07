@@ -81,7 +81,12 @@ export default function App() {
     // neighboring faces stay connected. Panels are derived afterwards.
     const result=splitPanelTopology(topology,a,b,uid);
     if(result.issues.length){setNotice('分割結果に不整合があるため取り消しました：'+result.issues[0].message);return;}
-    if(!result.splits.length){setNotice('分割線がコマを適切に横切っていません');return;}
+    if(!result.splits.length){
+      if(result.skipReasons.includes('too-small'))setNotice('分割するとコマが小さくなりすぎます');
+      else if(result.skipReasons.includes('collinear'))setNotice('分割線が既存の境界と重なっています');
+      else setNotice('分割線がコマを適切に横切っていません（非凸なコマは一度に割れません）');
+      return;
+    }
     const validationIssues=validatePanelTopology(result.topology,{requireFullPageCoverage:true});
     if(validationIssues.length){setNotice('分割結果に不整合があるため取り消しました：'+validationIssues[0].message);return;}
     let nextImages:ImageItem[]=[...images];
@@ -182,11 +187,17 @@ export default function App() {
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const beginDrag = (e:PointerEvent<SVGGElement>,id:string,x:number,y:number) => {
-    e.stopPropagation();setSelected(id);
-    const p=svgRef.current?.createSVGPoint();
-    if(!p||!svgRef.current)return;
-    p.x=e.clientX;p.y=e.clientY;const m=svgRef.current.getScreenCTM();if(!m)return;
-    const q=p.matrixTransform(m.inverse());dragRef.current={id,start:{x:q.x,y:q.y},x,y,before:snapshot()};
+    e.stopPropagation();
+    const start=clientPoint(e.clientX,e.clientY);
+    // A panel boundary under the pointer wins over image panning: cover-fit
+    // images span the whole panel, so without this the boundary would be
+    // nearly impossible to grab while an image is present.
+    if(tool==='select'&&images.some(image=>image.id===id)){
+      const boundaryId=nearestBoundary(start);
+      if(boundaryId){boundaryDragRef.current={id:boundaryId,start,before:topology,beforePanels:snapshot()};e.currentTarget.setPointerCapture(e.pointerId);setNotice('境界線をドラッグしてコマの幅を調整');return;}
+    }
+    setSelected(id);
+    dragRef.current={id,start,x,y,before:snapshot()};
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const beginScale = (e:PointerEvent<SVGCircleElement>,image:ImageItem,handle:HandleId) => {
@@ -233,19 +244,25 @@ export default function App() {
       return {...b,x:d.x+dx,y:d.y+dy,tailX:autoReorient?origin.tailX:origin.tailX+dx,tailY:autoReorient?origin.tailY:origin.tailY+dy};
     }));
   };
+  // Drags that end where they started (plain clicks, rejected boundary
+  // moves) must not push history or clear the redo stack.
+  const snapshotChanged = (before:Snapshot) => {
+    const pack=(s:Snapshot)=>JSON.stringify({panels:s.panels,images:s.images,bubbles:s.bubbles,topology:s.topology,background:s.background,panelBorder:s.panelBorder,pageSize:s.pageSize});
+    return pack(before)!==pack(snapshot());
+  };
   const onUp = (e:PointerEvent<SVGSVGElement>) => {
     if(tool==='split'&&splitStart){split(splitStart,point(e));setSplitStart(null);setSplitEnd(null);}
     // Capture snapshots before clearing refs: state updaters run during render,
     // after this handler returns, so reading the refs inside an updater would
     // dereference null and crash the whole tree.
     const boundaryDrag=boundaryDragRef.current;
-    if(boundaryDrag){boundaryDragRef.current=null;setHistory(h=>[...h.slice(-49),boundaryDrag.beforePanels]);setFuture([]);setHasUserEdited(true);setNotice('コマ境界を調整しました');}
+    if(boundaryDrag){boundaryDragRef.current=null;if(snapshotChanged(boundaryDrag.beforePanels)){setHistory(h=>[...h.slice(-49),boundaryDrag.beforePanels]);setFuture([]);setHasUserEdited(true);setNotice('コマ境界を調整しました');}}
     const tailDrag=tailDragRef.current;
-    if(tailDrag){tailDragRef.current=null;setHistory(h=>[...h.slice(-49),tailDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}
+    if(tailDrag){tailDragRef.current=null;if(snapshotChanged(tailDrag.before)){setHistory(h=>[...h.slice(-49),tailDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}}
     const drag=dragRef.current;
-    if(drag){dragRef.current=null;setHistory(h=>[...h.slice(-49),drag.before]);setFuture([]);setHasUserEdited(true);}
+    if(drag){dragRef.current=null;if(snapshotChanged(drag.before)){setHistory(h=>[...h.slice(-49),drag.before]);setFuture([]);setHasUserEdited(true);}}
     const scaleDrag=scaleDragRef.current;
-    if(scaleDrag){scaleDragRef.current=null;setHistory(h=>[...h.slice(-49),scaleDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('画像の大きさを調整しました');}
+    if(scaleDrag){scaleDragRef.current=null;if(snapshotChanged(scaleDrag.before)){setHistory(h=>[...h.slice(-49),scaleDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('画像の大きさを調整しました');}}
   };
   // Wheel over an image zooms it around the cursor, like pinching inside an
   // Instagram Layout cell. A burst of wheel events is one undo step.
@@ -260,6 +277,10 @@ export default function App() {
       });
       if(!target)return;
       e.preventDefault();
+      const factor=Math.exp(-e.deltaY*0.0016);
+      const zoomed=zoomAtPoint(target,p,factor,imageBounds(target));
+      // Zooming against the cover limit changes nothing; do not record it.
+      if(Math.abs(zoomed.x-target.x)<1e-9&&Math.abs(zoomed.y-target.y)<1e-9&&Math.abs(zoomed.width-target.width)<1e-9&&Math.abs(zoomed.height-target.height)<1e-9)return;
       if(!wheelBurstRef.current.active){
         wheelBurstRef.current.active=true;
         setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);
@@ -267,7 +288,6 @@ export default function App() {
       window.clearTimeout(wheelBurstRef.current.timer);
       wheelBurstRef.current.timer=window.setTimeout(()=>{wheelBurstRef.current.active=false;},600);
       setSelected(target.id);setSelectedPanelId(null);setHasUserEdited(true);
-      const factor=Math.exp(-e.deltaY*0.0016);
       setImages(v=>v.map(i=>i.id===target.id?{...i,...zoomAtPoint(i,p,factor,imageBounds(i))}:i));
     };
     svg.addEventListener('wheel',onWheel,{passive:false});
