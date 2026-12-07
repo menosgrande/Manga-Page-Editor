@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
-import { pointsToPath } from './core/geometry';
+import { pointsToPath, snapSplitLine } from './core/geometry';
 import { buildPanelTopology, moveTopologyBoundary, splitPanelTopology, topologyToPanels, validatePanelTopology } from './core/topology';
 import { bubbleOutlinePath, defaultTailMetrics } from './core/bubbles';
 import { DEFAULT_PANEL_BORDER, normalizeProject, splitPanelImagePlacements } from './core/project';
@@ -207,7 +207,7 @@ export default function App() {
   };
   const onMove = (e:PointerEvent<SVGSVGElement>) => {
     const p=point(e);
-    if(tool==='split'&&splitStart){setSplitEnd(p);return;}
+    if(tool==='split'&&splitStart){setSplitEnd(snapSplitLine(splitStart,p).end);return;}
     const scaleDrag=scaleDragRef.current;
     if(scaleDrag){
       setImages(v=>v.map(i=>{
@@ -251,7 +251,7 @@ export default function App() {
     return pack(before)!==pack(snapshot());
   };
   const onUp = (e:PointerEvent<SVGSVGElement>) => {
-    if(tool==='split'&&splitStart){split(splitStart,point(e));setSplitStart(null);setSplitEnd(null);}
+    if(tool==='split'&&splitStart){split(splitStart,snapSplitLine(splitStart,point(e)).end);setSplitStart(null);setSplitEnd(null);}
     // Capture snapshots before clearing refs: state updaters run during render,
     // after this handler returns, so reading the refs inside an updater would
     // dereference null and crash the whole tree.
@@ -329,7 +329,7 @@ export default function App() {
           {panelBorder.visible&&topology.edges.map(edge=>{const a=topology.vertices.find(v=>v.id===edge.startVertexId),b=topology.vertices.find(v=>v.id===edge.endVertexId);if(!a||!b)return null;return <line key={edge.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} fill="none" stroke={panelBorder.color==='white'?'#ffffff':'#000000'} strokeWidth={edge.strokeWidth} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" pointerEvents="none"/>;})}
           {bubbles.map(b=><g key={b.id} onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)}><path d={bubbleOutlinePath(b)} fill="#fff" stroke="#17191d" strokeWidth="3" strokeLinejoin="round"/><g clipPath={`url(#text-clip-${b.id})`}>{layoutBubbleText({text:b.text,x:b.x+12,y:b.y+8,width:b.width-24,height:b.height-16,fontSize:b.fontSize,vertical:b.vertical,lineSpacing:b.lineSpacing,letterSpacing:b.letterSpacing}).map((glyph,index)=><text key={index} x={glyph.x} y={glyph.y} textAnchor="middle" dominantBaseline="middle" fontSize={b.fontSize} fontFamily={b.fontFamily??'Noto Sans JP'} style={glyph.vertical?{writingMode:'vertical-rl',textOrientation:'upright',fontFeatureSettings:'\"vert\" 1, \"vrt2\" 1'}:undefined}>{glyph.text}</text>)}</g>{selected===b.id&&<><ellipse className="selection-box" cx={b.x+b.width/2} cy={b.y+b.height/2} rx={b.width/2+5} ry={b.height/2+5} fill="none"/><circle className="editor-only tail-handle" cx={b.tailX} cy={b.tailY} r="8" onPointerDown={e=>beginTailDrag(e,b)}/></>}</g>)}
           {image&&<g className="editor-only">{image.panelId&&<image href={assets.find(asset=>asset.id===image.assetId)?.src??image.src??''} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid meet" opacity={0.35} pointerEvents="none" transform={imageTransform(image)}/>}<rect className="selection-box" x={image.x} y={image.y} width={image.width} height={image.height} fill="none" transform={`rotate(${image.rotation} ${image.x+image.width/2} ${image.y+image.height/2})`}/>{handlePositions(image,image.rotation).map(handle=><circle key={handle.id} className={`image-handle image-handle-${handle.id}`} cx={handle.x} cy={handle.y} r={7/zoom} onPointerDown={e=>beginScale(e,image,handle.id)}/>)}</g>}
-          {splitStart&&splitEnd&&<line className="editor-only" x1={splitStart.x} y1={splitStart.y} x2={splitEnd.x} y2={splitEnd.y} stroke="#d84e55" strokeWidth="3" strokeDasharray="9 6"/>}
+          {splitStart&&splitEnd&&<line className="editor-only" x1={splitStart.x} y1={splitStart.y} x2={splitEnd.x} y2={splitEnd.y} stroke={snapSplitLine(splitStart,splitEnd).snapped?'#3fa7ff':'#d84e55'} strokeWidth="3" strokeDasharray="9 6"/>}
         </svg></div></div><footer className="statusbar"><span className="status-dot"/>{notice}<span className="status-right">Ctrl/Cmd + Z：元に戻す　|　Delete：削除</span></footer>
       </main>
       <aside className="inspector"><div className="inspector-head"><div><strong>プロパティ</strong><small>選択中の要素を編集</small></div><Layers size={18}/></div>
