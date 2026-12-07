@@ -10,7 +10,7 @@ export type PanelTopology = { version: 1; page: { width: number; height: number 
 export type ImageAsset = { id: string; src: string; name: string; width: number; height: number };
 export type ImageItem = {
   id: string; assetId?: string; src?: string; name: string; x: number; y: number;
-  width: number; height: number; rotation: number; panelId: string | null; opacity: number; keepAspectRatio?: boolean;
+  width: number; height: number; rotation: number; panelId: string | null; opacity: number; keepAspectRatio?: boolean; flipX?: boolean;
 };
 export type Bubble = {
   id: string; x: number; y: number; width: number; height: number;

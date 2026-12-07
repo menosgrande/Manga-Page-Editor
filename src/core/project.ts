@@ -62,7 +62,8 @@ export function normalizeProject(input: unknown): Project {
     ? [...input.assets as ImageAsset[]]
     : [];
   const assetsBySource = new Map(assets.map((asset) => [asset.src, asset]));
-  const images = sourceImages.map((image) => {
+  const images = sourceImages.map((rawImage) => {
+    const image = rawImage.flipX === undefined || typeof rawImage.flipX === 'boolean' ? rawImage : { ...rawImage, flipX: undefined };
     if (image.assetId && assets.some((asset) => asset.id === image.assetId)) return image;
     if (!image.src) throw new Error('画像データまたは参照先がありません');
     let asset = assetsBySource.get(image.src);
