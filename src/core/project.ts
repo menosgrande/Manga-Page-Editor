@@ -1,14 +1,27 @@
 import type { ImageAsset, ImageItem, Panel, PanelBorderSettings, Project, Bubble, PanelTopology } from './types';
 import { validatePanelTopology } from './topology';
+import { clampPan, containFit, coverFit, coversBounds, type Bounds, type Placement } from './image-placement';
 
-export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: 'white', visible: true };
+export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: 'white', visible: true, width: 5, outerWidth: 5 };
+
+export const PANEL_BORDER_WIDTH_OPTIONS = [2, 3, 5, 8, 12, 16];
 
 export function normalizePanelBorder(value: unknown): PanelBorderSettings {
   if (value === undefined) return { ...DEFAULT_PANEL_BORDER };
   if (!isRecord(value) || (value.color !== 'white' && value.color !== 'black') || typeof value.visible !== 'boolean') {
     throw new Error('ページ設定が不正です');
   }
-  return { color: value.color, visible: value.visible };
+  const width = normalizeBorderWidth(value.width);
+  const outerWidth = normalizeBorderWidth(value.outerWidth);
+  return { color: value.color, visible: value.visible, width, outerWidth };
+}
+
+function normalizeBorderWidth(value: unknown): number {
+  if (value === undefined) return DEFAULT_PANEL_BORDER.width;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 40) {
+    throw new Error('ページ設定が不正です');
+  }
+  return value;
 }
 
 export function splitPanelImagePlacements(
@@ -27,6 +40,46 @@ export function splitPanelImagePlacements(
   return next;
 }
 
+
+// Replaces the source asset of one placement, keeping the framing the user
+// already chose: panel, rotation, opacity and aspect lock survive, the
+// placement center stays put, and the zoom level relative to the panel fit
+// (cover when the old placement covered the panel, contain otherwise) is
+// preserved for the new aspect ratio. Cover placements are pan-clamped so
+// the replacement can never reveal empty margins. Flip is reset because it
+// was a choice about the old image's content. Other placements sharing the
+// old asset are untouched; the old asset drops out at serialization time
+// once nothing references it.
+export function replaceImageAsset(
+  images: ImageItem[],
+  imageId: string,
+  asset: ImageAsset,
+  bounds?: Bounds,
+): ImageItem[] {
+  if (!Number.isFinite(asset.width) || !Number.isFinite(asset.height) || asset.width <= 0 || asset.height <= 0) {
+    throw new Error('画像データが不正です');
+  }
+  const aspect = asset.width / asset.height;
+  return images.map((image) => {
+    if (image.id !== imageId) return image;
+    const center = { x: image.x + image.width / 2, y: image.y + image.height / 2 };
+    let placement: Placement;
+    if (bounds) {
+      const covered = coversBounds(image, bounds);
+      const oldAspect = image.width / image.height;
+      const oldBase = covered ? coverFit(oldAspect, bounds) : containFit(oldAspect, bounds);
+      const zoomRatio = oldBase.width > 0 ? image.width / oldBase.width : 1;
+      const newBase = covered ? coverFit(aspect, bounds) : containFit(aspect, bounds);
+      const width = newBase.width * zoomRatio;
+      placement = { x: center.x - width / 2, y: center.y - width / aspect / 2, width, height: width / aspect };
+      if (covered && image.rotation === 0) placement = clampPan(placement, bounds);
+    } else {
+      const width = image.width;
+      placement = { x: center.x - width / 2, y: center.y - width / aspect / 2, width, height: width / aspect };
+    }
+    return { ...image, assetId: asset.id, src: undefined, name: asset.name, ...placement, flipX: undefined };
+  });
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
