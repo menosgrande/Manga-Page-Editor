@@ -19,9 +19,10 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.7",
     "@vitejs/plugin-react": "^4.7.0",
+    "fake-indexeddb": "^6.2.4",
+    "jsdom": "^31.0.1",
     "typescript": "~5.8.3",
     "vite": "^6.3.5",
-    "vitest": "^3.2.4",
-    "fake-indexeddb": "^6.2.4"
+    "vitest": "^3.2.4"
   }
 }

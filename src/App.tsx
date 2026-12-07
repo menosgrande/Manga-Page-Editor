@@ -235,10 +235,17 @@ export default function App() {
   };
   const onUp = (e:PointerEvent<SVGSVGElement>) => {
     if(tool==='split'&&splitStart){split(splitStart,point(e));setSplitStart(null);setSplitEnd(null);}
-    if(boundaryDragRef.current){setHistory(h=>[...h.slice(-49),boundaryDragRef.current!.beforePanels]);setFuture([]);boundaryDragRef.current=null;setHasUserEdited(true);setNotice('コマ境界を調整しました');}
-    if(tailDragRef.current){setHistory(h=>[...h.slice(-49),tailDragRef.current!.before]);setFuture([]);tailDragRef.current=null;setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}
-    if(dragRef.current){setHistory(h=>[...h.slice(-49),dragRef.current!.before]);setFuture([]);dragRef.current=null;setHasUserEdited(true);}
-    if(scaleDragRef.current){setHistory(h=>[...h.slice(-49),scaleDragRef.current!.before]);setFuture([]);scaleDragRef.current=null;setHasUserEdited(true);setNotice('画像の大きさを調整しました');}
+    // Capture snapshots before clearing refs: state updaters run during render,
+    // after this handler returns, so reading the refs inside an updater would
+    // dereference null and crash the whole tree.
+    const boundaryDrag=boundaryDragRef.current;
+    if(boundaryDrag){boundaryDragRef.current=null;setHistory(h=>[...h.slice(-49),boundaryDrag.beforePanels]);setFuture([]);setHasUserEdited(true);setNotice('コマ境界を調整しました');}
+    const tailDrag=tailDragRef.current;
+    if(tailDrag){tailDragRef.current=null;setHistory(h=>[...h.slice(-49),tailDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}
+    const drag=dragRef.current;
+    if(drag){dragRef.current=null;setHistory(h=>[...h.slice(-49),drag.before]);setFuture([]);setHasUserEdited(true);}
+    const scaleDrag=scaleDragRef.current;
+    if(scaleDrag){scaleDragRef.current=null;setHistory(h=>[...h.slice(-49),scaleDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('画像の大きさを調整しました');}
   };
   // Wheel over an image zooms it around the cursor, like pinching inside an
   // Instagram Layout cell. A burst of wheel events is one undo step.
