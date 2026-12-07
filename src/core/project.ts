@@ -2,14 +2,26 @@ import type { ImageAsset, ImageItem, Panel, PanelBorderSettings, Project, Bubble
 import { validatePanelTopology } from './topology';
 import { clampPan, containFit, coverFit, coversBounds, type Bounds, type Placement } from './image-placement';
 
-export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: 'white', visible: true };
+export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: 'white', visible: true, width: 5, outerWidth: 5 };
+
+export const PANEL_BORDER_WIDTH_OPTIONS = [2, 3, 5, 8, 12, 16];
 
 export function normalizePanelBorder(value: unknown): PanelBorderSettings {
   if (value === undefined) return { ...DEFAULT_PANEL_BORDER };
   if (!isRecord(value) || (value.color !== 'white' && value.color !== 'black') || typeof value.visible !== 'boolean') {
     throw new Error('ページ設定が不正です');
   }
-  return { color: value.color, visible: value.visible };
+  const width = normalizeBorderWidth(value.width);
+  const outerWidth = normalizeBorderWidth(value.outerWidth);
+  return { color: value.color, visible: value.visible, width, outerWidth };
+}
+
+function normalizeBorderWidth(value: unknown): number {
+  if (value === undefined) return DEFAULT_PANEL_BORDER.width;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 40) {
+    throw new Error('ページ設定が不正です');
+  }
+  return value;
 }
 
 export function splitPanelImagePlacements(

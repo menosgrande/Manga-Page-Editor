@@ -54,17 +54,21 @@ describe('project normalization', () => {
 
   it('defaults panel border settings for projects saved before they existed', () => {
     const result = normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(result.page.panelBorder).toEqual({ color: 'white', visible: true });
+    expect(result.page.panelBorder).toEqual({ color: 'white', visible: true, width: 5, outerWidth: 5 });
   });
 
   it('preserves saved panel border settings', () => {
     const result = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'black', visible: false } }, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(result.page.panelBorder).toEqual({ color: 'black', visible: false });
+    expect(result.page.panelBorder).toEqual({ color: 'black', visible: false, width: 5, outerWidth: 5 });
   });
 
   it('rejects invalid panel border settings', () => {
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'red', visible: true } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: 'yes' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
+    const custom = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'black', visible: true, width: 3, outerWidth: 12 } }, panels: [panel], assets: [], images: [], bubbles: [] });
+    expect(custom.page.panelBorder).toEqual({ color: 'black', visible: true, width: 3, outerWidth: 12 });
+    expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, width: 0 } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
+    expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, outerWidth: 'thick' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
   });
 
   it('preserves flipX and drops non-boolean flipX values', () => {
