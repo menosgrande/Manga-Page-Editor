@@ -3,7 +3,7 @@ import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, Mess
 import { pointsToPath, snapSplitLine } from './core/geometry';
 import { buildPanelTopology, moveTopologyBoundary, splitPanelTopology, topologyToPanels, validatePanelTopology } from './core/topology';
 import { bubbleOutlinePath, defaultTailMetrics } from './core/bubbles';
-import { DEFAULT_PANEL_BORDER, normalizeProject, splitPanelImagePlacements } from './core/project';
+import { DEFAULT_PANEL_BORDER, normalizeProject, replaceImageAsset, splitPanelImagePlacements } from './core/project';
 import { layoutBubbleText } from './core/text-layout';
 import { resizePageContents } from './core/page';
 import { clampPan, containFit, coverFit, handlePositions, panelBounds, pointInPlacement, scaleFromHandle, zoomAtPoint, type HandleId } from './core/image-placement';
@@ -40,6 +40,7 @@ export default function App() {
   const [notice,setNotice] = useState('準備完了');
   const svgRef = useRef<SVGSVGElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
+  const replaceRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{id:string;start:Point;x:number;y:number;before:Snapshot}|null>(null);
   const boundaryDragRef = useRef<{id:string;start:Point;before:PanelTopology;beforePanels:Snapshot}|null>(null);
@@ -132,22 +133,36 @@ export default function App() {
     for(const panel of panels){if(pointInPanel(panel,p)){hitPanel=panel.id;break;}}
     setSelectedPanelId(hitPanel);setSelected(null);
   };
-  const loadImageItem = (file:File,targetPanel:Panel|undefined):Promise<{asset:ImageAsset;item:ImageItem}> => new Promise((resolve,reject)=>{
+  const loadAsset = (file:File):Promise<ImageAsset> => new Promise((resolve,reject)=>{
     const reader=new FileReader();
     reader.onload=()=>{const img=new Image();img.onload=()=>{
-      // New images cover their panel (the Instagram Layout default), so the
-      // first thing the user does is pan/zoom to frame the shot.
-      const placement=targetPanel
-        ? coverFit(img.width/img.height,panelBounds(targetPanel.points))
-        : (()=>{const scale=Math.min(1,420/img.width,620/img.height);return {x:190,y:210,width:img.width*scale,height:img.height*scale};})();
-      const assetId=uid();
-      const asset:ImageAsset={id:assetId,src:String(reader.result),name:file.name,width:img.naturalWidth||img.width,height:img.naturalHeight||img.height};
-      const item:ImageItem={id:uid(),assetId,name:file.name,...placement,rotation:0,panelId:targetPanel?.id??null,opacity:1,keepAspectRatio:true};
-      resolve({asset,item});
+      resolve({id:uid(),src:String(reader.result),name:file.name,width:img.naturalWidth||img.width,height:img.naturalHeight||img.height});
     };img.onerror=()=>reject(new Error('画像を読み込めません'));img.src=String(reader.result);};
     reader.onerror=()=>reject(new Error('画像を読み込めません'));
     reader.readAsDataURL(file);
   });
+  const loadImageItem = async (file:File,targetPanel:Panel|undefined):Promise<{asset:ImageAsset;item:ImageItem}> => {
+    const asset=await loadAsset(file);
+    // New images cover their panel (the Instagram Layout default), so the
+    // first thing the user does is pan/zoom to frame the shot.
+    const placement=targetPanel
+      ? coverFit(asset.width/asset.height,panelBounds(targetPanel.points))
+      : (()=>{const scale=Math.min(1,420/asset.width,620/asset.height);return {x:190,y:210,width:asset.width*scale,height:asset.height*scale};})();
+    const item:ImageItem={id:uid(),assetId:asset.id,name:file.name,...placement,rotation:0,panelId:targetPanel?.id??null,opacity:1,keepAspectRatio:true};
+    return {asset,item};
+  };
+  const replaceSelectedImage = async (file:File) => {
+    if(!image)return;
+    try{
+      const asset=await loadAsset(file);
+      setAssets(current=>[...current,asset]);
+      // Placement, panel and opacity survive; only the source image swaps.
+      // The old asset stays in state so Undo can still resolve it, and it
+      // drops out of the saved project once nothing references it.
+      commitElements({images:replaceImageAsset(images,image.id,asset,imageBounds(image)),bubbles});
+      setNotice(file.name+' に差し替えました');
+    }catch{setNotice('画像の読み込みに失敗しました');}
+  };
   const addImage = (file:File) => { void addImageFiles([file],pendingPanelIdRef.current); };
   const addImageFiles = async (files:FileList|File[],targetPanelId:string|null) => {
     const imageFiles=[...files].filter(file=>file.type.startsWith('image/'));
@@ -335,11 +350,11 @@ export default function App() {
       <aside className="inspector"><div className="inspector-head"><div><strong>プロパティ</strong><small>選択中の要素を編集</small></div><Layers size={18}/></div>
         {bubble?<><section className="property-section"><label>セリフ</label><textarea value={bubble.text} onChange={e=>updateBubble({text:e.target.value})}/>{(['x','y','width','height'] as const).map(key=><div className="field-row" key={key}><label>{{x:'X位置',y:'Y位置',width:'幅',height:'高さ'}[key]}</label><input type="number" min={key==='width'||key==='height'?24:undefined} value={Math.round(bubble[key])} onChange={e=>updateBubble({[key]:Number(e.target.value)})}/></div>)}<div className="field-row"><label>文字サイズ</label><input type="number" min="8" max="96" value={bubble.fontSize} onChange={e=>updateBubble({fontSize:Number(e.target.value)})}/></div><div className="field-row"><label>フォント</label><select value={bubble.fontFamily??'Noto Sans JP'} onChange={e=>updateBubble({fontFamily:e.target.value as Bubble['fontFamily']})}><option value="Noto Sans JP">ゴシック</option><option value="Noto Serif JP">明朝</option></select></div><div className="field-row"><label>行間</label><input type="number" min="0.8" max="2.4" step="0.1" value={bubble.lineSpacing??1.4} onChange={e=>updateBubble({lineSpacing:Number(e.target.value)})}/></div><div className="field-row"><label>字間</label><input type="number" min="-2" max="12" step="0.5" value={bubble.letterSpacing??0} onChange={e=>updateBubble({letterSpacing:Number(e.target.value)})}/></div><label className="check-row"><input type="checkbox" checked={bubble.vertical} onChange={e=>updateBubble({vertical:e.target.checked})}/> 縦書き</label><label className="check-row"><input type="checkbox" checked={bubble.tailFixed===true} onChange={e=>updateBubble({tailFixed:e.target.checked})}/> トゲ先端を固定</label></section><section className="property-section"><label>形状</label><div className="shape-options"><button className={bubble.kind==='oval'?'chosen':''} onClick={()=>updateBubble({kind:'oval'})}>楕円</button><button className={bubble.kind==='rounded'?'chosen':''} onClick={()=>updateBubble({kind:'rounded'})}>角丸</button><button className={bubble.kind==='rect'?'chosen':''} onClick={()=>updateBubble({kind:'rect'})}>四角</button><button className={bubble.kind==='cloud'?'chosen':''} onClick={()=>updateBubble({kind:'cloud'})}>雲形</button><button className={bubble.kind==='shout'?'chosen':''} onClick={()=>updateBubble({kind:'shout'})}>叫び</button></div><div className="field-row"><label>トゲ幅</label><input type="number" min="8" max="80" value={Math.round(bubble.tailWidth??bubbleTail!.tailWidth)} onChange={e=>updateBubble({tailWidth:Number(e.target.value)})}/></div><div className="field-row"><label>トゲ長さ</label><input type="number" min="4" max="240" value={Math.round(bubble.tailLength??bubbleTail!.tailLength)} onChange={e=>updateBubble({tailLength:Number(e.target.value)})}/></div><p className="hint">青い先端ハンドルをドラッグして、トゲの向きと位置を調整できます。</p></section></>:image?<section className="property-section"><label>画像</label><div className="file-name">{image.name}</div>{(['x','y','width','height','rotation'] as const).map(k=><div className="field-row" key={k}><label>{{x:'X位置',y:'Y位置',width:'幅',height:'高さ',rotation:'回転'}[k]}</label><input type="number" min={k==='width'||k==='height'?1:undefined} value={Math.round(image[k])} onChange={e=>updateImage(k,Number(e.target.value))}/></div>)}<label className="check-row"><input type="checkbox" checked={image.keepAspectRatio!==false} onChange={e=>updateImageAspect(e.target.checked)}/> 縦横比を固定</label><div className="field-row"><label>不透明度</label><input type="range" min="0" max="1" step="0.05" value={image.opacity} onChange={e=>updateImage('opacity',Number(e.target.value))}/></div></section>:<div className="empty-inspector"><Layers size={28}/><strong>要素が選択されていません</strong><p>画像や吹き出しを選択すると、編集項目が表示されます。</p></div>}
         {selectedPanel&&!bubble&&!image&&<section className="property-section"><label>選択中のコマ</label><div className="file-name">{selectedPanel.id}</div><button className="delete-button" onClick={()=>{pendingPanelIdRef.current=selectedPanel.id;imageRef.current?.click();}}><ImagePlus size={15}/> このコマに画像を追加</button><p className="hint">画像はコマの形状でマスクされます。元画像と配置情報は保持されます。</p></section>}
-        {image&&<section className="property-section"><label>画像の表示範囲</label><button className="action-button" onClick={()=>fitImage('cover')} disabled={!image.panelId}>コマに合わせる</button><button className="action-button" onClick={()=>fitImage('contain')} disabled={!image.panelId}>全体表示</button><button className="action-button" onClick={toggleImageFlip}>左右反転{image.flipX?'（反転中）':''}</button><button className="delete-button" onClick={duplicateImagePlacement}><ImagePlus size={15}/> 同じ画像を別コマにも配置</button><select value={image.panelId??''} onChange={e=>updateImagePanel(e.target.value)}><option value="">コマ外（マスクなし）</option>{panels.map(p=><option key={p.id} value={p.id}>{'コマ '+p.id.slice(-6)}</option>)}</select><p className="hint">コマを選ぶと、元画像を変更せずに表示範囲だけをクリッピングします。</p></section>}
+        {image&&<section className="property-section"><label>画像の表示範囲</label><button className="action-button" onClick={()=>fitImage('cover')} disabled={!image.panelId}>コマに合わせる</button><button className="action-button" onClick={()=>fitImage('contain')} disabled={!image.panelId}>全体表示</button><button className="action-button" onClick={()=>replaceRef.current?.click()}>画像を差し替え</button><button className="action-button" onClick={toggleImageFlip}>左右反転{image.flipX?'（反転中）':''}</button><button className="delete-button" onClick={duplicateImagePlacement}><ImagePlus size={15}/> 同じ画像を別コマにも配置</button><select value={image.panelId??''} onChange={e=>updateImagePanel(e.target.value)}><option value="">コマ外（マスクなし）</option>{panels.map(p=><option key={p.id} value={p.id}>{'コマ '+p.id.slice(-6)}</option>)}</select><p className="hint">コマを選ぶと、元画像を変更せずに表示範囲だけをクリッピングします。</p></section>}
         <div className="property-bottom"><button className="delete-button" onClick={remove} disabled={!selected}><Trash2 size={15}/> 選択要素を削除</button></div>
       </aside>
     </div>
-    <input ref={projectRef} type="file" accept="application/json,.json" hidden onChange={e=>{const f=e.target.files?.[0];if(f)load(f);e.currentTarget.value='';}}/><input ref={imageRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];if(f)addImage(f);e.currentTarget.value='';}}/>
+    <input ref={projectRef} type="file" accept="application/json,.json" hidden onChange={e=>{const f=e.target.files?.[0];if(f)load(f);e.currentTarget.value='';}}/><input ref={imageRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];if(f)addImage(f);e.currentTarget.value='';}}/><input ref={replaceRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];if(f)void replaceSelectedImage(f);e.currentTarget.value='';}}/>
   </div>;
 }
 function Tool({active,icon,label,onClick}:{active:boolean;icon:ReactNode;label:string;onClick:()=>void}){return <button className={`rail-tool ${active?'active':''}`} onClick={onClick}>{icon}<span>{label}</span></button>;}
