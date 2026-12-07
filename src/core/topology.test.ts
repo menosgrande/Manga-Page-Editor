@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPanelTopology, moveTopologyBoundary, topologyToPanels, validatePanelTopology } from './topology';
+import { buildPanelTopology, moveTopologyBoundary, splitPanelTopology, topologyToPanels, validatePanelTopology } from './topology';
 import type { Panel } from './types';
 
 const page = { width: 800, height: 1131 };
@@ -101,6 +101,91 @@ describe('panel topology', () => {
       ),
     };
     expect(validatePanelTopology(broken).some(issue => issue.code === 'vertex-off-boundary')).toBe(true);
+  });
+
+  it('splits a single panel directly on the topology with a vertical line', () => {
+    let counter = 0;
+    const createId = () => 'new-' + (++counter);
+    const built = buildPanelTopology([panel('whole', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }])], page);
+    const result = splitPanelTopology(built.topology, { x: 400, y: 0 }, { x: 400, y: 1131 }, createId);
+    expect(result.issues).toEqual([]);
+    expect(result.splits).toHaveLength(1);
+    expect(result.splits[0].sourcePanelId).toBe('whole');
+    expect(result.splits[0].panelIds[0]).not.toBe(result.splits[0].panelIds[1]);
+    expect(validatePanelTopology(result.topology, { requireFullPageCoverage: true })).toEqual([]);
+    const panels = topologyToPanels(result.topology);
+    expect(panels).toHaveLength(2);
+    const areas = panels.map((item) => Math.abs(item.points.reduce((sum, p, i) => { const n = item.points[(i + 1) % item.points.length]; return sum + p.x * n.y - n.x * p.y; }, 0) / 2)).sort((x, y) => x - y);
+    expect(areas[0]).toBeCloseTo(400 * 1131, 3);
+    expect(areas[1]).toBeCloseTo(400 * 1131, 3);
+    // The new boundary is a single shared edge, not two coincident panel edges.
+    const shared = result.topology.edges.filter((edge) => edge.halfEdgeIds.length === 2);
+    expect(shared).toHaveLength(1);
+  });
+
+  it('splits across two stacked panels and keeps the T-junction connected', () => {
+    let counter = 0;
+    const createId = () => 'x-' + (++counter);
+    const built = buildPanelTopology([
+      panel('top', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 500 }, { x: 0, y: 500 }]),
+      panel('bottom', [{ x: 0, y: 500 }, { x: 800, y: 500 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }]),
+    ], page);
+    const result = splitPanelTopology(built.topology, { x: 400, y: 0 }, { x: 400, y: 1131 }, createId);
+    expect(result.issues).toEqual([]);
+    expect(result.splits.map((item) => item.sourcePanelId).sort()).toEqual(['bottom', 'top']);
+    expect(validatePanelTopology(result.topology, { requireFullPageCoverage: true })).toEqual([]);
+    expect(topologyToPanels(result.topology)).toHaveLength(4);
+    // The vertical boundary can be dragged afterwards and stays valid.
+    const vertical = result.topology.boundaries.find((item) => item.axis === 'vertical' && !item.fixed)!;
+    const moved = moveTopologyBoundary(result.topology, vertical.id, 30);
+    expect(moved.ok).toBe(true);
+  });
+
+  it('splits only the crossed panel when the line runs along a neighboring boundary, creating a T-junction', () => {
+    let counter = 0;
+    const createId = () => 't-' + (++counter);
+    const built = buildPanelTopology([
+      panel('left-top', [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 500 }, { x: 0, y: 500 }]),
+      panel('left-bottom', [{ x: 0, y: 500 }, { x: 400, y: 500 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }]),
+      panel('right', [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }]),
+    ], page);
+    // The line y=500 coincides with the left panels' shared boundary (left
+    // unchanged) and crosses only the right panel, ending at the existing
+    // vertex (400, 500): a T-junction.
+    const result = splitPanelTopology(built.topology, { x: 400, y: 500 }, { x: 800, y: 500 }, createId);
+    expect(result.issues).toEqual([]);
+    expect(result.splits).toHaveLength(1);
+    expect(result.splits[0].sourcePanelId).toBe('right');
+    expect(validatePanelTopology(result.topology, { requireFullPageCoverage: true })).toEqual([]);
+    expect(topologyToPanels(result.topology)).toHaveLength(4);
+  });
+
+  it('splits with a diagonal line and supports repeated splits', () => {
+    let counter = 0;
+    const createId = () => 'd-' + (++counter);
+    const built = buildPanelTopology([panel('whole', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }])], page);
+    const first = splitPanelTopology(built.topology, { x: 0, y: 200 }, { x: 800, y: 700 }, createId);
+    expect(first.issues).toEqual([]);
+    expect(first.splits).toHaveLength(1);
+    expect(validatePanelTopology(first.topology, { requireFullPageCoverage: true })).toEqual([]);
+    const second = splitPanelTopology(first.topology, { x: 200, y: 0 }, { x: 200, y: 1131 }, createId);
+    expect(second.issues).toEqual([]);
+    expect(second.splits).toHaveLength(2);
+    expect(validatePanelTopology(second.topology, { requireFullPageCoverage: true })).toEqual([]);
+    expect(topologyToPanels(second.topology)).toHaveLength(4);
+  });
+
+  it('leaves the topology unchanged when the line misses or grazes a panel', () => {
+    let counter = 0;
+    const createId = () => 'n-' + (++counter);
+    const built = buildPanelTopology([panel('whole', [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }])], page);
+    const miss = splitPanelTopology(built.topology, { x: 900, y: 0 }, { x: 900, y: 1131 }, createId);
+    expect(miss.splits).toEqual([]);
+    expect(miss.topology).toBe(built.topology);
+    // A line that would leave a sliver below the minimum area is rejected.
+    const sliver = splitPanelTopology(built.topology, { x: 1, y: 0 }, { x: 1, y: 1131 }, createId, { minArea: 1500 });
+    expect(sliver.splits).toEqual([]);
+    expect(sliver.topology).toBe(built.topology);
   });
 
   it('detects panel coverage gaps through total face area validation', () => {

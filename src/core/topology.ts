@@ -454,6 +454,270 @@ export function moveTopologyBoundary(
   return { ok: true, topology };
 }
 
+export type PanelSplit = { sourcePanelId: string; panelIds: [string, string] };
+
+export type PanelSplitResult = {
+  topology: PanelTopology;
+  splits: PanelSplit[];
+  issues: TopologyIssue[];
+};
+
+const SPLIT_ON_LINE_TOLERANCE = 0.01;
+
+function cloneTopology(source: PanelTopology): PanelTopology {
+  return {
+    version: 1,
+    page: { ...source.page },
+    vertices: source.vertices.map((item) => ({ ...item, boundaryIds: [...item.boundaryIds] })),
+    boundaries: source.boundaries.map((item) => ({ ...item, normal: { ...item.normal }, edgeIds: [...item.edgeIds] })),
+    edges: source.edges.map((item) => ({ ...item, halfEdgeIds: [...item.halfEdgeIds] })),
+    halfEdges: source.halfEdges.map((item) => ({ ...item })),
+    faces: source.faces.map((item) => ({ ...item })),
+  };
+}
+
+function faceLoop(topology: PanelTopology, face: TopologyFace): TopologyHalfEdge[] {
+  const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
+  const loop: TopologyHalfEdge[] = [];
+  const visited = new Set<string>();
+  let current = halfEdgeMap.get(face.outerHalfEdgeId);
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    loop.push(current);
+    current = halfEdgeMap.get(current.nextId);
+    if (current?.id === face.outerHalfEdgeId) break;
+  }
+  return loop;
+}
+
+// Splits one existing edge at an interior point. Both incident faces (when the
+// edge is shared) get the extra half-edge inserted into their loops, and the
+// new vertex is constrained by the edge's boundary and the splitting boundary.
+function splitEdgeAtPoint(
+  topology: PanelTopology,
+  edgeId: string,
+  point: Point,
+  splitBoundaryId: string,
+  createId: () => string,
+): TopologyVertex {
+  const edge = topology.edges.find((item) => item.id === edgeId)!;
+  const vertex: TopologyVertex = {
+    id: 'vertex:' + createId(),
+    x: point.x,
+    y: point.y,
+    boundaryIds: [edge.boundaryId, splitBoundaryId],
+  };
+  topology.vertices.push(vertex);
+  const secondEdge: TopologyEdge = {
+    id: 'edge:' + createId(),
+    startVertexId: vertex.id,
+    endVertexId: edge.endVertexId,
+    boundaryId: edge.boundaryId,
+    strokeWidth: edge.strokeWidth,
+    kind: edge.kind,
+    halfEdgeIds: [],
+  };
+  topology.edges.push(secondEdge);
+  const boundary = topology.boundaries.find((item) => item.id === edge.boundaryId);
+  if (boundary && !boundary.edgeIds.includes(secondEdge.id)) boundary.edgeIds.push(secondEdge.id);
+
+  const firstHalfEdgeIds: string[] = [];
+  const secondHalfEdgeIds: string[] = [];
+  for (const halfEdgeId of [...edge.halfEdgeIds]) {
+    const halfEdge = topology.halfEdges.find((item) => item.id === halfEdgeId)!;
+    const inserted: TopologyHalfEdge = {
+      id: 'half:' + createId(),
+      edgeId: '',
+      originVertexId: vertex.id,
+      twinId: null,
+      nextId: halfEdge.nextId,
+      faceId: halfEdge.faceId,
+    };
+    topology.halfEdges.push(inserted);
+    halfEdge.nextId = inserted.id;
+    if (halfEdge.originVertexId === edge.startVertexId) {
+      // Traverses start -> end: first part stays on the original edge.
+      inserted.edgeId = secondEdge.id;
+      firstHalfEdgeIds.push(halfEdge.id);
+      secondHalfEdgeIds.push(inserted.id);
+    } else {
+      // Traverses end -> start: first part belongs to the second edge.
+      halfEdge.edgeId = secondEdge.id;
+      inserted.edgeId = edge.id;
+      secondHalfEdgeIds.push(halfEdge.id);
+      firstHalfEdgeIds.push(inserted.id);
+    }
+  }
+  edge.endVertexId = vertex.id;
+  edge.halfEdgeIds = firstHalfEdgeIds;
+  secondEdge.halfEdgeIds = secondHalfEdgeIds;
+  const pairTwins = (ids: string[]) => {
+    if (ids.length === 2) {
+      const first = topology.halfEdges.find((item) => item.id === ids[0])!;
+      const second = topology.halfEdges.find((item) => item.id === ids[1])!;
+      first.twinId = second.id;
+      second.twinId = first.id;
+    }
+  };
+  pairTwins(firstHalfEdgeIds);
+  pairTwins(secondHalfEdgeIds);
+  return vertex;
+}
+
+// Splits faces directly on the topology (DCEL surgery) along the infinite line
+// through a and b, instead of clipping panel polygons and rebuilding.
+// A face is split only when the line crosses its loop at exactly two points
+// and both resulting faces meet the minimum area. Faces that the line merely
+// touches, runs along, or crosses more than twice are left unchanged.
+export function splitPanelTopology(
+  source: PanelTopology,
+  a: Point,
+  b: Point,
+  createId: () => string,
+  options: { minArea?: number } = {},
+): PanelSplitResult {
+  const minArea = options.minArea ?? 1500;
+  const line = lineFor(a, b);
+  if (!line) return { topology: source, splits: [], issues: [] };
+
+  const topology = cloneTopology(source);
+  const side = (p: Point) => line.normal.x * p.x + line.normal.y * p.y - line.offset;
+  let splitBoundary: TopologyBoundary | null = null;
+  const ensureSplitBoundary = (): TopologyBoundary => {
+    if (!splitBoundary) {
+      // The line may already exist as a boundary elsewhere on the page (for
+      // example running along a neighboring panel edge). Reuse it so the new
+      // edges join the same logical boundary instead of duplicating it.
+      const existing = topology.boundaries.find((item) => item.id === line.id);
+      if (existing) { splitBoundary = existing; return splitBoundary; }
+      const vertical = Math.abs(line.normal.x) > 1 - 1e-4;
+      const horizontal = Math.abs(line.normal.y) > 1 - 1e-4;
+      splitBoundary = {
+        id: line.id,
+        normal: { ...line.normal },
+        offset: line.offset,
+        axis: vertical ? 'vertical' : horizontal ? 'horizontal' : 'diagonal',
+        fixed: false,
+        edgeIds: [],
+      };
+      topology.boundaries.push(splitBoundary);
+    }
+    return splitBoundary;
+  };
+
+  const splits: PanelSplit[] = [];
+  for (const faceSnapshot of [...topology.faces]) {
+    const face = topology.faces.find((item) => item.id === faceSnapshot.id);
+    if (!face) continue;
+    const vertexMap = new Map(topology.vertices.map((item) => [item.id, item]));
+    const loop = faceLoop(topology, face);
+    if (loop.length < 3) continue;
+    const points = loop.map((item) => vertexMap.get(item.originVertexId)!);
+    const sides = points.map((point) => side(point));
+
+    type Crossing = { loopIndex: number; vertexId: string | null; edgeId: string | null; point: Point };
+    const crossings: Crossing[] = [];
+    let collinear = false;
+    for (let i = 0; i < points.length; i++) {
+      const j = (i + 1) % points.length;
+      const si = sides[i];
+      const sj = sides[j];
+      const onI = Math.abs(si) <= SPLIT_ON_LINE_TOLERANCE;
+      const onJ = Math.abs(sj) <= SPLIT_ON_LINE_TOLERANCE;
+      if (onI && onJ) { collinear = true; break; }
+      if (onI) crossings.push({ loopIndex: i, vertexId: points[i].id, edgeId: null, point: points[i] });
+      else if ((si > 0 && sj < 0) || (si < 0 && sj > 0)) {
+        const t = si / (si - sj);
+        crossings.push({
+          loopIndex: i,
+          vertexId: null,
+          edgeId: loop[i].edgeId,
+          point: { x: points[i].x + (points[j].x - points[i].x) * t, y: points[i].y + (points[j].y - points[i].y) * t },
+        });
+      }
+    }
+    if (collinear || crossings.length !== 2) continue;
+
+    // Both sides must keep enough area, mirroring the previous clip-based rule.
+    const polygonFrom = (from: Crossing, to: Crossing): Point[] => {
+      const result: Point[] = [from.point];
+      let index = from.vertexId ? from.loopIndex : from.loopIndex + 1;
+      const stop = to.vertexId ? to.loopIndex : to.loopIndex + 1;
+      while (index % points.length !== stop % points.length) {
+        result.push(points[index % points.length]);
+        index++;
+      }
+      result.push(to.point);
+      return result;
+    };
+    const areaA = Math.abs(signedArea(polygonFrom(crossings[0], crossings[1])));
+    const areaB = Math.abs(signedArea(polygonFrom(crossings[1], crossings[0])));
+    if (areaA < minArea || areaB < minArea) continue;
+
+    ensureSplitBoundary();
+    const resolvedVertexIds = crossings.map((crossing) => {
+      if (crossing.vertexId) {
+        const vertex = topology.vertices.find((item) => item.id === crossing.vertexId)!;
+        if (!vertex.boundaryIds.includes(line.id)) vertex.boundaryIds.push(line.id);
+        return vertex.id;
+      }
+      return splitEdgeAtPoint(topology, crossing.edgeId!, crossing.point, line.id, createId).id;
+    });
+
+    // The edge splits above changed this face's loop; rebuild it and locate
+    // the two arcs between the crossing vertices.
+    const updatedLoop = faceLoop(topology, face);
+    const startA = updatedLoop.findIndex((item) => item.originVertexId === resolvedVertexIds[0]);
+    const startB = updatedLoop.findIndex((item) => item.originVertexId === resolvedVertexIds[1]);
+    if (startA < 0 || startB < 0) return { topology: source, splits: [], issues: [{ code: 'split-loop-mismatch', message: '分割後の境界ループを特定できません' }] };
+    const arcFrom = (start: number, end: number): TopologyHalfEdge[] => {
+      const arc: TopologyHalfEdge[] = [];
+      let index = start;
+      while (index !== end) {
+        arc.push(updatedLoop[index]);
+        index = (index + 1) % updatedLoop.length;
+      }
+      return arc;
+    };
+    const arcA = arcFrom(startA, startB);
+    const arcB = arcFrom(startB, startA);
+    if (!arcA.length || !arcB.length) continue;
+
+    const panelIdA = createId();
+    const panelIdB = createId();
+    const faceA: TopologyFace = { id: 'face:' + panelIdA, panelId: panelIdA, outerHalfEdgeId: arcA[0].id };
+    const faceB: TopologyFace = { id: 'face:' + panelIdB, panelId: panelIdB, outerHalfEdgeId: arcB[0].id };
+    const splitEdge: TopologyEdge = {
+      id: 'edge:' + createId(),
+      startVertexId: resolvedVertexIds[0],
+      endVertexId: resolvedVertexIds[1],
+      boundaryId: line.id,
+      strokeWidth: topology.edges.find((item) => item.id === arcA[0].edgeId)?.strokeWidth ?? 5,
+      kind: 'panel-border',
+      halfEdgeIds: [],
+    };
+    const closeA: TopologyHalfEdge = { id: 'half:' + createId(), edgeId: splitEdge.id, originVertexId: resolvedVertexIds[1], twinId: null, nextId: arcA[0].id, faceId: faceA.id };
+    const closeB: TopologyHalfEdge = { id: 'half:' + createId(), edgeId: splitEdge.id, originVertexId: resolvedVertexIds[0], twinId: closeA.id, nextId: arcB[0].id, faceId: faceB.id };
+    closeA.twinId = closeB.id;
+    splitEdge.halfEdgeIds = [closeA.id, closeB.id];
+    for (const halfEdge of arcA) halfEdge.faceId = faceA.id;
+    for (const halfEdge of arcB) halfEdge.faceId = faceB.id;
+    arcA[arcA.length - 1].nextId = closeA.id;
+    arcB[arcB.length - 1].nextId = closeB.id;
+    topology.edges.push(splitEdge);
+    topology.halfEdges.push(closeA, closeB);
+    ensureSplitBoundary().edgeIds.push(splitEdge.id);
+    topology.faces = topology.faces.filter((item) => item.id !== face.id);
+    topology.faces.push(faceA, faceB);
+    splits.push({ sourcePanelId: face.panelId, panelIds: [panelIdA, panelIdB] });
+  }
+
+  if (!splits.length) return { topology: source, splits: [], issues: [] };
+  const issues = validatePanelTopology(topology);
+  if (issues.length) return { topology: source, splits: [], issues };
+  return { topology, splits, issues: [] };
+}
+
 export function topologyToPanels(topology: PanelTopology, strokeWidth = 5): Panel[] {
   const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
   const vertexMap = new Map(topology.vertices.map((item) => [item.id, item]));
