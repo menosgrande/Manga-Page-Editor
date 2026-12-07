@@ -67,6 +67,15 @@ describe('project normalization', () => {
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: 'yes' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
   });
 
+  it('preserves flipX and drops non-boolean flipX values', () => {
+    const asset = { id: 'asset-1', src: 'data:image/png;base64,x', name: 'a.png', width: 100, height: 100 };
+    const base = { id: 'img-1', assetId: 'asset-1', name: 'a.png', x: 0, y: 0, width: 100, height: 100, rotation: 0, panelId: 'panel-1', opacity: 1 };
+    const flipped = normalizeProject({ version: 2, page, panels: [panel], assets: [asset], images: [{ ...base, flipX: true }], bubbles: [] });
+    expect(flipped.images[0].flipX).toBe(true);
+    const invalid = normalizeProject({ version: 2, page, panels: [panel], assets: [asset], images: [{ ...base, flipX: 'yes' }], bubbles: [] });
+    expect(invalid.images[0].flipX).toBeUndefined();
+  });
+
   it('rejects image placements without a source', () => {
     expect(() => normalizeProject({
       version: 2, page, panels: [panel], assets: [], bubbles: [],

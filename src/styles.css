@@ -11,3 +11,6 @@
 .image-handle{fill:#fff;stroke:#4c8dff;stroke-width:2;pointer-events:all}
 .image-handle-nw,.image-handle-se{cursor:nwse-resize}
 .image-handle-ne,.image-handle-sw{cursor:nesw-resize}
+.action-button{width:100%;height:34px;display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid #393e48;border-radius:6px;background:#252931;color:#dce0e7;font-size:10px;cursor:pointer;margin-bottom:8px}
+.action-button:hover{background:#303641}
+.action-button:disabled{opacity:.35;cursor:not-allowed}
