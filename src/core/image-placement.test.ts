@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { clampPan, containFit, coverFit, coversBounds, handlePositions, panelBounds, pointInPlacement, scaleFromHandle, zoomAtPoint } from './image-placement';
+
+const bounds = panelBounds([{ x: 100, y: 50 }, { x: 500, y: 50 }, { x: 500, y: 450 }, { x: 100, y: 450 }]);
+
+describe('image placement', () => {
+  it('computes panel bounds from polygon points', () => {
+    expect(bounds).toEqual({ left: 100, top: 50, right: 500, bottom: 450, width: 400, height: 400 });
+  });
+
+  it('cover-fits a wide image by height and centers it', () => {
+    const fit = coverFit(2, bounds);
+    expect(fit.width).toBe(800);
+    expect(fit.height).toBe(400);
+    expect(fit.x).toBe(-100);
+    expect(fit.y).toBe(50);
+    expect(coversBounds(fit, bounds)).toBe(true);
+  });
+
+  it('cover-fits a tall image by width', () => {
+    const fit = coverFit(0.5, bounds);
+    expect(fit.width).toBe(400);
+    expect(fit.height).toBe(800);
+    expect(fit.y).toBe(-150);
+  });
+
+  it('contain-fits inside the bounds', () => {
+    const fit = containFit(2, bounds);
+    expect(fit.width).toBe(400);
+    expect(fit.height).toBe(200);
+    expect(fit.y).toBe(150);
+    expect(coversBounds(fit, bounds)).toBe(false);
+  });
+
+  it('clamps pan so a cover-sized image never reveals margins', () => {
+    const fit = coverFit(2, bounds);
+    expect(clampPan({ ...fit, x: 150 }, bounds).x).toBe(100);
+    expect(clampPan({ ...fit, x: 50 }, bounds).x).toBe(50);
+    expect(clampPan({ ...fit, x: -500 }, bounds).x).toBe(-300);
+    expect(clampPan({ ...fit, y: 80 }, bounds).y).toBe(50);
+  });
+
+  it('leaves pan unclamped when the image is smaller than the panel', () => {
+    const fit = containFit(2, bounds);
+    expect(clampPan({ ...fit, x: 999 }, bounds).x).toBe(999);
+  });
+
+  it('zooms around the anchor point', () => {
+    const fit = coverFit(1, bounds);
+    const zoomed = zoomAtPoint(fit, { x: 300, y: 250 }, 2);
+    expect(zoomed.width).toBe(800);
+    // The anchor was the center, so it stays the center.
+    expect(zoomed.x + zoomed.width / 2).toBe(300);
+    expect(zoomed.y + zoomed.height / 2).toBe(250);
+  });
+
+  it('stops zooming out at the cover size and keeps coverage', () => {
+    const fit = coverFit(2, bounds);
+    const zoomed = zoomAtPoint(fit, { x: 300, y: 250 }, 0.1, bounds);
+    expect(zoomed.width).toBe(800);
+    expect(zoomed.height).toBe(400);
+    expect(coversBounds(zoomed, bounds)).toBe(true);
+    expect(zoomed.x).toBeLessThanOrEqual(bounds.left);
+    expect(zoomed.x + zoomed.width).toBeGreaterThanOrEqual(bounds.right);
+  });
+
+  it('scales from a corner handle with the opposite corner anchored', () => {
+    const placement = { x: 100, y: 50, width: 400, height: 400 };
+    const scaled = scaleFromHandle(placement, 0, 'se', { x: 700, y: 650 });
+    expect(scaled.x).toBe(100);
+    expect(scaled.y).toBe(50);
+    expect(scaled.width).toBe(600);
+    expect(scaled.height).toBe(600);
+  });
+
+  it('does not shrink below cover size when bounds are given', () => {
+    const placement = { x: 100, y: 50, width: 400, height: 400 };
+    const scaled = scaleFromHandle(placement, 0, 'se', { x: 200, y: 150 }, { bounds });
+    expect(scaled.width).toBe(400);
+    expect(scaled.height).toBe(400);
+  });
+
+  it('scales a rotated image in its local frame', () => {
+    const placement = { x: 100, y: 50, width: 400, height: 200 };
+    // Rotated 90 degrees, the 'se' handle sits at page (200, 450)-ish;
+    // dragging it further along the rotated diagonal doubles the size.
+    const handles = handlePositions(placement, 90);
+    const se = handles.find((handle) => handle.id === 'se')!;
+    const scaled = scaleFromHandle(placement, 90, 'se', { x: se.x - 200, y: se.y + 400 });
+    expect(scaled.width).toBeCloseTo(800, 4);
+    expect(scaled.height).toBeCloseTo(400, 4);
+  });
+
+  it('hit-tests rotated placements in the local frame', () => {
+    const placement = { x: 100, y: 50, width: 400, height: 200 };
+    expect(pointInPlacement(placement, 90, { x: 300, y: 300 })).toBe(true);
+    expect(pointInPlacement(placement, 90, { x: 480, y: 150 })).toBe(false);
+    expect(pointInPlacement(placement, 0, { x: 480, y: 150 })).toBe(true);
+  });
+});

@@ -8,3 +8,6 @@
 .shape-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shape-options button{min-height:30px;border:1px solid #3a414c;border-radius:5px;background:#252a32;color:#aeb5c0;font-size:10px;cursor:pointer}.shape-options button.chosen{background:#3a424e;border-color:#7188ae;color:#fff}
 
 .canvas-controls select{height:30px;background:#252a32;border:1px solid #3a414c;border-radius:5px;color:#c9ced7;padding:0 8px;font:11px Inter,'Noto Sans JP',sans-serif;outline:none}.canvas-controls select:focus{border-color:#7188ae}
+.image-handle{fill:#fff;stroke:#4c8dff;stroke-width:2;pointer-events:all}
+.image-handle-nw,.image-handle-se{cursor:nwse-resize}
+.image-handle-ne,.image-handle-sw{cursor:nesw-resize}
