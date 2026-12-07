@@ -34,3 +34,20 @@ export const polygonArea = (p: Point[]) =>
 
 export const pointsToPath = (p: Point[]) =>
   p.length ? `M ${p.map(v => `${v.x} ${v.y}`).join(' L ')} Z` : '';
+
+export const SPLIT_SNAP_THRESHOLD_DEG = 6;
+
+export type SnappedSplitLine = { end: Point; snapped: 'horizontal' | 'vertical' | null };
+
+// Snaps a split-line drag to exactly horizontal or vertical when its angle
+// is within the threshold of an axis, so hand-drawn panel divisions come out
+// clean without forbidding intentional diagonal cuts.
+export function snapSplitLine(start: Point, end: Point, thresholdDeg = SPLIT_SNAP_THRESHOLD_DEG): SnappedSplitLine {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (Math.hypot(dx, dy) < 1e-9) return { end, snapped: null };
+  const angleFromHorizontal = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI;
+  if (angleFromHorizontal <= thresholdDeg) return { end: { x: end.x, y: start.y }, snapped: 'horizontal' };
+  if (angleFromHorizontal >= 90 - thresholdDeg) return { end: { x: start.x, y: end.y }, snapped: 'vertical' };
+  return { end, snapped: null };
+}

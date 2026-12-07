@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, Circle, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
-import { pointsToPath } from './core/geometry';
+import { pointsToPath, snapSplitLine } from './core/geometry';
 import { buildPanelTopology, moveTopologyBoundary, splitPanelTopology, topologyToPanels, validatePanelTopology } from './core/topology';
 import { bubbleOutlinePath, defaultTailMetrics } from './core/bubbles';
 import { DEFAULT_PANEL_BORDER, normalizeProject, splitPanelImagePlacements } from './core/project';
@@ -81,7 +81,12 @@ export default function App() {
     // neighboring faces stay connected. Panels are derived afterwards.
     const result=splitPanelTopology(topology,a,b,uid);
     if(result.issues.length){setNotice('分割結果に不整合があるため取り消しました：'+result.issues[0].message);return;}
-    if(!result.splits.length){setNotice('分割線がコマを適切に横切っていません');return;}
+    if(!result.splits.length){
+      if(result.skipReasons.includes('too-small'))setNotice('分割するとコマが小さくなりすぎます');
+      else if(result.skipReasons.includes('collinear'))setNotice('分割線が既存の境界と重なっています');
+      else setNotice('分割線がコマを適切に横切っていません（非凸なコマは一度に割れません）');
+      return;
+    }
     const validationIssues=validatePanelTopology(result.topology,{requireFullPageCoverage:true});
     if(validationIssues.length){setNotice('分割結果に不整合があるため取り消しました：'+validationIssues[0].message);return;}
     let nextImages:ImageItem[]=[...images];
@@ -182,11 +187,17 @@ export default function App() {
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const beginDrag = (e:PointerEvent<SVGGElement>,id:string,x:number,y:number) => {
-    e.stopPropagation();setSelected(id);
-    const p=svgRef.current?.createSVGPoint();
-    if(!p||!svgRef.current)return;
-    p.x=e.clientX;p.y=e.clientY;const m=svgRef.current.getScreenCTM();if(!m)return;
-    const q=p.matrixTransform(m.inverse());dragRef.current={id,start:{x:q.x,y:q.y},x,y,before:snapshot()};
+    e.stopPropagation();
+    const start=clientPoint(e.clientX,e.clientY);
+    // A panel boundary under the pointer wins over image panning: cover-fit
+    // images span the whole panel, so without this the boundary would be
+    // nearly impossible to grab while an image is present.
+    if(tool==='select'&&images.some(image=>image.id===id)){
+      const boundaryId=nearestBoundary(start);
+      if(boundaryId){boundaryDragRef.current={id:boundaryId,start,before:topology,beforePanels:snapshot()};e.currentTarget.setPointerCapture(e.pointerId);setNotice('境界線をドラッグしてコマの幅を調整');return;}
+    }
+    setSelected(id);
+    dragRef.current={id,start,x,y,before:snapshot()};
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const beginScale = (e:PointerEvent<SVGCircleElement>,image:ImageItem,handle:HandleId) => {
@@ -196,7 +207,7 @@ export default function App() {
   };
   const onMove = (e:PointerEvent<SVGSVGElement>) => {
     const p=point(e);
-    if(tool==='split'&&splitStart){setSplitEnd(p);return;}
+    if(tool==='split'&&splitStart){setSplitEnd(snapSplitLine(splitStart,p).end);return;}
     const scaleDrag=scaleDragRef.current;
     if(scaleDrag){
       setImages(v=>v.map(i=>{
@@ -233,19 +244,25 @@ export default function App() {
       return {...b,x:d.x+dx,y:d.y+dy,tailX:autoReorient?origin.tailX:origin.tailX+dx,tailY:autoReorient?origin.tailY:origin.tailY+dy};
     }));
   };
+  // Drags that end where they started (plain clicks, rejected boundary
+  // moves) must not push history or clear the redo stack.
+  const snapshotChanged = (before:Snapshot) => {
+    const pack=(s:Snapshot)=>JSON.stringify({panels:s.panels,images:s.images,bubbles:s.bubbles,topology:s.topology,background:s.background,panelBorder:s.panelBorder,pageSize:s.pageSize});
+    return pack(before)!==pack(snapshot());
+  };
   const onUp = (e:PointerEvent<SVGSVGElement>) => {
-    if(tool==='split'&&splitStart){split(splitStart,point(e));setSplitStart(null);setSplitEnd(null);}
+    if(tool==='split'&&splitStart){split(splitStart,snapSplitLine(splitStart,point(e)).end);setSplitStart(null);setSplitEnd(null);}
     // Capture snapshots before clearing refs: state updaters run during render,
     // after this handler returns, so reading the refs inside an updater would
     // dereference null and crash the whole tree.
     const boundaryDrag=boundaryDragRef.current;
-    if(boundaryDrag){boundaryDragRef.current=null;setHistory(h=>[...h.slice(-49),boundaryDrag.beforePanels]);setFuture([]);setHasUserEdited(true);setNotice('コマ境界を調整しました');}
+    if(boundaryDrag){boundaryDragRef.current=null;if(snapshotChanged(boundaryDrag.beforePanels)){setHistory(h=>[...h.slice(-49),boundaryDrag.beforePanels]);setFuture([]);setHasUserEdited(true);setNotice('コマ境界を調整しました');}}
     const tailDrag=tailDragRef.current;
-    if(tailDrag){tailDragRef.current=null;setHistory(h=>[...h.slice(-49),tailDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}
+    if(tailDrag){tailDragRef.current=null;if(snapshotChanged(tailDrag.before)){setHistory(h=>[...h.slice(-49),tailDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}}
     const drag=dragRef.current;
-    if(drag){dragRef.current=null;setHistory(h=>[...h.slice(-49),drag.before]);setFuture([]);setHasUserEdited(true);}
+    if(drag){dragRef.current=null;if(snapshotChanged(drag.before)){setHistory(h=>[...h.slice(-49),drag.before]);setFuture([]);setHasUserEdited(true);}}
     const scaleDrag=scaleDragRef.current;
-    if(scaleDrag){scaleDragRef.current=null;setHistory(h=>[...h.slice(-49),scaleDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('画像の大きさを調整しました');}
+    if(scaleDrag){scaleDragRef.current=null;if(snapshotChanged(scaleDrag.before)){setHistory(h=>[...h.slice(-49),scaleDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('画像の大きさを調整しました');}}
   };
   // Wheel over an image zooms it around the cursor, like pinching inside an
   // Instagram Layout cell. A burst of wheel events is one undo step.
@@ -260,6 +277,10 @@ export default function App() {
       });
       if(!target)return;
       e.preventDefault();
+      const factor=Math.exp(-e.deltaY*0.0016);
+      const zoomed=zoomAtPoint(target,p,factor,imageBounds(target));
+      // Zooming against the cover limit changes nothing; do not record it.
+      if(Math.abs(zoomed.x-target.x)<1e-9&&Math.abs(zoomed.y-target.y)<1e-9&&Math.abs(zoomed.width-target.width)<1e-9&&Math.abs(zoomed.height-target.height)<1e-9)return;
       if(!wheelBurstRef.current.active){
         wheelBurstRef.current.active=true;
         setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);
@@ -267,7 +288,6 @@ export default function App() {
       window.clearTimeout(wheelBurstRef.current.timer);
       wheelBurstRef.current.timer=window.setTimeout(()=>{wheelBurstRef.current.active=false;},600);
       setSelected(target.id);setSelectedPanelId(null);setHasUserEdited(true);
-      const factor=Math.exp(-e.deltaY*0.0016);
       setImages(v=>v.map(i=>i.id===target.id?{...i,...zoomAtPoint(i,p,factor,imageBounds(i))}:i));
     };
     svg.addEventListener('wheel',onWheel,{passive:false});
@@ -309,7 +329,7 @@ export default function App() {
           {panelBorder.visible&&topology.edges.map(edge=>{const a=topology.vertices.find(v=>v.id===edge.startVertexId),b=topology.vertices.find(v=>v.id===edge.endVertexId);if(!a||!b)return null;return <line key={edge.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} fill="none" stroke={panelBorder.color==='white'?'#ffffff':'#000000'} strokeWidth={edge.strokeWidth} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" pointerEvents="none"/>;})}
           {bubbles.map(b=><g key={b.id} onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)}><path d={bubbleOutlinePath(b)} fill="#fff" stroke="#17191d" strokeWidth="3" strokeLinejoin="round"/><g clipPath={`url(#text-clip-${b.id})`}>{layoutBubbleText({text:b.text,x:b.x+12,y:b.y+8,width:b.width-24,height:b.height-16,fontSize:b.fontSize,vertical:b.vertical,lineSpacing:b.lineSpacing,letterSpacing:b.letterSpacing}).map((glyph,index)=><text key={index} x={glyph.x} y={glyph.y} textAnchor="middle" dominantBaseline="middle" fontSize={b.fontSize} fontFamily={b.fontFamily??'Noto Sans JP'} style={glyph.vertical?{writingMode:'vertical-rl',textOrientation:'upright',fontFeatureSettings:'\"vert\" 1, \"vrt2\" 1'}:undefined}>{glyph.text}</text>)}</g>{selected===b.id&&<><ellipse className="selection-box" cx={b.x+b.width/2} cy={b.y+b.height/2} rx={b.width/2+5} ry={b.height/2+5} fill="none"/><circle className="editor-only tail-handle" cx={b.tailX} cy={b.tailY} r="8" onPointerDown={e=>beginTailDrag(e,b)}/></>}</g>)}
           {image&&<g className="editor-only">{image.panelId&&<image href={assets.find(asset=>asset.id===image.assetId)?.src??image.src??''} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid meet" opacity={0.35} pointerEvents="none" transform={imageTransform(image)}/>}<rect className="selection-box" x={image.x} y={image.y} width={image.width} height={image.height} fill="none" transform={`rotate(${image.rotation} ${image.x+image.width/2} ${image.y+image.height/2})`}/>{handlePositions(image,image.rotation).map(handle=><circle key={handle.id} className={`image-handle image-handle-${handle.id}`} cx={handle.x} cy={handle.y} r={7/zoom} onPointerDown={e=>beginScale(e,image,handle.id)}/>)}</g>}
-          {splitStart&&splitEnd&&<line className="editor-only" x1={splitStart.x} y1={splitStart.y} x2={splitEnd.x} y2={splitEnd.y} stroke="#d84e55" strokeWidth="3" strokeDasharray="9 6"/>}
+          {splitStart&&splitEnd&&<line className="editor-only" x1={splitStart.x} y1={splitStart.y} x2={splitEnd.x} y2={splitEnd.y} stroke={snapSplitLine(splitStart,splitEnd).snapped?'#3fa7ff':'#d84e55'} strokeWidth="3" strokeDasharray="9 6"/>}
         </svg></div></div><footer className="statusbar"><span className="status-dot"/>{notice}<span className="status-right">Ctrl/Cmd + Z：元に戻す　|　Delete：削除</span></footer>
       </main>
       <aside className="inspector"><div className="inspector-head"><div><strong>プロパティ</strong><small>選択中の要素を編集</small></div><Layers size={18}/></div>

@@ -224,6 +224,110 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
     ((cdA > EPSILON && cdB < -EPSILON) || (cdA < -EPSILON && cdB > EPSILON));
 }
 
+const OVERLAP_TOLERANCE = 0.01;
+
+// Length of the overlapping part when two segments lie on the same line.
+// Zero when they merely touch at an endpoint or are disjoint / not collinear.
+function collinearOverlapLength(a: Point, b: Point, c: Point, d: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  if (length < EPSILON) return 0;
+  const distanceToLine = (p: Point) => Math.abs(orientation(a, b, p)) / length;
+  if (distanceToLine(c) > OVERLAP_TOLERANCE || distanceToLine(d) > OVERLAP_TOLERANCE) return 0;
+  const project = (p: Point) => ((p.x - a.x) * dx + (p.y - a.y) * dy) / length;
+  const start = Math.max(0, Math.min(project(c), project(d)));
+  const end = Math.min(length, Math.max(project(c), project(d)));
+  return Math.max(0, end - start);
+}
+
+function distanceToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length2 = dx * dx + dy * dy;
+  const t = length2 < EPSILON * EPSILON ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+// Strict interior test: points on (or within tolerance of) the boundary do
+// not count, so vertices and edge midpoints shared between adjacent faces
+// are never mistaken for overlaps.
+function pointStrictlyInPolygon(p: Point, points: Point[]): boolean {
+  let inside = false;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    if (distanceToSegment(p, a, b) <= OVERLAP_TOLERANCE) return false;
+    if ((a.y > p.y) !== (b.y > p.y)) {
+      const x = a.x + ((p.y - a.y) / (b.y - a.y)) * (b.x - a.x);
+      if (p.x < x) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function facesOverlap(first: Point[], second: Point[]): boolean {
+  const probes = (points: Point[]): Point[] => {
+    const result: Point[] = [...points];
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      result.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    }
+    return result;
+  };
+  return probes(first).some((p) => pointStrictlyInPolygon(p, second)) ||
+    probes(second).some((p) => pointStrictlyInPolygon(p, first));
+}
+
+// Minimum width of a polygon: the smallest distance between parallel
+// supporting lines, approximated per edge direction. Catches sliver panels
+// that an area threshold alone would allow.
+export function faceMinWidth(points: Point[]): number {
+  if (points.length < 3) return 0;
+  let min = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (length < EPSILON) continue;
+    let maxDistance = 0;
+    for (const p of points) {
+      maxDistance = Math.max(maxDistance, Math.abs(orientation(a, b, p)) / length);
+    }
+    min = Math.min(min, maxDistance);
+  }
+  return Number.isFinite(min) ? min : 0;
+}
+
+export const MIN_PANEL_AREA = 1500;
+export const MIN_PANEL_WIDTH = 24;
+
+export type FaceSize = { area: number; width: number };
+
+export function faceSizes(topology: PanelTopology): Map<string, FaceSize> {
+  const vertexMap = new Map(topology.vertices.map((item) => [item.id, item]));
+  const sizes = new Map<string, FaceSize>();
+  for (const face of topology.faces) {
+    const loop = faceLoop(topology, face);
+    const points = loop.map((item) => vertexMap.get(item.originVertexId)).filter((item): item is TopologyVertex => Boolean(item));
+    sizes.set(face.id, { area: Math.abs(signedArea(points)), width: faceMinWidth(points) });
+  }
+  return sizes;
+}
+
+// A face violates the editing size limits when it ends below a minimum and
+// shrank compared to before the edit. Faces that were already small may
+// still be enlarged or left alone, so pre-existing small panels never lock
+// the whole page against further boundary moves.
+export function shrinksBelowMinimum(before: FaceSize | undefined, after: FaceSize): boolean {
+  const areaViolation = after.area < MIN_PANEL_AREA && (!before || after.area < before.area);
+  const widthViolation = after.width < MIN_PANEL_WIDTH && (!before || after.width < before.width);
+  return areaViolation || widthViolation;
+}
+
 export function validatePanelTopology(topology: PanelTopology, options: { requireFullPageCoverage?: boolean } = {}): TopologyIssue[] {
   const issues: TopologyIssue[] = [];
   const checkUniqueIds = (items: { id: string }[], code: string, label: string) => {
@@ -312,9 +416,14 @@ export function validatePanelTopology(topology: PanelTopology, options: { requir
     if (!a || !b) continue;
     for (let j = i + 1; j < topology.edges.length; j++) {
       const second = topology.edges[j];
-      if (first.startVertexId === second.startVertexId || first.startVertexId === second.endVertexId || first.endVertexId === second.startVertexId || first.endVertexId === second.endVertexId) continue;
       const c = vertexMap.get(second.startVertexId), d = vertexMap.get(second.endVertexId);
-      if (c && d && segmentsCross(a, b, c, d)) issues.push({ code: 'crossing-edges', message: '境界線同士が交差しています', elementId: second.id });
+      if (!c || !d) continue;
+      if (collinearOverlapLength(a, b, c, d) > OVERLAP_TOLERANCE) {
+        issues.push({ code: 'collinear-overlapping-edges', message: '同一直線上の辺同士が重なっています', elementId: second.id });
+        continue;
+      }
+      if (first.startVertexId === second.startVertexId || first.startVertexId === second.endVertexId || first.endVertexId === second.startVertexId || first.endVertexId === second.endVertexId) continue;
+      if (segmentsCross(a, b, c, d)) issues.push({ code: 'crossing-edges', message: '境界線同士が交差しています', elementId: second.id });
     }
   }
 
@@ -344,6 +453,7 @@ export function validatePanelTopology(topology: PanelTopology, options: { requir
   }
 
   let totalFaceArea = 0;
+  const faceLoops: { faceId: string; points: Point[] }[] = [];
   for (const face of topology.faces) {
     const visited = new Set<string>();
     let current = halfEdgeMap.get(face.outerHalfEdgeId);
@@ -357,6 +467,7 @@ export function validatePanelTopology(topology: PanelTopology, options: { requir
       issues.push({ code: 'invalid-face-loop', message: 'コマの境界ループが閉じていません', elementId: face.id });
     } else {
       const points = Array.from(visited).map((id) => halfEdgeMap.get(id)).filter((item): item is TopologyHalfEdge => Boolean(item)).map((item) => vertexMap.get(item.originVertexId)).filter((item): item is TopologyVertex => Boolean(item));
+      faceLoops.push({ faceId: face.id, points });
       const faceArea = Math.abs(signedArea(points));
       totalFaceArea += faceArea;
       if (faceArea < 1) issues.push({ code: 'degenerate-face', message: '面積がほぼゼロのコマがあります', elementId: face.id });
@@ -368,6 +479,14 @@ export function validatePanelTopology(topology: PanelTopology, options: { requir
             issues.push({ code: 'self-intersecting-face', message: 'コマの輪郭が自己交差しています', elementId: face.id });
           }
         }
+      }
+    }
+  }
+
+  for (let i = 0; i < faceLoops.length; i++) {
+    for (let j = i + 1; j < faceLoops.length; j++) {
+      if (facesOverlap(faceLoops[i].points, faceLoops[j].points)) {
+        issues.push({ code: 'overlapping-faces', message: 'コマ同士が重なっています', elementId: faceLoops[j].faceId });
       }
     }
   }
@@ -451,15 +570,26 @@ export function moveTopologyBoundary(
 
   const issues = validatePanelTopology(topology);
   if (issues.length) return { ok: false, reason: issues[0].message };
+
+  const beforeSizes = faceSizes(source);
+  const afterSizes = faceSizes(topology);
+  for (const [faceId, after] of afterSizes) {
+    if (shrinksBelowMinimum(beforeSizes.get(faceId), after)) {
+      return { ok: false, reason: `コマが小さくなりすぎます（最小面積${MIN_PANEL_AREA}・最小幅${MIN_PANEL_WIDTH}）` };
+    }
+  }
   return { ok: true, topology };
 }
 
 export type PanelSplit = { sourcePanelId: string; panelIds: [string, string] };
 
+export type SplitSkipReason = 'collinear' | 'crossings' | 'too-small';
+
 export type PanelSplitResult = {
   topology: PanelTopology;
   splits: PanelSplit[];
   issues: TopologyIssue[];
+  skipReasons: SplitSkipReason[];
 };
 
 const SPLIT_ON_LINE_TOLERANCE = 0.01;
@@ -564,21 +694,40 @@ function splitEdgeAtPoint(
   return vertex;
 }
 
-// Splits faces directly on the topology (DCEL surgery) along the infinite line
-// through a and b, instead of clipping panel polygons and rebuilding.
-// A face is split only when the line crosses its loop at exactly two points
-// and both resulting faces meet the minimum area. Faces that the line merely
-// touches, runs along, or crosses more than twice are left unchanged.
+// Splits faces directly on the topology (DCEL surgery) along the line through
+// a and b, instead of clipping panel polygons and rebuilding. Only faces the
+// segment a-b actually passes through are split (the line is extended to the
+// face boundary, which is what creates T-junctions); faces the infinite line
+// would cross elsewhere on the page are left unchanged. A face is split only
+// when the line crosses its loop at exactly two points and both resulting
+// faces meet the minimum size. Faces that the segment merely touches, runs
+// along, or crosses more than twice are left unchanged.
+function segmentEntersPolygon(a: Point, b: Point, points: Point[]): boolean {
+  // Sample the segment interior: proper edge crossings alone miss the case
+  // where the segment passes through a vertex (for example one inserted by
+  // a neighboring face split earlier in the same operation).
+  for (let i = 1; i < 8; i++) {
+    const t = i / 8;
+    if (pointStrictlyInPolygon({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, points)) return true;
+  }
+  if (pointStrictlyInPolygon(a, points) || pointStrictlyInPolygon(b, points)) return true;
+  for (let i = 0; i < points.length; i++) {
+    if (segmentsCross(a, b, points[i], points[(i + 1) % points.length])) return true;
+  }
+  return false;
+}
 export function splitPanelTopology(
   source: PanelTopology,
   a: Point,
   b: Point,
   createId: () => string,
-  options: { minArea?: number } = {},
+  options: { minArea?: number; minWidth?: number } = {},
 ): PanelSplitResult {
-  const minArea = options.minArea ?? 1500;
+  const minArea = options.minArea ?? MIN_PANEL_AREA;
+  const minWidth = options.minWidth ?? MIN_PANEL_WIDTH;
   const line = lineFor(a, b);
-  if (!line) return { topology: source, splits: [], issues: [] };
+  if (!line) return { topology: source, splits: [], issues: [], skipReasons: [] };
+  const skipReasons = new Set<SplitSkipReason>();
 
   const topology = cloneTopology(source);
   const side = (p: Point) => line.normal.x * p.x + line.normal.y * p.y - line.offset;
@@ -613,6 +762,9 @@ export function splitPanelTopology(
     const loop = faceLoop(topology, face);
     if (loop.length < 3) continue;
     const points = loop.map((item) => vertexMap.get(item.originVertexId)!);
+    const overlapsEdge = points.some((point, i) => collinearOverlapLength(a, b, point, points[(i + 1) % points.length]) > OVERLAP_TOLERANCE);
+    if (overlapsEdge) { skipReasons.add('collinear'); continue; }
+    if (!segmentEntersPolygon(a, b, points)) continue;
     const sides = points.map((point) => side(point));
 
     type Crossing = { loopIndex: number; vertexId: string | null; edgeId: string | null; point: Point };
@@ -636,9 +788,11 @@ export function splitPanelTopology(
         });
       }
     }
-    if (collinear || crossings.length !== 2) continue;
+    if (collinear) { skipReasons.add('collinear'); continue; }
+    if (crossings.length !== 2) { skipReasons.add('crossings'); continue; }
 
-    // Both sides must keep enough area, mirroring the previous clip-based rule.
+    // Both sides must keep enough area and width, mirroring the previous
+    // clip-based rule and preventing sliver panels.
     const polygonFrom = (from: Crossing, to: Crossing): Point[] => {
       const result: Point[] = [from.point];
       let index = from.vertexId ? from.loopIndex : from.loopIndex + 1;
@@ -650,9 +804,14 @@ export function splitPanelTopology(
       result.push(to.point);
       return result;
     };
-    const areaA = Math.abs(signedArea(polygonFrom(crossings[0], crossings[1])));
-    const areaB = Math.abs(signedArea(polygonFrom(crossings[1], crossings[0])));
-    if (areaA < minArea || areaB < minArea) continue;
+    const polygonA = polygonFrom(crossings[0], crossings[1]);
+    const polygonB = polygonFrom(crossings[1], crossings[0]);
+    const areaA = Math.abs(signedArea(polygonA));
+    const areaB = Math.abs(signedArea(polygonB));
+    if (areaA < minArea || areaB < minArea || faceMinWidth(polygonA) < minWidth || faceMinWidth(polygonB) < minWidth) {
+      skipReasons.add('too-small');
+      continue;
+    }
 
     ensureSplitBoundary();
     const resolvedVertexIds = crossings.map((crossing) => {
@@ -669,7 +828,7 @@ export function splitPanelTopology(
     const updatedLoop = faceLoop(topology, face);
     const startA = updatedLoop.findIndex((item) => item.originVertexId === resolvedVertexIds[0]);
     const startB = updatedLoop.findIndex((item) => item.originVertexId === resolvedVertexIds[1]);
-    if (startA < 0 || startB < 0) return { topology: source, splits: [], issues: [{ code: 'split-loop-mismatch', message: '分割後の境界ループを特定できません' }] };
+    if (startA < 0 || startB < 0) return { topology: source, splits: [], issues: [{ code: 'split-loop-mismatch', message: '分割後の境界ループを特定できません' }], skipReasons: [...skipReasons] };
     const arcFrom = (start: number, end: number): TopologyHalfEdge[] => {
       const arc: TopologyHalfEdge[] = [];
       let index = start;
@@ -712,10 +871,10 @@ export function splitPanelTopology(
     splits.push({ sourcePanelId: face.panelId, panelIds: [panelIdA, panelIdB] });
   }
 
-  if (!splits.length) return { topology: source, splits: [], issues: [] };
+  if (!splits.length) return { topology: source, splits: [], issues: [], skipReasons: [...skipReasons] };
   const issues = validatePanelTopology(topology);
-  if (issues.length) return { topology: source, splits: [], issues };
-  return { topology, splits, issues: [] };
+  if (issues.length) return { topology: source, splits: [], issues, skipReasons: [...skipReasons] };
+  return { topology, splits, issues: [], skipReasons: [...skipReasons] };
 }
 
 export function topologyToPanels(topology: PanelTopology, strokeWidth = 5): Panel[] {
