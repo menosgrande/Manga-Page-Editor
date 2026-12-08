@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleOutlinePath } from './bubbles';
+import { bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip } from './bubbles';
 import type { Bubble } from './types';
 
 const bubble: Bubble = {
@@ -12,7 +12,8 @@ describe('speech bubble outline', () => {
     const path = bubbleOutlinePath(bubble);
     expect((path.match(/M/g) ?? [])).toHaveLength(1);
     expect(path.endsWith('Z')).toBe(true);
-    expect(path.split(' L ')).toHaveLength(3);
+    const tip = tailTip(bubble);
+    expect(path).toContain(`L ${tip.x} ${tip.y}`);
   });
 
   it('keeps the tail outside the bubble when the target is inside it', () => {
@@ -41,6 +42,49 @@ describe('speech bubble outline', () => {
     const base = bubbleOutlinePath(bubble);
     expect(bubbleOutlinePath({ ...bubble, tailWidth: 8 })).not.toBe(base);
     expect(bubbleOutlinePath({ ...bubble, tailLength: 140 })).not.toBe(base);
+  });
+
+  it('keeps the handle tip in sync with an explicit tail length', () => {
+    const longer = { ...bubble, tailLength: 140 };
+    const tip = tailTip(longer);
+    // Center is (210,155); the tail points straight down with ry=55.
+    expect(tip.x).toBeCloseTo(210);
+    expect(tip.y).toBeCloseTo(155 + 55 + 140);
+    expect(bubbleOutlinePath(longer)).toContain(`L ${tip.x} ${tip.y}`);
+    expect(effectiveTailLength(longer)).toBe(140);
+    const moved = tailPointForLength(bubble, 90);
+    expect(moved.y).toBeCloseTo(155 + 55 + 90);
+  });
+
+  it('draws multiple tails in one closed outline', () => {
+    const multi = { ...bubble, extraTails: [{ x: 210, y: 10 }] };
+    const path = bubbleOutlinePath(multi);
+    expect((path.match(/M/g) ?? [])).toHaveLength(1);
+    expect(path.endsWith('Z')).toBe(true);
+    const tip1 = tailTip(multi);
+    const tip2 = tailTip(multi, { x: 210, y: 10 }, false);
+    expect(path).toContain(`L ${tip1.x} ${tip1.y}`);
+    expect(path).toContain(`L ${tip2.x} ${tip2.y}`);
+  });
+
+  it('curves the tail sides when tailCurve is set', () => {
+    const curved = bubbleOutlinePath({ ...bubble, tailCurve: 0.8 });
+    expect(curved).toContain(' Q ');
+    expect(curved.endsWith('Z')).toBe(true);
+    expect(bubbleOutlinePath(bubble)).not.toContain(' Q ');
+  });
+
+  it('narrows the tail base as sharpness increases', () => {
+    const baseWidth = (path: string) => {
+      const tip = tailTip(bubble);
+      const before = path.split(`L ${tip.x} ${tip.y}`)[0].trim().split(' ');
+      const startX = Number(before[before.length - 2]);
+      const after = path.split(`L ${tip.x} ${tip.y}`)[1].trim().split(' ');
+      const endX = Number(after[1]);
+      return Math.abs(endX - startX);
+    };
+    expect(baseWidth(bubbleOutlinePath({ ...bubble, tailSharpness: 1 })))
+      .toBeLessThan(baseWidth(bubbleOutlinePath(bubble)));
   });
 
   it('supports tails in different directions', () => {

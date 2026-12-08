@@ -17,6 +17,7 @@ export type Bubble = {
   tailX: number; tailY: number; text: string; fontSize: number;
   vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud'; fontFamily?: 'Noto Sans JP' | 'Noto Serif JP';
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; lineSpacing?: number; letterSpacing?: number;
+  extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
 };
 export type PanelBorderSettings = { color: 'white' | 'black'; visible: boolean; width: number; outerWidth: number };
 export type Project = {

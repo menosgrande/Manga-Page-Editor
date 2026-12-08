@@ -23,6 +23,10 @@ function shapePoint(
   return { x: cx + rx * cosine * scale, y: cy + ry * sine * scale };
 }
 
+function ellipseRadiusAt(rx: number, ry: number, ux: number, uy: number): number {
+  return 1 / Math.sqrt((ux * ux) / (rx * rx) + (uy * uy) / (ry * ry));
+}
+
 export function defaultTailMetrics(bubble: Bubble): { tailWidth: number; tailLength: number } {
   const rx = Math.max(1, bubble.width / 2);
   const ry = Math.max(1, bubble.height / 2);
@@ -33,14 +37,57 @@ export function defaultTailMetrics(bubble: Bubble): { tailWidth: number; tailLen
   const distance = Math.hypot(dx, dy);
   const ux = distance > 1e-4 ? dx / distance : 0;
   const uy = distance > 1e-4 ? dy / distance : 1;
-  const radius = 1 / Math.sqrt((ux * ux) / (rx * rx) + (uy * uy) / (ry * ry));
+  const radius = ellipseRadiusAt(rx, ry, ux, uy);
   return {
     tailWidth: Math.max(16, Math.min(40, Math.min(rx, ry) * 0.44)),
     tailLength: Math.max(18, distance - radius),
   };
 }
 
-export function bubbleOutlinePath(bubble: Bubble): string {
+export type TailPoint = { x: number; y: number };
+
+// The drawn tip of a tail. For the primary tail an explicit tailLength
+// wins over the stored tail point distance, so the handle (rendered at
+// this tip) always matches the outline.
+export function tailTip(bubble: Bubble, tail: TailPoint = { x: bubble.tailX, y: bubble.tailY }, useStoredLength = true): TailPoint {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  let dx = tail.x - cx;
+  let dy = tail.y - cy;
+  let distance = Math.hypot(dx, dy);
+  if (distance < 1e-4) {
+    dx = 0;
+    dy = 1;
+    distance = 1;
+  }
+  const ux = dx / distance;
+  const uy = dy / distance;
+  const radius = ellipseRadiusAt(rx, ry, ux, uy);
+  const length = useStoredLength && bubble.tailLength !== undefined
+    ? Math.max(4, bubble.tailLength)
+    : Math.max(4, distance - radius);
+  const tipDistance = radius + length;
+  return { x: cx + ux * tipDistance, y: cy + uy * tipDistance };
+}
+
+export function effectiveTailLength(bubble: Bubble): number {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  const dx = bubble.tailX - cx;
+  const dy = bubble.tailY - cy;
+  const distance = Math.hypot(dx, dy);
+  const ux = distance > 1e-4 ? dx / distance : 0;
+  const uy = distance > 1e-4 ? dy / distance : 1;
+  const radius = ellipseRadiusAt(rx, ry, ux, uy);
+  return bubble.tailLength !== undefined ? Math.max(4, bubble.tailLength) : Math.max(4, distance - radius);
+}
+
+// Tail point that yields the requested length along the current direction.
+export function tailPointForLength(bubble: Bubble, length: number): TailPoint {
   const rx = Math.max(1, bubble.width / 2);
   const ry = Math.max(1, bubble.height / 2);
   const cx = bubble.x + rx;
@@ -55,35 +102,96 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   }
   const ux = dx / distance;
   const uy = dy / distance;
-  const ellipseRadius = 1 / Math.sqrt((ux * ux) / (rx * rx) + (uy * uy) / (ry * ry));
+  const radius = ellipseRadiusAt(rx, ry, ux, uy);
+  const tipDistance = radius + Math.max(4, length);
+  return { x: cx + ux * tipDistance, y: cy + uy * tipDistance };
+}
+
+type Wedge = { angle: number; delta: number; tip: TailPoint; ux: number; uy: number; length: number };
+
+function tailWedges(bubble: Bubble): Wedge[] {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
   const defaults = defaultTailMetrics(bubble);
-  const tailLength = Math.max(4, bubble.tailLength ?? defaults.tailLength);
-  const tipDistance = ellipseRadius + tailLength;
-  const tip = { x: cx + ux * tipDistance, y: cy + uy * tipDistance };
-  const angle = Math.atan2(uy / ry, ux / rx);
   const halfWidth = Math.max(4, Math.min(40, (bubble.tailWidth ?? defaults.tailWidth) / 2));
-  const delta = Math.max(0.06, Math.min(0.34, Math.atan2(halfWidth, tipDistance)));
-  const first = shapePoint(cx, cy, rx, ry, angle - delta, bubble.kind);
-  const second = shapePoint(cx, cy, rx, ry, angle + delta, bubble.kind);
-
-  if (bubble.kind === 'oval') {
-    return [
-      'M', first.x, first.y,
-      'L', tip.x, tip.y,
-      'L', second.x, second.y,
-      'A', rx, ry, 0, 1, 1, first.x, first.y,
-      'Z',
-    ].join(' ');
+  const sharpness = Math.max(0, Math.min(1, bubble.tailSharpness ?? 0));
+  const tails: { point: TailPoint; primary: boolean }[] = [
+    { point: { x: bubble.tailX, y: bubble.tailY }, primary: true },
+    ...(bubble.extraTails ?? []).map((point) => ({ point, primary: false })),
+  ];
+  const wedges = tails.map(({ point, primary }) => {
+    const tip = tailTip(bubble, point, primary);
+    const dx = tip.x - cx;
+    const dy = tip.y - cy;
+    const distance = Math.max(1e-4, Math.hypot(dx, dy));
+    const ux = dx / distance;
+    const uy = dy / distance;
+    const angle = Math.atan2(uy / ry, ux / rx);
+    const baseDelta = Math.max(0.06, Math.min(0.34, Math.atan2(halfWidth, distance)));
+    return { angle, delta: baseDelta * (1 - 0.6 * sharpness), tip, ux, uy, length: distance - ellipseRadiusAt(rx, ry, ux, uy) };
+  });
+  wedges.sort((a, b) => a.angle - b.angle);
+  // Keep wedges from overlapping: shrink deltas toward their centers.
+  for (let index = 0; index < wedges.length; index++) {
+    const current = wedges[index];
+    const next = wedges[(index + 1) % wedges.length];
+    const gap = (index + 1 < wedges.length ? next.angle : next.angle + Math.PI * 2) - current.angle;
+    const total = current.delta + next.delta;
+    if (total > gap * 0.9 && total > 0) {
+      const scale = (gap * 0.9) / total;
+      current.delta *= scale;
+      next.delta *= scale;
+    }
   }
+  return wedges;
+}
 
-  const commands: (string | number)[] = ['M', first.x, first.y, 'L', tip.x, tip.y, 'L', second.x, second.y];
-  const steps = bubble.kind === 'shout' ? 80 : 64;
-  const arcLength = Math.PI * 2 - delta * 2;
-  for (let index = 1; index < steps; index++) {
-    const pointAngle = angle + delta + arcLength * index / steps;
-    const point = shapePoint(cx, cy, rx, ry, pointAngle, bubble.kind);
-    commands.push('L', point.x, point.y);
-  }
-  commands.push('L', first.x, first.y, 'Z');
+export function bubbleOutlinePath(bubble: Bubble): string {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  const curve = Math.max(-1, Math.min(1, bubble.tailCurve ?? 0));
+  const wedges = tailWedges(bubble);
+  const commands: (string | number)[] = [];
+
+  const sideTo = (from: TailPoint, wedge: Wedge, toTip: boolean) => {
+    if (Math.abs(curve) < 0.01) {
+      commands.push('L', toTip ? wedge.tip.x : from.x, toTip ? wedge.tip.y : from.y);
+      return;
+    }
+    const target = toTip ? wedge.tip : from;
+    const source = toTip ? from : wedge.tip;
+    const midX = (source.x + target.x) / 2;
+    const midY = (source.y + target.y) / 2;
+    const bend = curve * Math.max(8, wedge.length) * 0.45 * (toTip ? 1 : -1);
+    commands.push('Q', midX - wedge.uy * bend, midY + wedge.ux * bend, target.x, target.y);
+  };
+
+  const arcTo = (fromAngle: number, toAngle: number) => {
+    const span = toAngle - fromAngle;
+    const steps = Math.max(2, Math.ceil(Math.abs(span) / (Math.PI * 2) * 96));
+    for (let index = 1; index <= steps; index++) {
+      const point = shapePoint(cx, cy, rx, ry, fromAngle + span * index / steps, bubble.kind);
+      commands.push('L', point.x, point.y);
+    }
+  };
+
+  const first = wedges[0];
+  const start = shapePoint(cx, cy, rx, ry, first.angle - first.delta, bubble.kind);
+  commands.push('M', start.x, start.y);
+  wedges.forEach((wedge, index) => {
+    const baseStart = shapePoint(cx, cy, rx, ry, wedge.angle - wedge.delta, bubble.kind);
+    const baseEnd = shapePoint(cx, cy, rx, ry, wedge.angle + wedge.delta, bubble.kind);
+    if (index > 0) commands.push('L', baseStart.x, baseStart.y);
+    sideTo(baseStart, wedge, true);
+    sideTo(baseEnd, wedge, false);
+    const next = wedges[(index + 1) % wedges.length];
+    const nextStart = (index + 1 < wedges.length ? next.angle : next.angle + Math.PI * 2) - next.delta;
+    arcTo(wedge.angle + wedge.delta, nextStart);
+  });
+  commands.push('Z');
   return commands.join(' ');
 }
