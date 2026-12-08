@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeProject, replaceImageAsset, splitPanelImagePlacements } from './project';
+import { normalizeProject, normalizeProjectWithReport, replaceImageAsset, splitPanelImagePlacements } from './project';
 import { buildPanelTopology } from './topology';
 
 const page = { width: 800, height: 1131, background: 'white' as const };
@@ -85,6 +85,64 @@ describe('project normalization', () => {
       version: 2, page, panels: [panel], assets: [], bubbles: [],
       images: [{ id: 'broken', name: 'broken.png', x: 0, y: 0, width: 1, height: 1, rotation: 0, panelId: null, opacity: 1 }],
     })).toThrow('画像データまたは参照先がありません');
+  });
+});
+
+describe('strict validation and repairs', () => {
+  const bubble = { id: 'bubble-1', x: 10, y: 10, width: 200, height: 100, tailX: 100, tailY: 200, text: 'hi', fontSize: 24, vertical: false, kind: 'oval' };
+  const asset = { id: 'asset-1', src: 'data:image/png;base64,x', name: 'a.png', width: 100, height: 100 };
+  const image = { id: 'img-1', assetId: 'asset-1', name: 'a.png', x: 0, y: 0, width: 100, height: 100, rotation: 0, panelId: 'panel-1', opacity: 1 };
+
+  it('reports no repairs for a valid project', () => {
+    const { repairs } = normalizeProjectWithReport({ version: 2, page, panels: [panel], assets: [asset], images: [image], bubbles: [bubble] });
+    expect(repairs).toEqual([]);
+  });
+
+  it('rejects duplicate ids within and across collections', () => {
+    expect(() => normalizeProject({ version: 2, page, panels: [panel, panel], assets: [], images: [], bubbles: [] })).toThrow('重複');
+    expect(() => normalizeProject({ version: 2, page, panels: [panel], assets: [asset], images: [image], bubbles: [{ ...bubble, id: 'img-1' }] })).toThrow('重複');
+  });
+
+  it('rejects degenerate panels and non-finite geometry', () => {
+    expect(() => normalizeProject({ version: 2, page, panels: [{ id: 'p', points: [{ x: 0, y: 0 }, { x: 1, y: 1 }], strokeWidth: 5 }], assets: [], images: [], bubbles: [] })).toThrow('形状');
+    expect(() => normalizeProject({ version: 2, page, panels: [{ id: 'p', points: [{ x: 0, y: 0 }, { x: Infinity, y: 1 }, { x: 2, y: 2 }], strokeWidth: 5 }], assets: [], images: [], bubbles: [] })).toThrow('形状');
+    expect(() => normalizeProject({ version: 2, page, panels: [], assets: [], images: [], bubbles: [] })).toThrow('コマがありません');
+    expect(() => normalizeProject({ version: 2, page, panels: [panel], assets: [asset], images: [{ ...image, x: NaN }], bubbles: [] })).toThrow('配置データ');
+    expect(() => normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [{ ...bubble, width: 0 }] })).toThrow('配置データ');
+  });
+
+  it('rejects invalid page sizes and assets', () => {
+    expect(() => normalizeProject({ version: 2, page: { ...page, width: 0 }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定');
+    expect(() => normalizeProject({ version: 2, page: { ...page, width: 99999 }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定');
+    expect(() => normalizeProject({ version: 2, page, panels: [panel], assets: [{ ...asset, width: 0 }], images: [], bubbles: [] })).toThrow('画像データ');
+    expect(() => normalizeProject({ version: 2, page, panels: [panel], assets: [{ ...asset, src: '' }], images: [], bubbles: [] })).toThrow('画像データ');
+  });
+
+  it('repairs dangling panel references and reports them', () => {
+    const { project, repairs } = normalizeProjectWithReport({ version: 2, page, panels: [panel], assets: [asset], images: [{ ...image, panelId: 'missing-panel' }], bubbles: [] });
+    expect(project.images[0].panelId).toBeNull();
+    expect(repairs.join()).toContain('参照先のない画像配置');
+  });
+
+  it('repairs bubble kind, text and font size', () => {
+    const { project, repairs } = normalizeProjectWithReport({
+      version: 2, page, panels: [panel], assets: [], images: [],
+      bubbles: [{ ...bubble, kind: 'star', text: 42, fontSize: 200 }],
+    });
+    expect(project.bubbles[0].kind).toBe('oval');
+    expect(project.bubbles[0].text).toBe('');
+    expect(project.bubbles[0].fontSize).toBe(96);
+    expect(repairs.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('clamps opacity and drops invalid extra tails', () => {
+    const { project } = normalizeProjectWithReport({
+      version: 2, page, panels: [panel], assets: [asset],
+      images: [{ ...image, opacity: 5 }],
+      bubbles: [{ ...bubble, extraTails: [{ x: 1, y: 2 }, { x: 'bad', y: 3 }] }],
+    });
+    expect(project.images[0].opacity).toBe(1);
+    expect(project.bubbles[0].extraTails).toEqual([{ x: 1, y: 2 }]);
   });
 });
 

@@ -85,15 +85,72 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export function normalizeProject(input: unknown): Project {
+export interface NormalizeReport {
+  project: Project;
+  /** Human-readable summaries of repairs applied while loading. */
+  repairs: string[];
+}
+
+const BUBBLE_KINDS = ['oval', 'shout', 'rounded', 'rect', 'cloud'];
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+/**
+ * Validates a loaded project strictly: structural damage (missing data,
+ * duplicate ids, non-finite geometry, broken topology) is rejected with a
+ * specific message, while safely repairable problems (dangling panel
+ * references, out-of-range values, unknown bubble kinds) are fixed and
+ * reported so the caller can tell the user what was repaired.
+ */
+export function normalizeProjectWithReport(input: unknown): NormalizeReport {
   if (!isRecord(input) || (input.version !== 1 && input.version !== 2)) {
     throw new Error('未対応のプロジェクト形式です');
   }
   if (!isRecord(input.page) || !Array.isArray(input.panels) || !Array.isArray(input.images) || !Array.isArray(input.bubbles)) {
     throw new Error('プロジェクトの必須データが不足しています');
   }
+  const repairCounts = new Map<string, number>();
+  const repair = (label: string) => repairCounts.set(label, (repairCounts.get(label) ?? 0) + 1);
+
   const page = input.page as Project['page'];
-  const panels = input.panels as Panel[];
+  if (!isFiniteNumber(page.width) || !isFiniteNumber(page.height) ||
+      page.width < 50 || page.width > 10000 || page.height < 50 || page.height > 10000 ||
+      (page.background !== 'white' && page.background !== 'transparent')) {
+    throw new Error('ページ設定が不正です');
+  }
+
+  const seenIds = new Set<string>();
+  const requireId = (value: unknown, label: string): string => {
+    if (typeof value !== 'string' || !value) throw new Error(`${label}のIDが不正です`);
+    if (seenIds.has(value)) throw new Error(`${label}のIDが重複しています`);
+    seenIds.add(value);
+    return value;
+  };
+
+  if (!input.panels.length) throw new Error('コマがありません');
+  const panels: Panel[] = input.panels.map((raw) => {
+    if (!isRecord(raw)) throw new Error('コマデータが不正です');
+    const id = requireId(raw.id, 'コマ');
+    if (!Array.isArray(raw.points) || raw.points.length < 3) throw new Error('コマの形状データが不正です');
+    const points = raw.points.map((point) => {
+      if (!isRecord(point) || !isFiniteNumber(point.x) || !isFiniteNumber(point.y)) {
+        throw new Error('コマの形状データが不正です');
+      }
+      return { x: point.x, y: point.y };
+    });
+    let strokeWidth = 5;
+    if (isFiniteNumber(raw.strokeWidth) && raw.strokeWidth >= 0) strokeWidth = raw.strokeWidth;
+    else repair('コマ枠線幅を補正');
+    return { id, points, strokeWidth };
+  });
+  const panelIds = new Set(panels.map((panel) => panel.id));
+
   const sanitizeLayer = <T extends { zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string }>(item: T): T => ({
     ...item,
     zIndex: typeof item.zIndex === 'number' && Number.isFinite(item.zIndex) ? item.zIndex : undefined,
@@ -101,15 +158,55 @@ export function normalizeProject(input: unknown): Project {
     locked: item.locked === true ? true : undefined,
     groupId: typeof item.groupId === 'string' && item.groupId ? item.groupId : undefined,
   });
-  const bubbles = (input.bubbles as Bubble[]).map((bubble) => sanitizeLayer({
-    ...bubble,
-    extraTails: Array.isArray(bubble.extraTails)
-      ? bubble.extraTails.filter((tail) => isRecord(tail) && Number.isFinite(tail.x) && Number.isFinite(tail.y)).slice(0, 3).map((tail) => ({ x: tail.x, y: tail.y }))
-      : undefined,
-    tailCurve: typeof bubble.tailCurve === 'number' && Number.isFinite(bubble.tailCurve) ? Math.max(-1, Math.min(1, bubble.tailCurve)) : undefined,
-    tailSharpness: typeof bubble.tailSharpness === 'number' && Number.isFinite(bubble.tailSharpness) ? Math.max(0, Math.min(1, bubble.tailSharpness)) : undefined,
-  }));
-  const sourceImages = (input.images as ImageItem[]).map(sanitizeLayer);
+
+  const bubbles: Bubble[] = input.bubbles.map((raw) => {
+    if (!isRecord(raw)) throw new Error('吹き出しデータが不正です');
+    const id = requireId(raw.id, '吹き出し');
+    if (!isFiniteNumber(raw.x) || !isFiniteNumber(raw.y) || !isFiniteNumber(raw.tailX) || !isFiniteNumber(raw.tailY) ||
+        !isFiniteNumber(raw.width) || !isFiniteNumber(raw.height) || raw.width <= 0 || raw.height <= 0) {
+      throw new Error('吹き出しの配置データが不正です');
+    }
+    let text = '';
+    if (typeof raw.text === 'string') text = raw.text;
+    else repair('吹き出しのテキストを補正');
+    let fontSize = 24;
+    if (isFiniteNumber(raw.fontSize)) {
+      fontSize = clamp(raw.fontSize, 8, 96);
+      if (fontSize !== raw.fontSize) repair('文字サイズを範囲内に補正');
+    } else repair('文字サイズを補正');
+    let kind: Bubble['kind'] = 'oval';
+    if (typeof raw.kind === 'string' && BUBBLE_KINDS.includes(raw.kind)) kind = raw.kind as Bubble['kind'];
+    else repair('吹き出し形状を補正');
+    const optionalNumber = (value: unknown, min: number, max: number): number | undefined =>
+      isFiniteNumber(value) ? clamp(value, min, max) : undefined;
+    const rawExtraTails = Array.isArray(raw.extraTails) ? raw.extraTails : [];
+    const extraTails = rawExtraTails
+      .filter((tail) => isRecord(tail) && isFiniteNumber(tail.x) && isFiniteNumber(tail.y))
+      .slice(0, 3)
+      .map((tail) => ({ x: (tail as { x: number }).x, y: (tail as { y: number }).y }));
+    if (extraTails.length !== rawExtraTails.length) repair('不正なトゲを除去');
+    return sanitizeLayer({
+      id,
+      x: raw.x, y: raw.y, width: raw.width, height: raw.height,
+      tailX: raw.tailX, tailY: raw.tailY,
+      text, fontSize, kind,
+      vertical: raw.vertical === true,
+      fontFamily: raw.fontFamily === 'Noto Sans JP' || raw.fontFamily === 'Noto Serif JP' ? raw.fontFamily : undefined,
+      tailWidth: optionalNumber(raw.tailWidth, 8, 80),
+      tailLength: optionalNumber(raw.tailLength, 4, 450),
+      tailFixed: typeof raw.tailFixed === 'boolean' ? raw.tailFixed : undefined,
+      lineSpacing: optionalNumber(raw.lineSpacing, 0.8, 2.4),
+      letterSpacing: optionalNumber(raw.letterSpacing, -2, 12),
+      extraTails: extraTails.length ? extraTails : undefined,
+      tailCurve: optionalNumber(raw.tailCurve, -1, 1),
+      tailSharpness: optionalNumber(raw.tailSharpness, 0, 1),
+      zIndex: raw.zIndex as number | undefined,
+      hidden: raw.hidden as boolean | undefined,
+      locked: raw.locked as boolean | undefined,
+      groupId: raw.groupId as string | undefined,
+    });
+  });
+
   let topology: PanelTopology | undefined;
   if (input.version === 2 && input.topology !== undefined) {
     if (!isRecord(input.topology) || !Array.isArray(input.topology.vertices) || !Array.isArray(input.topology.boundaries) || !Array.isArray(input.topology.edges) || !Array.isArray(input.topology.halfEdges) || !Array.isArray(input.topology.faces) || !isRecord(input.topology.page)) {
@@ -120,41 +217,75 @@ export function normalizeProject(input: unknown): Project {
       throw new Error('コマ境界データの整合性がありません');
     }
   }
-  if (!Number.isFinite(page.width) || !Number.isFinite(page.height) ||
-      (page.background !== 'white' && page.background !== 'transparent')) {
-    throw new Error('ページ設定が不正です');
-  }
 
-  const assets: ImageAsset[] = input.version === 2 && Array.isArray(input.assets)
-    ? [...input.assets as ImageAsset[]]
-    : [];
-  const assetsBySource = new Map(assets.map((asset) => [asset.src, asset]));
-  const images = sourceImages.map((rawImage) => {
-    const image = rawImage.flipX === undefined || typeof rawImage.flipX === 'boolean' ? rawImage : { ...rawImage, flipX: undefined };
-    if (image.assetId && assets.some((asset) => asset.id === image.assetId)) return image;
-    if (!image.src) throw new Error('画像データまたは参照先がありません');
-    let asset = assetsBySource.get(image.src);
-    if (!asset) {
-      asset = {
-        id: crypto.randomUUID(),
-        src: image.src,
-        name: image.name,
-        width: image.width,
-        height: image.height,
-      };
-      assets.push(asset);
-      assetsBySource.set(image.src, asset);
+  const assets: ImageAsset[] = [];
+  if (input.version === 2 && Array.isArray(input.assets)) {
+    for (const raw of input.assets) {
+      if (!isRecord(raw) || typeof raw.src !== 'string' || !raw.src ||
+          !isFiniteNumber(raw.width) || !isFiniteNumber(raw.height) || raw.width <= 0 || raw.height <= 0) {
+        throw new Error('画像データが不正です');
+      }
+      const id = requireId(raw.id, '画像');
+      assets.push({ id, src: raw.src, name: typeof raw.name === 'string' ? raw.name : '', width: raw.width, height: raw.height });
     }
-    return { ...image, assetId: asset.id, src: undefined };
+  }
+  const assetsBySource = new Map(assets.map((asset) => [asset.src, asset]));
+
+  const images: ImageItem[] = input.images.map((raw) => {
+    if (!isRecord(raw)) throw new Error('画像データが不正です');
+    const id = requireId(raw.id, '画像');
+    if (!isFiniteNumber(raw.x) || !isFiniteNumber(raw.y) || !isFiniteNumber(raw.rotation) ||
+        !isFiniteNumber(raw.width) || !isFiniteNumber(raw.height) || raw.width <= 0 || raw.height <= 0) {
+      throw new Error('画像の配置データが不正です');
+    }
+    let opacity = 1;
+    if (isFiniteNumber(raw.opacity)) {
+      opacity = clamp(raw.opacity, 0, 1);
+      if (opacity !== raw.opacity) repair('画像の不透明度を補正');
+    } else repair('画像の不透明度を補正');
+    let panelId: string | null = null;
+    if (typeof raw.panelId === 'string' && panelIds.has(raw.panelId)) panelId = raw.panelId;
+    else if (raw.panelId !== null && raw.panelId !== undefined) repair('参照先のない画像配置をコマ外へ移動');
+    const base: ImageItem = sanitizeLayer({
+      id,
+      assetId: typeof raw.assetId === 'string' ? raw.assetId : undefined,
+      src: typeof raw.src === 'string' ? raw.src : undefined,
+      name: typeof raw.name === 'string' ? raw.name : '',
+      x: raw.x, y: raw.y, width: raw.width, height: raw.height, rotation: raw.rotation,
+      panelId, opacity,
+      keepAspectRatio: typeof raw.keepAspectRatio === 'boolean' ? raw.keepAspectRatio : undefined,
+      flipX: typeof raw.flipX === 'boolean' ? raw.flipX : undefined,
+      zIndex: raw.zIndex as number | undefined,
+      hidden: raw.hidden as boolean | undefined,
+      locked: raw.locked as boolean | undefined,
+      groupId: raw.groupId as string | undefined,
+    });
+    if (base.assetId && assets.some((asset) => asset.id === base.assetId)) return base;
+    if (!base.src) throw new Error('画像データまたは参照先がありません');
+    let asset = assetsBySource.get(base.src);
+    if (!asset) {
+      asset = { id: crypto.randomUUID(), src: base.src, name: base.name, width: base.width, height: base.height };
+      assets.push(asset);
+      assetsBySource.set(base.src, asset);
+    }
+    return { ...base, assetId: asset.id, src: undefined };
   });
 
+  const repairs = [...repairCounts.entries()].map(([label, count]) => (count > 1 ? `${label}（${count}件）` : label));
   return {
-    version: 2,
-    page: { ...page, panelBorder: normalizePanelBorder(page.panelBorder) },
-    panels,
-    assets,
-    images,
-    bubbles,
-    ...(topology ? { topology } : {}),
+    project: {
+      version: 2,
+      page: { ...page, panelBorder: normalizePanelBorder(page.panelBorder) },
+      panels,
+      assets,
+      images,
+      bubbles,
+      ...(topology ? { topology } : {}),
+    },
+    repairs,
   };
+}
+
+export function normalizeProject(input: unknown): Project {
+  return normalizeProjectWithReport(input).project;
 }
