@@ -9,28 +9,42 @@ import { layoutBubbleText } from './core/text-layout';
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
 import { clampPan, containFit, coverFit, handlePositions, panelBounds, pointInPlacement, scaleFromHandle, zoomAtPoint, type HandleId } from './core/image-placement';
 import { clearAutosave, loadAutosave, saveAutosave, type AutosaveRecord } from './core/autosave';
-import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type Panel, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
+import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
+import { createBlankPage, duplicatePage } from './core/pages';
 
 const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0},{x:PAGE_W,y:PAGE_H},{x:0,y:PAGE_H}], strokeWidth: 5 };
 type Tool = 'select'|'split'|'image'|'bubble'|'text';
-type Snapshot = { panels:Panel[]; images:ImageItem[]; bubbles:Bubble[]; background:'white'|'transparent'; panelBorder:PanelBorderSettings; topology:PanelTopology; pageSize:{width:number;height:number} };
+type HistoryEntry = { kind:'page'; pageId:string; page:PageData } | { kind:'structure'; pages:PageData[]; currentPageId:string };
+const initialPage: PageData = { id:'page-1', page:{width:PAGE_W,height:PAGE_H,background:'transparent',panelBorder:{...DEFAULT_PANEL_BORDER}}, panels:[initialPanel], images:[], bubbles:[], topology:buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology };
 
 export default function App() {
   const [tool,setTool] = useState<Tool>('select');
-  const [panels,setPanels] = useState<Panel[]>([initialPanel]);
-  const [pageSize,setPageSize] = useState({width:PAGE_W,height:PAGE_H});
+  const [pages,setPages] = useState<PageData[]>([initialPage]);
+  const [currentPageId,setCurrentPageId] = useState(initialPage.id);
+  const currentPage = pages.find(p=>p.id===currentPageId) ?? pages[0];
+  const currentPageIndex = Math.max(0,pages.findIndex(p=>p.id===currentPage.id));
+  const panels = currentPage.panels;
+  const images = currentPage.images;
+  const bubbles = currentPage.bubbles;
+  const topology = currentPage.topology!;
+  const pageSize = {width:currentPage.page.width,height:currentPage.page.height};
+  const background = currentPage.page.background;
+  const panelBorder: PanelBorderSettings = currentPage.page.panelBorder ?? DEFAULT_PANEL_BORDER;
+  const updateCurrentPage = (patch:Partial<PageData>|((p:PageData)=>Partial<PageData>)) => setPages(prev=>prev.map(p=>p.id===currentPageId?{...p,...(typeof patch==='function'?(patch as (p:PageData)=>Partial<PageData>)(p):patch)}:p));
+  const setPanels = (v:Panel[]|((prev:Panel[])=>Panel[])) => updateCurrentPage(p=>({panels:typeof v==='function'?(v as (prev:Panel[])=>Panel[])(p.panels):v}));
+  const setImages = (v:ImageItem[]|((prev:ImageItem[])=>ImageItem[])) => updateCurrentPage(p=>({images:typeof v==='function'?(v as (prev:ImageItem[])=>ImageItem[])(p.images):v}));
+  const setBubbles = (v:Bubble[]|((prev:Bubble[])=>Bubble[])) => updateCurrentPage(p=>({bubbles:typeof v==='function'?(v as (prev:Bubble[])=>Bubble[])(p.bubbles):v}));
+  const setTopology = (v:PanelTopology) => updateCurrentPage({topology:v});
+  const setPageSize = (v:{width:number;height:number}) => updateCurrentPage(p=>({page:{...p.page,width:v.width,height:v.height}}));
+  const setBackground = (v:'white'|'transparent'|((prev:'white'|'transparent')=>'white'|'transparent')) => updateCurrentPage(p=>({page:{...p.page,background:typeof v==='function'?(v as (prev:'white'|'transparent')=>'white'|'transparent')(p.page.background):v}}));
+  const setPanelBorder = (v:PanelBorderSettings|((prev:PanelBorderSettings)=>PanelBorderSettings)) => updateCurrentPage(p=>({page:{...p.page,panelBorder:typeof v==='function'?(v as (prev:PanelBorderSettings)=>PanelBorderSettings)(p.page.panelBorder??DEFAULT_PANEL_BORDER):v}}));
   const [customSize,setCustomSize] = useState({width:PAGE_W,height:PAGE_H});
   const canvasScrollRef = useRef<HTMLDivElement|null>(null);
-  const [topology,setTopology] = useState<PanelTopology>(()=>buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology);
   const [assets,setAssets] = useState<ImageAsset[]>([]);
-  const [images,setImages] = useState<ImageItem[]>([]);
-  const [bubbles,setBubbles] = useState<Bubble[]>([]);
   const [selected,setSelected] = useState<string|null>(null);
   const [groupingId,setGroupingId] = useState<string|null>(null);
   const [selectedPanelId,setSelectedPanelId] = useState<string|null>(null);
   const pendingPanelIdRef = useRef<string|null>(null);
-  const [background,setBackground] = useState<'white'|'transparent'>('transparent');
-  const [panelBorder,setPanelBorder] = useState<PanelBorderSettings>({...DEFAULT_PANEL_BORDER});
   const [recoveryRecord,setRecoveryRecord] = useState<AutosaveRecord|null>(null);
   const [autosaveReady,setAutosaveReady] = useState(false);
   const [recoveryResolved,setRecoveryResolved] = useState(false);
@@ -39,8 +53,8 @@ export default function App() {
   const [hasUserEdited,setHasUserEdited] = useState(false);
   const [zoom,setZoom] = useState(.62);
   const [exportScale,setExportScale] = useState(2);
-  const [history,setHistory] = useState<Snapshot[]>([]);
-  const [future,setFuture] = useState<Snapshot[]>([]);
+  const [history,setHistory] = useState<HistoryEntry[]>([]);
+  const [future,setFuture] = useState<HistoryEntry[]>([]);
   const [splitStart,setSplitStart] = useState<Point|null>(null);
   const [splitEnd,setSplitEnd] = useState<Point|null>(null);
   const [notice,setNotice] = useState('準備完了');
@@ -48,17 +62,18 @@ export default function App() {
   const imageRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
-  const dragRef = useRef<{id:string;start:Point;x:number;y:number;before:Snapshot}|null>(null);
-  const boundaryDragRef = useRef<{id:string;start:Point;before:PanelTopology;beforePanels:Snapshot}|null>(null);
-  const tailDragRef = useRef<{id:string;start:Point;tailX:number;tailY:number;tailIndex:number;before:Snapshot}|null>(null);
-  const scaleDragRef = useRef<{id:string;handle:HandleId;before:Snapshot}|null>(null);
+  const dragRef = useRef<{id:string;start:Point;x:number;y:number;before:PageData}|null>(null);
+  const boundaryDragRef = useRef<{id:string;start:Point;before:PanelTopology;beforePanels:PageData}|null>(null);
+  const tailDragRef = useRef<{id:string;start:Point;tailX:number;tailY:number;tailIndex:number;before:PageData}|null>(null);
+  const scaleDragRef = useRef<{id:string;handle:HandleId;before:PageData}|null>(null);
   const wheelBurstRef = useRef<{active:boolean;timer:number|undefined}>({active:false,timer:undefined});
-  const snapshot = ():Snapshot => ({panels,images,bubbles,background,panelBorder,topology,pageSize});
+  const snapshot = ():HistoryEntry => ({kind:'page',pageId:currentPageId,page:currentPage});
+  const structureSnapshot = ():HistoryEntry => ({kind:'structure',pages,currentPageId});
   const restorePanels = (value:Panel[]) => { setPanels(value); setTopology(buildPanelTopology(value,pageSize).topology); };
-  const commit = (next:Pick<Snapshot,'panels'|'images'|'bubbles'>) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); if(next.panels!==panels)restorePanels(next.panels);else setPanels(next.panels); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
-  const commitElements = (next:Pick<Snapshot,'images'|'bubbles'>) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
+  const commit = (next:{panels:Panel[];images:ImageItem[];bubbles:Bubble[]}) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); if(next.panels!==panels)restorePanels(next.panels);else setPanels(next.panels); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
+  const commitElements = (next:{images:ImageItem[];bubbles:Bubble[]}) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
   const commitTopology = (nextTopology:PanelTopology,nextImages:ImageItem[]) => { const nextPanels=topologyToPanels(nextTopology); setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setTopology(nextTopology); setPanels(nextPanels); setImages(nextImages); setHasUserEdited(true); };
-  const project:Project = useMemo(()=>({version:2,page:{...pageSize,background,panelBorder},panels,assets:assets.filter(asset=>images.some(image=>image.assetId===asset.id)),images,bubbles,topology}),[pageSize,background,panelBorder,panels,assets,images,bubbles,topology]);
+  const project:Project = useMemo(()=>({version:3,pages,assets:assets.filter(asset=>pages.some(pg=>pg.images.some(image=>image.assetId===asset.id)))}),[pages,assets]);
   const clientPoint = (clientX:number,clientY:number):Point => {
     const svg=svgRef.current; if(!svg) return {x:0,y:0};
     const p=svg.createSVGPoint(); p.x=clientX; p.y=clientY;
@@ -137,7 +152,7 @@ export default function App() {
     const p=point(e);
     if(tool==='select'){
       const boundaryId=nearestBoundary(p);
-      if(boundaryId){boundaryDragRef.current={id:boundaryId,start:p,before:topology,beforePanels:snapshot()};e.currentTarget.setPointerCapture(e.pointerId);setNotice('境界線をドラッグしてコマの幅を調整');return;}
+      if(boundaryId){boundaryDragRef.current={id:boundaryId,start:p,before:topology,beforePanels:currentPage};e.currentTarget.setPointerCapture(e.pointerId);setNotice('境界線をドラッグしてコマの幅を調整');return;}
     }
     if(tool==='split'){setSplitStart(p);e.currentTarget.setPointerCapture(e.pointerId);return;}
     if(tool==='bubble'||tool==='text'){
@@ -217,7 +232,7 @@ export default function App() {
     const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const matrix=svg.getScreenCTM();if(!matrix)return;
     const q=p.matrixTransform(matrix.inverse());
     const tip=tailIndex<0?tailTip(b):tailTip(b,b.extraTails?.[tailIndex]??{x:b.tailX,y:b.tailY},false);
-    tailDragRef.current={id:b.id,start:{x:q.x,y:q.y},tailX:tip.x,tailY:tip.y,tailIndex,before:snapshot()};
+    tailDragRef.current={id:b.id,start:{x:q.x,y:q.y},tailX:tip.x,tailY:tip.y,tailIndex,before:currentPage};
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const beginTailDrag = (e:PointerEvent<SVGCircleElement>,b:Bubble,tailIndex=-1) => {
@@ -237,7 +252,7 @@ export default function App() {
     // nearly impossible to grab while an image is present.
     if(tool==='select'&&images.some(image=>image.id===id)){
       const boundaryId=nearestBoundary(start);
-      if(boundaryId){boundaryDragRef.current={id:boundaryId,start,before:topology,beforePanels:snapshot()};e.currentTarget.setPointerCapture(e.pointerId);setNotice('境界線をドラッグしてコマの幅を調整');return;}
+      if(boundaryId){boundaryDragRef.current={id:boundaryId,start,before:topology,beforePanels:currentPage};e.currentTarget.setPointerCapture(e.pointerId);setNotice('境界線をドラッグしてコマの幅を調整');return;}
     }
     // Near the selected bubble's tail tip, the tail wins over moving the
     // bubble body (the tip often sits on the bubble's edge).
@@ -248,13 +263,13 @@ export default function App() {
       if(nearest&&nearest.distance<=30/zoom){startTailDrag(e,draggedBubble,nearest.index);return;}
     }
     setSelected(id);
-    dragRef.current={id,start,x,y,before:snapshot()};
+    dragRef.current={id,start,x,y,before:currentPage};
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const beginScale = (e:PointerEvent<SVGCircleElement>,image:ImageItem,handle:HandleId) => {
     if(tool!=='select'||image.locked)return;
     e.stopPropagation();setSelected(image.id);setSelectedPanelId(null);
-    scaleDragRef.current={id:image.id,handle,before:snapshot()};
+    scaleDragRef.current={id:image.id,handle,before:currentPage};
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const onMove = (e:PointerEvent<SVGSVGElement>) => {
@@ -300,19 +315,20 @@ export default function App() {
   };
   // Drags that end where they started (plain clicks, rejected boundary
   // moves) must not push history or clear the redo stack.
-  const snapshotChanged = (before:Snapshot) => {
-    const pack=(s:Snapshot)=>JSON.stringify({panels:s.panels,images:s.images,bubbles:s.bubbles,topology:s.topology,background:s.background,panelBorder:s.panelBorder,pageSize:s.pageSize});
-    return pack(before)!==pack(snapshot());
+  const snapshotChanged = (before:PageData) => {
+    const pack=(s:PageData)=>JSON.stringify({panels:s.panels,images:s.images,bubbles:s.bubbles,topology:s.topology,page:s.page});
+    return pack(before)!==pack(currentPage);
   };
+  const pageHistoryEntry = (page:PageData):HistoryEntry => ({kind:'page',pageId:currentPageId,page});
   const onUp = (e:PointerEvent<SVGSVGElement>) => {
     if(tool==='split'&&splitStart){split(splitStart,snapSplitLine(splitStart,point(e)).end);setSplitStart(null);setSplitEnd(null);}
     // Capture snapshots before clearing refs: state updaters run during render,
     // after this handler returns, so reading the refs inside an updater would
     // dereference null and crash the whole tree.
     const boundaryDrag=boundaryDragRef.current;
-    if(boundaryDrag){boundaryDragRef.current=null;if(snapshotChanged(boundaryDrag.beforePanels)){setHistory(h=>[...h.slice(-49),boundaryDrag.beforePanels]);setFuture([]);setHasUserEdited(true);setNotice('コマ境界を調整しました');}}
+    if(boundaryDrag){boundaryDragRef.current=null;if(snapshotChanged(boundaryDrag.beforePanels)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(boundaryDrag.beforePanels)]);setFuture([]);setHasUserEdited(true);setNotice('コマ境界を調整しました');}}
     const tailDrag=tailDragRef.current;
-    if(tailDrag){tailDragRef.current=null;if(snapshotChanged(tailDrag.before)){setHistory(h=>[...h.slice(-49),tailDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}}
+    if(tailDrag){tailDragRef.current=null;if(snapshotChanged(tailDrag.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(tailDrag.before)]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}}
     const drag=dragRef.current;
     if(drag){
       dragRef.current=null;
@@ -325,10 +341,10 @@ export default function App() {
           if(longMove&&originBubble.tailFixed!==true)setNotice('移動に合わせてトゲの向きを元の位置に合わせました');
         }
       }
-      if(snapshotChanged(drag.before)){setHistory(h=>[...h.slice(-49),drag.before]);setFuture([]);setHasUserEdited(true);}
+      if(snapshotChanged(drag.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(drag.before)]);setFuture([]);setHasUserEdited(true);}
     }
     const scaleDrag=scaleDragRef.current;
-    if(scaleDrag){scaleDragRef.current=null;if(snapshotChanged(scaleDrag.before)){setHistory(h=>[...h.slice(-49),scaleDrag.before]);setFuture([]);setHasUserEdited(true);setNotice('画像の大きさを調整しました');}}
+    if(scaleDrag){scaleDragRef.current=null;if(snapshotChanged(scaleDrag.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(scaleDrag.before)]);setFuture([]);setHasUserEdited(true);setNotice('画像の大きさを調整しました');}}
   };
   // Wheel over an image zooms it around the cursor, like pinching inside an
   // Instagram Layout cell. A burst of wheel events is one undo step.
@@ -360,20 +376,41 @@ export default function App() {
     svg.addEventListener('wheel',onWheel,{passive:false});
     return ()=>svg.removeEventListener('wheel',onWheel);
   });
-  const undo=()=>{if(!history.length)return;const prev=history[history.length-1];setFuture(f=>[snapshot(),...f]);setHistory(h=>h.slice(0,-1));setPanels(prev.panels);setTopology(prev.topology);setImages(prev.images);setBubbles(prev.bubbles);setBackground(prev.background);setPanelBorder(prev.panelBorder??{...DEFAULT_PANEL_BORDER});setPageSize(prev.pageSize);setHasUserEdited(true);};
-  const redo=()=>{if(!future.length)return;const next=future[0];setHistory(h=>[...h,snapshot()]);setFuture(f=>f.slice(1));setPanels(next.panels);setTopology(next.topology);setImages(next.images);setBubbles(next.bubbles);setBackground(next.background);setPanelBorder(next.panelBorder??{...DEFAULT_PANEL_BORDER});setPageSize(next.pageSize);setHasUserEdited(true);};
+  const inverseEntry = (entry:HistoryEntry):HistoryEntry => entry.kind==='structure'
+    ? structureSnapshot()
+    : {kind:'page',pageId:entry.pageId,page:pages.find(p=>p.id===entry.pageId)??entry.page};
+  const applyHistoryEntry = (entry:HistoryEntry) => {
+    if(entry.kind==='structure'){setPages(entry.pages);setCurrentPageId(entry.currentPageId);const target=entry.pages.find(p=>p.id===entry.currentPageId);if(target)setCustomSize({width:target.page.width,height:target.page.height});}
+    else{setPages(prev=>prev.map(p=>p.id===entry.pageId?entry.page:p));setCurrentPageId(entry.pageId);setCustomSize({width:entry.page.page.width,height:entry.page.page.height});}
+    setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);
+  };
+  const undo=()=>{if(!history.length)return;const prev=history[history.length-1];setFuture(f=>[inverseEntry(prev),...f]);setHistory(h=>h.slice(0,-1));applyHistoryEntry(prev);};
+  const redo=()=>{if(!future.length)return;const next=future[0];setHistory(h=>[...h,inverseEntry(next)]);setFuture(f=>f.slice(1));applyHistoryEntry(next);};
   const remove=()=>{if(!selected)return;if([...images,...bubbles].find(item=>item.id===selected)?.locked){setNotice('ロック中は削除できません');return;}commit({panels,images:images.filter(i=>i.id!==selected),bubbles:bubbles.filter(b=>b.id!==selected)});setSelected(null);};
   useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setSelected(null);setSelectedPanelId(null);}};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[]);
   useEffect(()=>{let cancelled=false;loadAutosave().then(record=>{if(cancelled)return;setAutosaveReady(true);if(!record){setRecoveryResolved(true);return;}setRecoveryRecord(record);let valid=false;try{valid=Number.isFinite(record.savedAt)&&typeof record.project==='object'&&record.project!==null;if(valid)normalizeProject(record.project);}catch{valid=false;}if(valid){setNotice('前回の自動保存データがあります');}else{setRecoveryCorrupted(true);setNotice('自動保存データが破損しています');}}).catch(()=>{if(!cancelled){setRecoveryResolved(true);setAutosaveReady(true);setNotice('自動保存データを読み取れませんでした');}});return()=>{cancelled=true;};},[]);
   useEffect(()=>{if(!autosaveReady||!recoveryResolved||!hasUserEdited)return;const timer=window.setTimeout(()=>{saveAutosave(project).then(()=>{if(autosaveFailedRef.current){autosaveFailedRef.current=false;setNotice('自動保存を再開しました');}}).catch((error:unknown)=>{if(autosaveFailedRef.current)return;autosaveFailedRef.current=true;const name=error instanceof Error?error.name:'';const quota=name==='QuotaExceededError'||(error instanceof Error&&/quota/i.test(error.message));setNotice(quota?'自動保存できません（ブラウザの保存容量不足）。「保存」でファイルにバックアップしてください':'自動保存に失敗しました。「保存」でファイルにバックアップしてください');});},900);return()=>window.clearTimeout(timer);},[project,autosaveReady,recoveryResolved,hasUserEdited]);
-  useEffect(()=>{const onKeyDown=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const editing=target?.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target?.tagName??'');if(editing)return;const mod=event.ctrlKey||event.metaKey;if(mod&&event.key.toLowerCase()==='z'){event.preventDefault();if(event.shiftKey)redo();else undo();return;}if(mod&&event.key.toLowerCase()==='y'){event.preventDefault();redo();return;}if((event.key==='Delete'||event.key==='Backspace')&&selected){event.preventDefault();remove();}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[undo,redo,remove,selected]);
+  const pushStructureHistory=()=>{setHistory(h=>[...h.slice(-49),structureSnapshot()]);setFuture([]);};
+  const switchPage=(id:string)=>{if(id===currentPageId)return;const target=pages.find(p=>p.id===id);if(!target)return;setCurrentPageId(id);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setCustomSize({width:target.page.width,height:target.page.height});fitZoom({width:target.page.width,height:target.page.height});};
+  const addPage=()=>{pushStructureHistory();const page=createBlankPage(currentPage.page,uid);setPages(prev=>{const idx=prev.findIndex(p=>p.id===currentPageId);return [...prev.slice(0,idx+1),page,...prev.slice(idx+1)];});setCurrentPageId(page.id);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setNotice('ページを追加しました');};
+  const duplicateCurrentPage=()=>{pushStructureHistory();const copy=duplicatePage(currentPage,uid);setPages(prev=>{const idx=prev.findIndex(p=>p.id===currentPageId);return [...prev.slice(0,idx+1),copy,...prev.slice(idx+1)];});setCurrentPageId(copy.id);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setNotice('ページを複製しました');};
+  const deleteCurrentPage=()=>{if(pages.length<=1)return;pushStructureHistory();const idx=currentPageIndex;const next=pages.filter(p=>p.id!==currentPageId);setPages(next);const target=next[Math.min(idx,next.length-1)];setCurrentPageId(target.id);setCustomSize({width:target.page.width,height:target.page.height});setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setNotice('ページを削除しました（元に戻すで復元できます）');};
+  const moveCurrentPage=(dir:-1|1)=>{const idx=currentPageIndex;const swap=idx+dir;if(swap<0||swap>=pages.length)return;pushStructureHistory();setPages(prev=>{const next=[...prev];[next[idx],next[swap]]=[next[swap],next[idx]];return next;});setHasUserEdited(true);setNotice(dir<0?'ページを前へ移動しました':'ページを後へ移動しました');};
+  useEffect(()=>{const onKeyDown=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const editing=target?.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target?.tagName??'');if(editing)return;const mod=event.ctrlKey||event.metaKey;if(mod&&event.key.toLowerCase()==='z'){event.preventDefault();if(event.shiftKey)redo();else undo();return;}if(mod&&event.key.toLowerCase()==='y'){event.preventDefault();redo();return;}if(event.key==='PageDown'){event.preventDefault();const next=pages[currentPageIndex+1];if(next)switchPage(next.id);return;}if(event.key==='PageUp'){event.preventDefault();const prev=pages[currentPageIndex-1];if(prev)switchPage(prev.id);return;}if((event.key==='Delete'||event.key==='Backspace')&&selected){event.preventDefault();remove();}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[undo,redo,remove,selected,pages,currentPageIndex]);
   const download=(blob:Blob,name:string)=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);};
   const save=()=>{try{download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'manga-project.json');setNotice('プロジェクトを保存しました');}catch{setNotice('保存に失敗しました');}};
-  const applyProject=(source:unknown)=>{const {project:p,repairs}=normalizeProjectWithReport(source);const loadedPage={width:p.page.width,height:p.page.height};let nextTopology:PanelTopology;let nextPanels:Panel[];if(p.topology){nextTopology=p.topology;nextPanels=topologyToPanels(p.topology);}else{nextTopology=buildPanelTopology(p.panels,loadedPage).topology;if(validatePanelTopology(nextTopology).length)throw new Error('コマ割りの整合性がありません');nextPanels=p.panels;}setPageSize(loadedPage);setCustomSize(loadedPage);setAssets(p.assets);setTopology(nextTopology);setPanels(nextPanels);setImages(p.images);setBubbles(p.bubbles);setBackground(p.page.background);setPanelBorder(p.page.panelBorder??{...DEFAULT_PANEL_BORDER});setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setRecoveryCorrupted(false);setNotice(repairs.length?`プロジェクトを読み込みました（修復：${repairs.join('、')}）`:'プロジェクトを読み込みました');};
+  const applyProject=(source:unknown)=>{const {project:p,repairs}=normalizeProjectWithReport(source);const preparedPages=p.pages.map((pg,index)=>{const size={width:pg.page.width,height:pg.page.height};let nextTopology:PanelTopology;let nextPanels:Panel[];if(pg.topology){nextTopology=pg.topology;nextPanels=topologyToPanels(pg.topology);}else{nextTopology=buildPanelTopology(pg.panels,size).topology;if(validatePanelTopology(nextTopology).length)throw new Error(`ページ${index+1}のコマ割りの整合性がありません`);nextPanels=pg.panels;}return {...pg,panels:nextPanels,topology:nextTopology};});setPages(preparedPages);setCurrentPageId(preparedPages[0].id);setCustomSize({width:preparedPages[0].page.width,height:preparedPages[0].page.height});setAssets(p.assets);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setRecoveryCorrupted(false);setNotice(repairs.length?`プロジェクトを読み込みました（修復：${repairs.join('、')}）`:'プロジェクトを読み込みました');fitZoom({width:preparedPages[0].page.width,height:preparedPages[0].page.height});};
   const load=(file:File)=>{if(file.size>64*1024*1024){setNotice('ファイルが大きすぎます（64MBまで読み込めます）');return;}const r=new FileReader();r.onerror=()=>setNotice('ファイルを読み取れませんでした');r.onload=()=>{let parsed:unknown;try{parsed=JSON.parse(String(r.result));}catch{setNotice('JSONとして読み取れませんでした（ファイルが破損している可能性があります）');return;}try{applyProject(parsed);}catch(error){setNotice(`読み込めませんでした：${error instanceof Error?error.message:'不明なエラー'}`);}};r.readAsText(file);};
   const restoreRecovery=()=>{if(!recoveryRecord)return;try{applyProject(recoveryRecord.project);}catch{setNotice('自動保存データを復元できません。破棄して続行してください。');}};
   const discardRecovery=()=>{clearAutosave().then(()=>{setRecoveryRecord(null);setRecoveryCorrupted(false);setRecoveryResolved(true);setNotice('自動保存データを破棄しました');}).catch(()=>setNotice('自動保存データを破棄できませんでした'));};
-  const exportPng=()=>{if(!svgRef.current)return;const clone=svgRef.current.cloneNode(true) as SVGSVGElement;clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width',String(pageSize.width));clone.setAttribute('height',String(pageSize.height));clone.querySelectorAll('.editor-only').forEach(n=>n.remove());clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=pageSize.width*exportScale;c.height=pageSize.height*exportScale;const ctx=c.getContext('2d');if(!ctx){URL.revokeObjectURL(url);return;}if(background==='white'){ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);}ctx.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{if(b)download(b,'manga-page.png');URL.revokeObjectURL(url);},'image/png');};img.onerror=()=>{URL.revokeObjectURL(url);setNotice('PNG出力に失敗しました');};img.src=url;};
+  // Reads size/background from the live SVG so exporting every page in a
+  // loop (switching pages between exports) cannot capture stale state:
+  // the viewBox carries the page size, and a white background is already
+  // a rect inside the SVG (the transparent checker is editor-only).
+  const exportCurrentPng=(filename:string):Promise<boolean>=>new Promise(resolve=>{if(!svgRef.current){resolve(false);return;}const viewBox=(svgRef.current.getAttribute('viewBox')??'').split(/\s+/).map(Number);const width=viewBox[2],height=viewBox[3];if(!width||!height){resolve(false);return;}const clone=svgRef.current.cloneNode(true) as SVGSVGElement;clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width',String(width));clone.setAttribute('height',String(height));clone.querySelectorAll('.editor-only').forEach(n=>n.remove());clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=width*exportScale;c.height=height*exportScale;const ctx=c.getContext('2d');if(!ctx){URL.revokeObjectURL(url);resolve(false);return;}ctx.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{if(b)download(b,filename);URL.revokeObjectURL(url);resolve(Boolean(b));},'image/png');};img.onerror=()=>{URL.revokeObjectURL(url);resolve(false);};img.src=url;});
+  const exportPng=()=>{exportCurrentPng('manga-page.png').then(ok=>{if(!ok)setNotice('PNG出力に失敗しました');});};
+  const [exportingAll,setExportingAll] = useState(false);
+  const exportAllPng=async()=>{if(exportingAll||pages.length<2)return;setExportingAll(true);const originalId=currentPageId;let failures=0;for(let i=0;i<pages.length;i++){setCurrentPageId(pages[i].id);setSelected(null);setSelectedPanelId(null);await new Promise(r=>window.setTimeout(r,180));const ok=await exportCurrentPng(`manga-page-${String(i+1).padStart(2,'0')}.png`);if(!ok)failures++;await new Promise(r=>window.setTimeout(r,250));}setCurrentPageId(originalId);setExportingAll(false);setNotice(failures?`全ページPNG出力：${failures}ページ失敗しました`:'全ページのPNGを出力しました（ブラウザが複数ダウンロードの許可を求めたら許可してください）');};
   const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected);
   const bubbleTail=bubble?defaultTailMetrics(bubble):null;
   const updateBubble=(patch:Partial<Bubble>)=>{if(!bubble||bubble.locked)return;commitElements({images,bubbles:bubbles.map(b=>b.id===bubble.id?{...b,...patch}:b)});};
@@ -396,13 +433,14 @@ export default function App() {
   const panelLabel=(panel:Panel)=>{const index=panelReadingOrder.findIndex(p=>p.id===panel.id);const b=panelBounds(panel.points);const cx=b.left+b.width/2,cy=b.top+b.height/2;const col=cx<pageSize.width/3?'左':cx>pageSize.width*2/3?'右':'中央';const row=cy<pageSize.height/3?'上':cy>pageSize.height*2/3?'下':'中';return `コマ${index+1}（${row}${col==='中央'?'':col}）`;};
   return <div className="app-shell">
     <header className="topbar"><div className="brand"><div className="brand-mark">M</div><div><strong>Manga Page Editor</strong><small>AI image comic workspace</small></div></div><div className="top-actions">
-      <button onClick={undo} disabled={!history.length} title="元に戻す"><Undo2 size={16}/></button><button onClick={redo} disabled={!future.length} title="やり直す"><Redo2 size={16}/></button><button onClick={()=>projectRef.current?.click()}><FolderOpen size={16}/> 開く</button><button onClick={save}><ArrowDownToLine size={16}/> 保存</button><button className="primary" onClick={exportPng}><FileImage size={16}/> PNG出力</button>
+      <button onClick={undo} disabled={!history.length} title="元に戻す"><Undo2 size={16}/></button><button onClick={redo} disabled={!future.length} title="やり直す"><Redo2 size={16}/></button><button onClick={()=>projectRef.current?.click()}><FolderOpen size={16}/> 開く</button><button onClick={save}><ArrowDownToLine size={16}/> 保存</button><button className="primary" onClick={exportPng}><FileImage size={16}/> PNG出力</button>{pages.length>1&&<button onClick={exportAllPng} disabled={exportingAll}><FileImage size={16}/> 全ページPNG</button>}
     </div></header>
       {recoveryRecord&&(recoveryCorrupted?<div className="recovery-banner" role="alert"><span>自動保存データが破損しているため復元できません。</span><button onClick={discardRecovery}>破棄して新規作成</button></div>:<div className="recovery-banner" role="alert"><span>前回の自動保存データがあります。作業を続けますか？</span><button className="primary" onClick={restoreRecovery}>復元する</button><button onClick={discardRecovery}>破棄して新規作成</button></div>)}
     <div className="workspace">
       <aside className="toolrail"><div className="rail-label">編集ツール</div><Tool active={tool==='select'} icon={<MousePointer2/>} label="選択" onClick={()=>setTool('select')}/><Tool active={tool==='split'} icon={<Scissors/>} label="コマ分割" onClick={()=>setTool('split')}/><Tool active={tool==='image'} icon={<ImagePlus/>} label="画像追加" onClick={()=>{if(selectedPanelId){pendingPanelIdRef.current=selectedPanelId;imageRef.current?.click();}else{setTool('image');setNotice('画像を入れるコマをクリックしてください');}}}/><Tool active={tool==='bubble'} icon={<MessageCircle/>} label="吹き出し" onClick={()=>{setTool('bubble');setNotice('クリックした位置に吹き出しを作成します');}}/><Tool active={tool==='text'} icon={<Type/>} label="テキスト" onClick={()=>{setTool('text');setNotice('クリックした位置にテキストを作成します');}}/><div className="rail-spacer"/><button className="rail-tool" onClick={()=>setZoom(z=>Math.min(1.2,z+.08))}><ZoomIn/><span>拡大</span></button><button className="rail-tool" onClick={()=>setZoom(z=>Math.max(.28,z-.08))}><ZoomOut/><span>縮小</span></button></aside>
-      <main className="canvas-area"><div className="canvas-toolbar"><div><span className="crumb">ページ 01</span><span className="canvas-meta">{pageSize.width} × {pageSize.height} px</span></div><div className="canvas-controls"><select aria-label="ページサイズ" value={pageSize.width+'x'+pageSize.height} onChange={e=>{const [width,height]=e.target.value.split('x').map(Number);resizePage({width,height});}}>{PAGE_PRESETS.map(preset=><option key={preset.label} value={preset.width+'x'+preset.height}>{preset.label}</option>)}{!PAGE_PRESETS.some(preset=>preset.width===pageSize.width&&preset.height===pageSize.height)&&<option value={pageSize.width+'x'+pageSize.height}>カスタム</option>}</select><span className="page-size-custom"><NumberField min={PAGE_SIZE_MIN} max={PAGE_SIZE_MAX} value={customSize.width} onCommit={value=>setCustomSize(v=>({...v,width:value}))}/><span>×</span><NumberField min={PAGE_SIZE_MIN} max={PAGE_SIZE_MAX} value={customSize.height} onCommit={value=>setCustomSize(v=>({...v,height:value}))}/><button onClick={applyCustomSize}>適用</button><button onClick={()=>resizePage({width:pageSize.height,height:pageSize.width})}>縦横入替</button><button onClick={()=>fitZoom(pageSize)}>全体表示</button></span><button onClick={()=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setBackground(v=>v==='white'?'transparent':'white');setHasUserEdited(true);}}><Circle size={14}/> 背景：{background==='white'?'白':'透明'}</button><button onClick={()=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,color:v.color==='white'?'black':'white'}));setHasUserEdited(true);}}>枠色：{panelBorder.color==='white'?'白':'黒'}</button><button onClick={()=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,visible:!v.visible}));setHasUserEdited(true);}}>枠線：{panelBorder.visible?'表示':'非表示'}</button><select aria-label="コマ枠線の太さ" value={panelBorder.width} onChange={e=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,width:Number(e.target.value)}));setHasUserEdited(true);}}>{PANEL_BORDER_WIDTH_OPTIONS.map(w=><option key={w} value={w}>{'枠線 '+w+'px'}</option>)}</select><select aria-label="外枠の太さ" value={panelBorder.outerWidth} onChange={e=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,outerWidth:Number(e.target.value)}));setHasUserEdited(true);}}>{PANEL_BORDER_WIDTH_OPTIONS.map(w=><option key={w} value={w}>{'外枠 '+w+'px'}</option>)}</select><select aria-label="PNG出力倍率" value={exportScale} onChange={e=>setExportScale(Number(e.target.value))}><option value={1}>PNG 1x</option><option value={2}>PNG 2x</option><option value={3}>PNG 3x</option></select><span>{Math.round(zoom*100)}%</span></div></div>
-        <div className="canvas-scroll" ref={canvasScrollRef} onDragOver={e=>e.preventDefault()} onDrop={onDropImages} onPointerDown={e=>{if(e.target===e.currentTarget){setSelected(null);setSelectedPanelId(null);}}}><div className="page-wrap" style={{width:pageSize.width*zoom,height:pageSize.height*zoom}}><svg ref={svgRef} className="page-svg" viewBox={`0 0 ${pageSize.width} ${pageSize.height}`} style={{width:pageSize.width*zoom,height:pageSize.height*zoom,cursor:tool==='split'?'crosshair':'default'}} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={()=>{if(boundaryDragRef.current){setPanels(boundaryDragRef.current.beforePanels.panels);setTopology(boundaryDragRef.current.beforePanels.topology);boundaryDragRef.current=null;}if(tailDragRef.current){setBubbles(tailDragRef.current.before.bubbles);tailDragRef.current=null;}if(dragRef.current){setImages(dragRef.current.before.images);setBubbles(dragRef.current.before.bubbles);dragRef.current=null;}if(scaleDragRef.current){setImages(scaleDragRef.current.before.images);scaleDragRef.current=null;}setSplitStart(null);setSplitEnd(null);}}>
+      <main className="canvas-area"><div className="canvas-toolbar"><div><span className="crumb">ページ {String(currentPageIndex+1).padStart(2,'0')} / {pages.length}</span><span className="canvas-meta">{pageSize.width} × {pageSize.height} px</span></div><div className="canvas-controls"><select aria-label="ページサイズ" value={pageSize.width+'x'+pageSize.height} onChange={e=>{const [width,height]=e.target.value.split('x').map(Number);resizePage({width,height});}}>{PAGE_PRESETS.map(preset=><option key={preset.label} value={preset.width+'x'+preset.height}>{preset.label}</option>)}{!PAGE_PRESETS.some(preset=>preset.width===pageSize.width&&preset.height===pageSize.height)&&<option value={pageSize.width+'x'+pageSize.height}>カスタム</option>}</select><span className="page-size-custom"><NumberField min={PAGE_SIZE_MIN} max={PAGE_SIZE_MAX} value={customSize.width} onCommit={value=>setCustomSize(v=>({...v,width:value}))}/><span>×</span><NumberField min={PAGE_SIZE_MIN} max={PAGE_SIZE_MAX} value={customSize.height} onCommit={value=>setCustomSize(v=>({...v,height:value}))}/><button onClick={applyCustomSize}>適用</button><button onClick={()=>resizePage({width:pageSize.height,height:pageSize.width})}>縦横入替</button><button onClick={()=>fitZoom(pageSize)}>全体表示</button></span><button onClick={()=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setBackground(v=>v==='white'?'transparent':'white');setHasUserEdited(true);}}><Circle size={14}/> 背景：{background==='white'?'白':'透明'}</button><button onClick={()=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,color:v.color==='white'?'black':'white'}));setHasUserEdited(true);}}>枠色：{panelBorder.color==='white'?'白':'黒'}</button><button onClick={()=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,visible:!v.visible}));setHasUserEdited(true);}}>枠線：{panelBorder.visible?'表示':'非表示'}</button><select aria-label="コマ枠線の太さ" value={panelBorder.width} onChange={e=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,width:Number(e.target.value)}));setHasUserEdited(true);}}>{PANEL_BORDER_WIDTH_OPTIONS.map(w=><option key={w} value={w}>{'枠線 '+w+'px'}</option>)}</select><select aria-label="外枠の太さ" value={panelBorder.outerWidth} onChange={e=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,outerWidth:Number(e.target.value)}));setHasUserEdited(true);}}>{PANEL_BORDER_WIDTH_OPTIONS.map(w=><option key={w} value={w}>{'外枠 '+w+'px'}</option>)}</select><select aria-label="PNG出力倍率" value={exportScale} onChange={e=>setExportScale(Number(e.target.value))}><option value={1}>PNG 1x</option><option value={2}>PNG 2x</option><option value={3}>PNG 3x</option></select><span>{Math.round(zoom*100)}%</span></div></div>
+        <div className="page-strip">{pages.map((pg,i)=>(<button key={pg.id} className={pg.id===currentPageId?'page-thumb active':'page-thumb'} onClick={()=>switchPage(pg.id)} aria-label={`ページ${i+1}へ移動`}><svg viewBox={`0 0 ${pg.page.width} ${pg.page.height}`} className="page-thumb-svg" aria-hidden="true"><rect width={pg.page.width} height={pg.page.height} fill="#ffffff"/>{pg.panels.map(panel=><path key={panel.id} d={pointsToPath(panel.points)} fill="#dfe6ee" stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/100}/>)}{pg.images.filter(image=>!image.hidden).map(image=><rect key={image.id} x={image.x} y={image.y} width={image.width} height={image.height} fill="#7fb2e5" opacity={.75}/>)}{pg.bubbles.filter(bubble=>!bubble.hidden).map(bubble=><ellipse key={bubble.id} cx={bubble.x+bubble.width/2} cy={bubble.y+bubble.height/2} rx={bubble.width/2} ry={bubble.height/2} fill="#ffffff" stroke="#3a414c"/>)}</svg><span>{i+1}</span></button>))}<div className="page-strip-actions"><button onClick={addPage}>ページ追加</button><button onClick={duplicateCurrentPage}>複製</button><button onClick={deleteCurrentPage} disabled={pages.length<=1}>削除</button><button onClick={()=>moveCurrentPage(-1)} disabled={currentPageIndex===0} aria-label="ページを前へ">←</button><button onClick={()=>moveCurrentPage(1)} disabled={currentPageIndex===pages.length-1} aria-label="ページを後へ">→</button></div></div>
+        <div className="canvas-scroll" ref={canvasScrollRef} onDragOver={e=>e.preventDefault()} onDrop={onDropImages} onPointerDown={e=>{if(e.target===e.currentTarget){setSelected(null);setSelectedPanelId(null);}}}><div className="page-wrap" style={{width:pageSize.width*zoom,height:pageSize.height*zoom}}><svg ref={svgRef} className="page-svg" viewBox={`0 0 ${pageSize.width} ${pageSize.height}`} style={{width:pageSize.width*zoom,height:pageSize.height*zoom,cursor:tool==='split'?'crosshair':'default'}} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={()=>{if(boundaryDragRef.current){setPanels(boundaryDragRef.current.beforePanels.panels);setTopology(boundaryDragRef.current.beforePanels.topology!);boundaryDragRef.current=null;}if(tailDragRef.current){setBubbles(tailDragRef.current.before.bubbles);tailDragRef.current=null;}if(dragRef.current){setImages(dragRef.current.before.images);setBubbles(dragRef.current.before.bubbles);dragRef.current=null;}if(scaleDragRef.current){setImages(scaleDragRef.current.before.images);scaleDragRef.current=null;}setSplitStart(null);setSplitEnd(null);}}>
           <defs>{panels.map(p=><clipPath id={`clip-${p.id}`} key={p.id}><path d={pointsToPath(p.points)}/></clipPath>)}{bubbles.map(b=><clipPath id={`text-clip-${b.id}`} key={`text-clip-${b.id}`}><path d={bubbleOutlinePath(b)}/></clipPath>)}<pattern id="transparent-checker" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="#fff"/><rect width="12" height="12" fill="#d5d5d5"/><rect x="12" y="12" width="12" height="12" fill="#d5d5d5"/></pattern></defs>{background==='white'?<rect width={pageSize.width} height={pageSize.height} fill="#fff" pointerEvents="none"/>:<rect className="editor-only" width={pageSize.width} height={pageSize.height} fill="url(#transparent-checker)" pointerEvents="none"/>}
           {layers.map(entry=>{
             if(entry.kind==='borders')return <g key="borders" className="borders-layer">{panelBorder.visible&&topology.edges.filter(edge=>edge.kind!=='page-border').map(edge=>{const a=topology.vertices.find(v=>v.id===edge.startVertexId),b=topology.vertices.find(v=>v.id===edge.endVertexId);if(!a||!b)return null;return <line key={edge.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} fill="none" stroke={panelBorder.color==='white'?'#ffffff':'#000000'} strokeWidth={panelBorder.width} strokeLinejoin="miter" pointerEvents="none"/>;})}

@@ -15,10 +15,11 @@ describe('project normalization', () => {
         { id: 'image-b', src: source, name: 'b.png', x: 10, y: 10, width: 100, height: 100, rotation: 0, panelId: null, opacity: 1 },
       ],
     });
-    expect(result.version).toBe(2);
+    expect(result.version).toBe(3);
+    expect(result.pages).toHaveLength(1);
     expect(result.assets).toHaveLength(1);
-    expect(result.images[0].assetId).toBe(result.images[1].assetId);
-    expect(result.images[0].src).toBeUndefined();
+    expect(result.pages[0].images[0].assetId).toBe(result.pages[0].images[1].assetId);
+    expect(result.pages[0].images[0].src).toBeUndefined();
   });
 
   it('preserves existing v2 assets and placements', () => {
@@ -26,7 +27,7 @@ describe('project normalization', () => {
     const image = { id: 'placement-1', assetId: asset.id, name: asset.name, x: 1, y: 2, width: 10, height: 20, rotation: 0, panelId: null, opacity: 1 };
     const result = normalizeProject({ version: 2, page, panels: [panel], assets: [asset], images: [image], bubbles: [] });
     expect(result.assets).toEqual([asset]);
-    expect(result.images).toEqual([image]);
+    expect(result.pages[0].images).toEqual([image]);
   });
 
   it('duplicates placements on both sides of a split while sharing the asset', () => {
@@ -44,7 +45,7 @@ describe('project normalization', () => {
   it('preserves a validated shared topology in project v2', () => {
     const topology = buildPanelTopology([panel], { width: 800, height: 1131 }).topology;
     const result = normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [], topology });
-    expect(result.topology).toEqual(topology);
+    expect(result.pages[0].topology).toEqual(topology);
   });
 
   it('rejects a corrupted saved topology', () => {
@@ -54,19 +55,19 @@ describe('project normalization', () => {
 
   it('defaults panel border settings for projects saved before they existed', () => {
     const result = normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(result.page.panelBorder).toEqual({ color: 'white', visible: true, width: 5, outerWidth: 5 });
+    expect(result.pages[0].page.panelBorder).toEqual({ color: 'white', visible: true, width: 5, outerWidth: 5 });
   });
 
   it('preserves saved panel border settings', () => {
     const result = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'black', visible: false } }, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(result.page.panelBorder).toEqual({ color: 'black', visible: false, width: 5, outerWidth: 5 });
+    expect(result.pages[0].page.panelBorder).toEqual({ color: 'black', visible: false, width: 5, outerWidth: 5 });
   });
 
   it('rejects invalid panel border settings', () => {
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'red', visible: true } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: 'yes' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     const custom = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'black', visible: true, width: 3, outerWidth: 12 } }, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(custom.page.panelBorder).toEqual({ color: 'black', visible: true, width: 3, outerWidth: 12 });
+    expect(custom.pages[0].page.panelBorder).toEqual({ color: 'black', visible: true, width: 3, outerWidth: 12 });
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, width: 0 } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, outerWidth: 'thick' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
   });
@@ -75,9 +76,9 @@ describe('project normalization', () => {
     const asset = { id: 'asset-1', src: 'data:image/png;base64,x', name: 'a.png', width: 100, height: 100 };
     const base = { id: 'img-1', assetId: 'asset-1', name: 'a.png', x: 0, y: 0, width: 100, height: 100, rotation: 0, panelId: 'panel-1', opacity: 1 };
     const flipped = normalizeProject({ version: 2, page, panels: [panel], assets: [asset], images: [{ ...base, flipX: true }], bubbles: [] });
-    expect(flipped.images[0].flipX).toBe(true);
+    expect(flipped.pages[0].images[0].flipX).toBe(true);
     const invalid = normalizeProject({ version: 2, page, panels: [panel], assets: [asset], images: [{ ...base, flipX: 'yes' }], bubbles: [] });
-    expect(invalid.images[0].flipX).toBeUndefined();
+    expect(invalid.pages[0].images[0].flipX).toBeUndefined();
   });
 
   it('rejects image placements without a source', () => {
@@ -120,7 +121,7 @@ describe('strict validation and repairs', () => {
 
   it('repairs dangling panel references and reports them', () => {
     const { project, repairs } = normalizeProjectWithReport({ version: 2, page, panels: [panel], assets: [asset], images: [{ ...image, panelId: 'missing-panel' }], bubbles: [] });
-    expect(project.images[0].panelId).toBeNull();
+    expect(project.pages[0].images[0].panelId).toBeNull();
     expect(repairs.join()).toContain('参照先のない画像配置');
   });
 
@@ -129,9 +130,9 @@ describe('strict validation and repairs', () => {
       version: 2, page, panels: [panel], assets: [], images: [],
       bubbles: [{ ...bubble, kind: 'star', text: 42, fontSize: 200 }],
     });
-    expect(project.bubbles[0].kind).toBe('oval');
-    expect(project.bubbles[0].text).toBe('');
-    expect(project.bubbles[0].fontSize).toBe(96);
+    expect(project.pages[0].bubbles[0].kind).toBe('oval');
+    expect(project.pages[0].bubbles[0].text).toBe('');
+    expect(project.pages[0].bubbles[0].fontSize).toBe(96);
     expect(repairs.length).toBeGreaterThanOrEqual(3);
   });
 
@@ -141,8 +142,8 @@ describe('strict validation and repairs', () => {
       images: [{ ...image, opacity: 5 }],
       bubbles: [{ ...bubble, extraTails: [{ x: 1, y: 2 }, { x: 'bad', y: 3 }] }],
     });
-    expect(project.images[0].opacity).toBe(1);
-    expect(project.bubbles[0].extraTails).toEqual([{ x: 1, y: 2 }]);
+    expect(project.pages[0].images[0].opacity).toBe(1);
+    expect(project.pages[0].bubbles[0].extraTails).toEqual([{ x: 1, y: 2 }]);
   });
 });
 
