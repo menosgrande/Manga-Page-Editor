@@ -60,3 +60,11 @@ span.layer-name{cursor:default}
 .layer-controls{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .page-size-custom{display:inline-flex;align-items:center;gap:4px}
 .page-size-custom input{width:58px;height:30px;background:#252a32;border:1px solid #3a414c;border-radius:5px;color:#e7eaf0;padding:0 6px;font:11px Inter,sans-serif;outline:none}
+.page-strip{display:flex;align-items:flex-end;gap:8px;padding:8px 14px 2px;overflow-x:auto}
+.page-thumb{display:flex;flex-direction:column;align-items:center;gap:3px;background:transparent;border:1px solid transparent;border-radius:6px;padding:4px;color:#9aa3b2;font-size:10px;cursor:pointer}
+.page-thumb:hover{background:#1d2129}
+.page-thumb.active{border-color:#3fa7ff;color:#e7eaf0;background:#1d2129}
+.page-thumb-svg{height:52px;width:auto;max-width:72px;border:1px solid #3a414c;border-radius:2px;background:#fff}
+.page-strip-actions{display:flex;gap:5px;margin-left:6px;padding-bottom:4px}
+.page-strip-actions button{height:26px;padding:0 9px;background:#252a32;border:1px solid #3a414c;border-radius:5px;color:#e7eaf0;font-size:11px;cursor:pointer}
+.page-strip-actions button:disabled{opacity:.4;cursor:default}

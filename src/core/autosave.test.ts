@@ -4,12 +4,15 @@ import { clearAutosave, loadAutosave, saveAutosave } from './autosave';
 import type { Project } from './types';
 
 const project: Project = {
-  version: 2,
-  page: { width: 800, height: 1131, background: 'transparent' },
-  panels: [],
+  version: 3,
+  pages: [{
+    id: 'page-1',
+    page: { width: 800, height: 1131, background: 'transparent' },
+    panels: [],
+    images: [],
+    bubbles: [],
+  }],
   assets: [],
-  images: [],
-  bubbles: [],
 };
 
 afterEach(async () => {

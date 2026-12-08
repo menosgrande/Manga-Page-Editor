@@ -22,10 +22,15 @@ export type Bubble = {
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
 };
 export type PanelBorderSettings = { color: 'white' | 'black'; visible: boolean; width: number; outerWidth: number };
-export type Project = {
-  version: 2;
+export type PageData = {
+  id: string;
   page: { width: number; height: number; background: 'transparent' | 'white'; panelBorder?: PanelBorderSettings };
-  panels: Panel[]; assets: ImageAsset[]; images: ImageItem[]; bubbles: Bubble[]; topology?: PanelTopology;
+  panels: Panel[]; images: ImageItem[]; bubbles: Bubble[]; topology?: PanelTopology;
+};
+export type Project = {
+  version: 3;
+  pages: PageData[];
+  assets: ImageAsset[];
 };
 export type LegacyProject = {
   version: 1;
