@@ -178,6 +178,40 @@ describe('usability fixes', () => {
     expect(inputs[0]?.value).toBe('515');
   });
 
+  it('does not clamp number input mid-typing', async () => {
+    const el = await renderApp();
+    const svg = el.querySelector('svg.page-svg');
+    await clickTool('吹き出し');
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointerdown', 400, 500));
+    });
+    const rows = [...el.querySelectorAll('.inspector .field-row')];
+    const lengthRow = rows.find((row) => row.textContent?.includes('トゲ長さ'));
+    const input = lengthRow?.querySelector('input') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    const setValue = async (value: string) => {
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(input, value);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+    };
+    await act(async () => {
+      input.dispatchEvent(new window.FocusEvent('focus', { bubbles: true }));
+    });
+    await setValue('1');
+    expect(input.value).toBe('1');
+    await setValue('15');
+    await setValue('150');
+    expect(input.value).toBe('150');
+    await act(async () => {
+      input.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+    });
+    const handle = el.querySelector('circle.tail-handle');
+    // Center (400,500), ry=55, length 150 -> tip at y=705.
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(705);
+  });
+
   it('clears the selection with Escape', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
