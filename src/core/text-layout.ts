@@ -3,27 +3,68 @@ export type TextGlyph = {
   x: number;
   y: number;
   vertical: boolean;
+  // Tate-chu-yoko cells render horizontally at a reduced size.
+  scale?: number;
 };
 
 const NO_LINE_START = new Set(Array.from('、。，．・：；？！ー〜…‥）］｝」』】〉》〕〙〗〟’”ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々'));
 const NO_LINE_END = new Set(Array.from('（［｛「『【〈《〔〘〖〝‘'));
 
+const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl
+  ? new Intl.Segmenter('ja', { granularity: 'grapheme' })
+  : null;
+
 function graphemes(text: string): string[] {
+  if (segmenter) return [...segmenter.segment(text)].map((part) => part.segment);
   return Array.from(text);
 }
 
-function advanceFor(character: string, fontSize: number, vertical: boolean, letterSpacing = 0): number {
+// Kinsoku rules look at the first code point of a grapheme cluster.
+function head(cluster: string): string {
+  return Array.from(cluster)[0] ?? cluster;
+}
+
+type Unit = { text: string; tcy: boolean };
+
+// In vertical text, short runs of half-width alphanumerics (up to two
+// characters) are set horizontally in one cell (tate-chu-yoko).
+function units(text: string, vertical: boolean): Unit[] {
+  const clusters = graphemes(text);
+  if (!vertical) return clusters.map((cluster) => ({ text: cluster, tcy: false }));
+  const result: Unit[] = [];
+  let index = 0;
+  while (index < clusters.length) {
+    if (/^[0-9A-Za-z]$/.test(clusters[index])) {
+      let end = index;
+      while (end < clusters.length && /^[0-9A-Za-z]$/.test(clusters[end])) end++;
+      const run = clusters.slice(index, end);
+      if (run.length <= 2) {
+        result.push({ text: run.join(''), tcy: true });
+      } else {
+        run.forEach((cluster) => result.push({ text: cluster, tcy: false }));
+      }
+      index = end;
+    } else {
+      result.push({ text: clusters[index], tcy: false });
+      index++;
+    }
+  }
+  return result;
+}
+
+function advanceFor(unit: Unit, fontSize: number, vertical: boolean, letterSpacing = 0): number {
   if (vertical) return Math.max(1, fontSize * 1.15 + letterSpacing);
+  const character = head(unit.text);
   let advance = fontSize;
-  if (!vertical && character === ' ') advance = fontSize * 0.35;
-  else if (!vertical && /^[\u0000-\u00ff]$/.test(character)) advance = fontSize * 0.62;
-  else if (!vertical && '、。，．・：；？！'.includes(character)) advance = fontSize * 0.55;
+  if (character === ' ') advance = fontSize * 0.35;
+  else if (/^[\u0000-\u00ff]$/.test(character)) advance = fontSize * 0.62;
+  else if ('、。，．・：；？！'.includes(character)) advance = fontSize * 0.55;
   return Math.max(1, advance + letterSpacing);
 }
 
-function wrapText(text: string, maxExtent: number, fontSize: number, vertical: boolean, letterSpacing: number): string[][] {
-  const lines: string[][] = [];
-  let current: string[] = [];
+function wrapText(text: string, maxExtent: number, fontSize: number, vertical: boolean, letterSpacing: number): Unit[][] {
+  const lines: Unit[][] = [];
+  let current: Unit[] = [];
   let extent = 0;
   const flush = () => {
     if (current.length) lines.push(current);
@@ -31,19 +72,19 @@ function wrapText(text: string, maxExtent: number, fontSize: number, vertical: b
     extent = 0;
   };
 
-  for (const character of graphemes(text)) {
-    if (character === '\n') {
+  for (const unit of units(text, vertical)) {
+    if (unit.text === '\n') {
       flush();
       continue;
     }
-    const advance = advanceFor(character, fontSize, vertical, letterSpacing);
+    const advance = advanceFor(unit, fontSize, vertical, letterSpacing);
     if (current.length && extent + advance > maxExtent) {
-      if (NO_LINE_START.has(character)) {
-        current.push(character);
+      if (NO_LINE_START.has(head(unit.text))) {
+        current.push(unit);
         flush();
         continue;
       }
-      if (NO_LINE_END.has(current[current.length - 1])) {
+      if (NO_LINE_END.has(head(current[current.length - 1].text))) {
         const opening = current.pop()!;
         extent -= advanceFor(opening, fontSize, vertical, letterSpacing);
         flush();
@@ -53,7 +94,7 @@ function wrapText(text: string, maxExtent: number, fontSize: number, vertical: b
         flush();
       }
     }
-    current.push(character);
+    current.push(unit);
     extent += advance;
   }
   flush();
@@ -95,11 +136,12 @@ export function layoutBubbleText(input: {
       const blockHeight = column.length * rowSpacing;
       const firstY = input.y + (input.height - blockHeight) / 2 + fontSize * 0.58;
       const x = rightmostX - columnIndex * columnSpacing;
-      return column.map((character, rowIndex) => ({
-        text: character,
+      return column.map((unit, rowIndex) => ({
+        text: unit.text,
         x,
         y: firstY + rowIndex * rowSpacing,
-        vertical: true,
+        vertical: !unit.tcy,
+        ...(unit.tcy ? { scale: unit.text.length > 1 ? 0.8 : 0.95 } : {}),
       }));
     });
   }
@@ -108,13 +150,13 @@ export function layoutBubbleText(input: {
   const blockHeight = lines.length * lineHeight;
   const firstBaseline = input.y + (input.height - blockHeight) / 2 + fontSize * 0.95;
   return lines.flatMap((line, lineIndex) => {
-    const widths = line.map((character) => advanceFor(character, fontSize, false, letterSpacing));
+    const widths = line.map((unit) => advanceFor(unit, fontSize, false, letterSpacing));
     const lineWidth = widths.reduce((sum, width) => sum + width, 0);
     let cursor = input.x + (input.width - lineWidth) / 2;
-    return line.map((character, characterIndex) => {
+    return line.map((unit, characterIndex) => {
       const width = widths[characterIndex];
       const glyph = {
-        text: character,
+        text: unit.text,
         x: cursor + width / 2,
         y: firstBaseline + lineIndex * lineHeight,
         vertical: false,

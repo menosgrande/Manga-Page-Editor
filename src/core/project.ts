@@ -94,7 +94,14 @@ export function normalizeProject(input: unknown): Project {
   }
   const page = input.page as Project['page'];
   const panels = input.panels as Panel[];
-  const bubbles = input.bubbles as Bubble[];
+  const bubbles = (input.bubbles as Bubble[]).map((bubble) => ({
+    ...bubble,
+    extraTails: Array.isArray(bubble.extraTails)
+      ? bubble.extraTails.filter((tail) => isRecord(tail) && Number.isFinite(tail.x) && Number.isFinite(tail.y)).slice(0, 3).map((tail) => ({ x: tail.x, y: tail.y }))
+      : undefined,
+    tailCurve: typeof bubble.tailCurve === 'number' && Number.isFinite(bubble.tailCurve) ? Math.max(-1, Math.min(1, bubble.tailCurve)) : undefined,
+    tailSharpness: typeof bubble.tailSharpness === 'number' && Number.isFinite(bubble.tailSharpness) ? Math.max(0, Math.min(1, bubble.tailSharpness)) : undefined,
+  }));
   const sourceImages = input.images as ImageItem[];
   let topology: PanelTopology | undefined;
   if (input.version === 2 && input.topology !== undefined) {

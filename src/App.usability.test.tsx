@@ -138,6 +138,46 @@ describe('usability fixes', () => {
     expect(Number(tailHandle?.getAttribute('cx'))).toBeGreaterThan(400);
   });
 
+  it('reorients the tail on drop after a long bubble move, but not after a short one', async () => {
+    const el = await renderApp();
+    const svg = el.querySelector('svg.page-svg');
+    await clickTool('吹き出し');
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointerdown', 400, 500));
+    });
+    // Bubble at x=285,y=445; tail tip at (400,625). Short move (+30,+10):
+    // the tail follows the bubble.
+    const bubbleGroup = el.querySelector('svg.page-svg g > path')?.parentElement;
+    await act(async () => {
+      bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 500));
+    });
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointermove', 430, 510));
+    });
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointerup', 430, 510));
+    });
+    let handle = el.querySelector('circle.tail-handle');
+    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(430);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(635);
+
+    // Long move (+200,+150): on drop the tail returns to its page spot.
+    await act(async () => {
+      bubbleGroup?.dispatchEvent(pointer('pointerdown', 430, 510));
+    });
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointermove', 630, 660));
+    });
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointerup', 630, 660));
+    });
+    handle = el.querySelector('circle.tail-handle');
+    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(430);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(635);
+    const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+    expect(inputs[0]?.value).toBe('515');
+  });
+
   it('clears the selection with Escape', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');

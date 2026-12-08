@@ -51,4 +51,30 @@ describe('Japanese bubble text layout', () => {
       text: '', x: 0, y: 0, width: 100, height: 100, fontSize: 20, vertical: false,
     })).toEqual([]);
   });
+  it('keeps combining characters in one grapheme cluster', () => {
+    const glyphs = layoutBubbleText({
+      text: 'か\u3099く', x: 0, y: 0, width: 200, height: 100, fontSize: 20, vertical: false,
+    });
+    expect(glyphs.map((g) => g.text)).toEqual(['か\u3099', 'く']);
+  });
+
+  it('sets short half-width runs horizontally in vertical text (tate-chu-yoko)', () => {
+    const glyphs = layoutBubbleText({
+      text: '第12話', x: 0, y: 0, width: 100, height: 300, fontSize: 20, vertical: true,
+    });
+    expect(glyphs.map((g) => g.text)).toEqual(['第', '12', '話']);
+    const tcy = glyphs[1];
+    expect(tcy.vertical).toBe(false);
+    expect(tcy.scale).toBeLessThan(1);
+    expect(glyphs[0].vertical).toBe(true);
+  });
+
+  it('keeps longer half-width runs as individual vertical glyphs', () => {
+    const glyphs = layoutBubbleText({
+      text: 'ABC', x: 0, y: 0, width: 100, height: 300, fontSize: 20, vertical: true,
+    });
+    expect(glyphs.map((g) => g.text)).toEqual(['A', 'B', 'C']);
+    expect(glyphs.every((g) => g.vertical)).toBe(true);
+  });
+
 });
