@@ -45,3 +45,5 @@
 }
 .recovery-banner{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff4d6;border-bottom:1px solid #e5c86b;color:#5b4a12;font-size:14px}
 .recovery-banner span{flex:1}
+.recovery-banner button{height:32px;border:1px solid #c9a94e;border-radius:7px;background:#fff8e1;color:#5b4a12;padding:0 12px;font:inherit;font-size:12px;cursor:pointer}
+.recovery-banner button.primary{background:#5b4a12;color:#fff4d6;border-color:#5b4a12;font-weight:700}

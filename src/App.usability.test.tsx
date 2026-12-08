@@ -110,6 +110,34 @@ describe('usability fixes', () => {
     expect(textarea?.value).toBe('セリフを入力');
   });
 
+  it('drags the tail tip instead of the bubble body when grabbing near the tip', async () => {
+    const el = await renderApp();
+    const svg = el.querySelector('svg.page-svg');
+    await clickTool('吹き出し');
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointerdown', 400, 500));
+    });
+    // Bubble is created at x=285,y=445 (230x110) with its tail tip at
+    // (400,625) and stays selected. Grab the bubble body near the tip and
+    // drag: the tail must move, the body must not.
+    const bubbleGroup = el.querySelector('svg.page-svg g > path')?.parentElement;
+    expect(bubbleGroup).toBeTruthy();
+    await act(async () => {
+      bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 610));
+    });
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointermove', 470, 680));
+    });
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointerup', 470, 680));
+    });
+    const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+    const xInput = inputs[0];
+    expect(xInput?.value).toBe('285');
+    const tailHandle = el.querySelector('circle.tail-handle');
+    expect(Number(tailHandle?.getAttribute('cx'))).toBeGreaterThan(400);
+  });
+
   it('clears the selection with Escape', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
