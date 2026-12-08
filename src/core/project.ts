@@ -94,7 +94,14 @@ export function normalizeProject(input: unknown): Project {
   }
   const page = input.page as Project['page'];
   const panels = input.panels as Panel[];
-  const bubbles = (input.bubbles as Bubble[]).map((bubble) => ({
+  const sanitizeLayer = <T extends { zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string }>(item: T): T => ({
+    ...item,
+    zIndex: typeof item.zIndex === 'number' && Number.isFinite(item.zIndex) ? item.zIndex : undefined,
+    hidden: item.hidden === true ? true : undefined,
+    locked: item.locked === true ? true : undefined,
+    groupId: typeof item.groupId === 'string' && item.groupId ? item.groupId : undefined,
+  });
+  const bubbles = (input.bubbles as Bubble[]).map((bubble) => sanitizeLayer({
     ...bubble,
     extraTails: Array.isArray(bubble.extraTails)
       ? bubble.extraTails.filter((tail) => isRecord(tail) && Number.isFinite(tail.x) && Number.isFinite(tail.y)).slice(0, 3).map((tail) => ({ x: tail.x, y: tail.y }))
@@ -102,7 +109,7 @@ export function normalizeProject(input: unknown): Project {
     tailCurve: typeof bubble.tailCurve === 'number' && Number.isFinite(bubble.tailCurve) ? Math.max(-1, Math.min(1, bubble.tailCurve)) : undefined,
     tailSharpness: typeof bubble.tailSharpness === 'number' && Number.isFinite(bubble.tailSharpness) ? Math.max(0, Math.min(1, bubble.tailSharpness)) : undefined,
   }));
-  const sourceImages = input.images as ImageItem[];
+  const sourceImages = (input.images as ImageItem[]).map(sanitizeLayer);
   let topology: PanelTopology | undefined;
   if (input.version === 2 && input.topology !== undefined) {
     if (!isRecord(input.topology) || !Array.isArray(input.topology.vertices) || !Array.isArray(input.topology.boundaries) || !Array.isArray(input.topology.edges) || !Array.isArray(input.topology.halfEdges) || !Array.isArray(input.topology.faces) || !isRecord(input.topology.page)) {

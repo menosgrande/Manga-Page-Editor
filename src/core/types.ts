@@ -11,6 +11,7 @@ export type ImageAsset = { id: string; src: string; name: string; width: number;
 export type ImageItem = {
   id: string; assetId?: string; src?: string; name: string; x: number; y: number;
   width: number; height: number; rotation: number; panelId: string | null; opacity: number; keepAspectRatio?: boolean; flipX?: boolean;
+  zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
 };
 export type Bubble = {
   id: string; x: number; y: number; width: number; height: number;
@@ -18,6 +19,7 @@ export type Bubble = {
   vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud'; fontFamily?: 'Noto Sans JP' | 'Noto Serif JP';
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; lineSpacing?: number; letterSpacing?: number;
   extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
+  zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
 };
 export type PanelBorderSettings = { color: 'white' | 'black'; visible: boolean; width: number; outerWidth: number };
 export type Project = {
