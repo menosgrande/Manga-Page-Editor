@@ -58,3 +58,5 @@
 span.layer-name{cursor:default}
 .layer-btn{font-size:11px;padding:3px 6px;border:1px solid #3a414c;border-radius:6px;background:#1d2026;color:#dce0e7;cursor:pointer;white-space:nowrap}
 .layer-controls{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.page-size-custom{display:inline-flex;align-items:center;gap:4px}
+.page-size-custom input{width:58px;height:30px;background:#252a32;border:1px solid #3a414c;border-radius:5px;color:#e7eaf0;padding:0 6px;font:11px Inter,sans-serif;outline:none}
