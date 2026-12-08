@@ -43,3 +43,5 @@
   .top-actions button{padding:0 8px}
   .status-right{display:none}
 }
+.recovery-banner{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff4d6;border-bottom:1px solid #e5c86b;color:#5b4a12;font-size:14px}
+.recovery-banner span{flex:1}
