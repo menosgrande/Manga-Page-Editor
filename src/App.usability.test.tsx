@@ -118,12 +118,12 @@ describe('usability fixes', () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
     // Bubble is created at x=285,y=445 (230x110) with its tail tip at
-    // (400,625) and stays selected. Grab the bubble body near the tip and
+    // (400,579) and stays selected. Grab the bubble body near the tip and
     // drag: the tail must move, the body must not.
     const bubbleGroup = el.querySelector('svg.page-svg g > path')?.parentElement;
     expect(bubbleGroup).toBeTruthy();
     await act(async () => {
-      bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 610));
+      bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 565));
     });
     await act(async () => {
       svg?.dispatchEvent(pointer('pointermove', 470, 680));
@@ -145,7 +145,7 @@ describe('usability fixes', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
-    // Bubble at x=285,y=445; tail tip at (400,625). Short move (+30,+10):
+    // Bubble at x=285,y=445; tail tip at (400,579). Short move (+30,+10):
     // the tail follows the bubble.
     const bubbleGroup = el.querySelector('svg.page-svg g > path')?.parentElement;
     await act(async () => {
@@ -159,7 +159,7 @@ describe('usability fixes', () => {
     });
     let handle = el.querySelector('circle.tail-handle');
     expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(430);
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(635);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(589);
 
     // Long move (+200,+150): on drop the tail returns to its page spot.
     await act(async () => {
@@ -173,7 +173,7 @@ describe('usability fixes', () => {
     });
     handle = el.querySelector('circle.tail-handle');
     expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(430);
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(635);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(589);
     const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
     expect(inputs[0]?.value).toBe('515');
   });

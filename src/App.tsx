@@ -129,7 +129,7 @@ export default function App() {
     if(tool==='split'){setSplitStart(p);e.currentTarget.setPointerCapture(e.pointerId);return;}
     if(tool==='bubble'||tool==='text'){
       const isText=tool==='text';
-      const b:Bubble={id:uid(),x:p.x-(isText?90:115),y:p.y-(isText?30:55),width:isText?180:230,height:isText?60:110,tailX:p.x,tailY:p.y+(isText?60:125),text:isText?'テキスト':'セリフを入力',fontSize:isText?30:28,vertical:false,kind:'oval',fontFamily:'Noto Sans JP'};
+      const b:Bubble={id:uid(),x:p.x-(isText?90:115),y:p.y-(isText?30:55),width:isText?180:230,height:isText?60:110,tailX:p.x,tailY:p.y+(isText?40:79),text:isText?'テキスト':'セリフを入力',fontSize:isText?30:28,vertical:false,kind:'oval',fontFamily:'Noto Sans JP'};
       commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setTool('select');return;
     }
     if(tool==='image'){pendingPanelIdRef.current=panels.find(panel=>pointInPanel(panel,p))?.id??null;imageRef.current?.click();return;}
