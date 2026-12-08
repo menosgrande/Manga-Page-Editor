@@ -50,9 +50,11 @@
 .page-svg{user-select:none;-webkit-user-select:none}
 .page-svg text{pointer-events:none}
 .layer-list{display:flex;flex-direction:column;gap:4px}
-.layer-row{display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid #3a414c;border-radius:8px;background:#252a32}
+.layer-row{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:6px 8px;border:1px solid #3a414c;border-radius:8px;background:#252a32;cursor:pointer}
+.layer-row.group-target{border-style:dashed;border-color:#3fa7ff}
+.layer-btns{display:flex;gap:4px;flex-wrap:wrap}
 .layer-row.selected{border-color:#3fa7ff;background:#26384d}
-.layer-name{flex:1;text-align:left;background:none;border:none;font-size:12px;color:#e7eaf0;cursor:pointer;padding:2px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.layer-name{font-size:12px;color:#e7eaf0;padding:2px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 span.layer-name{cursor:default}
 .layer-btn{font-size:11px;padding:3px 6px;border:1px solid #3a414c;border-radius:6px;background:#1d2026;color:#dce0e7;cursor:pointer;white-space:nowrap}
 .layer-controls{display:grid;grid-template-columns:1fr 1fr;gap:6px}

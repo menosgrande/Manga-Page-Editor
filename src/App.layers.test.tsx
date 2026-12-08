@@ -74,7 +74,7 @@ async function createBubble(el: HTMLElement, x: number, y: number) {
 }
 
 function itemRows(el: HTMLElement): HTMLElement[] {
-  return [...el.querySelectorAll<HTMLElement>('.layer-row')].filter((row) => row.querySelector('button.layer-name'));
+  return [...el.querySelectorAll<HTMLElement>('.layer-row')].filter((row) => row.querySelector('.layer-btns'));
 }
 
 function rowButton(row: HTMLElement | undefined, label: string): HTMLButtonElement | undefined {
@@ -147,8 +147,7 @@ describe('layers', () => {
     expect(rows).toHaveLength(2);
     // Group the front bubble (first row) with the other one.
     await click(rowButton(rows[0], 'グループ化'));
-    const nameButton = [...rows[1].querySelectorAll('button')].find((b) => b.classList.contains('layer-name'));
-    await click(nameButton);
+    await click(rows[1].querySelector('.layer-name'));
     expect(el.textContent).toContain('グループ化しました');
     // Drag the second bubble (at 500,700) by (+60,+40); the first follows.
     const svg = el.querySelector('svg.page-svg');
@@ -164,7 +163,7 @@ describe('layers', () => {
     });
     // Select the first bubble via its layer row and check its X moved too.
     const firstRow = itemRows(el)[1];
-    await click([...(firstRow?.querySelectorAll('button') ?? [])].find((b) => b.classList.contains('layer-name')));
+    await click(firstRow?.querySelector('.layer-name'));
     const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
     expect(inputs[0]?.value).toBe('245');
   });
