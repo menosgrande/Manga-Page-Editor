@@ -172,3 +172,44 @@ describe('inspector density', () => {
     expect(el.querySelectorAll('.field-grid').length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('text outline', () => {
+  it('renders a double outline as two layered text strokes', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    const widthSlider = el.querySelector('input[aria-label="文字のフチの太さ"]') as HTMLInputElement;
+    const outerSlider = el.querySelector('input[aria-label="二重フチの太さ"]') as HTMLInputElement;
+    expect(widthSlider).toBeTruthy();
+    expect(outerSlider).toBeTruthy();
+    const setValue = (input: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, value);
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    };
+    await act(async () => setValue(widthSlider, '4'));
+    await act(async () => setValue(outerSlider, '3'));
+    const texts = [...el.querySelectorAll('svg.page-svg text')];
+    expect(texts.length).toBe(2);
+    const outer = texts.find((node) => node.getAttribute('stroke') === '#111111');
+    expect(outer).toBeTruthy();
+    expect(Number(outer!.getAttribute('stroke-width'))).toBeGreaterThan(4);
+    const inner = texts.find((node) => node.getAttribute('stroke') === '#ffffff');
+    expect(inner).toBeTruthy();
+  });
+
+  it('lets the bubble halo color change', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    const haloColor = el.querySelector('input[aria-label="吹き出しのフチ色"]') as HTMLInputElement;
+    expect(haloColor).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(haloColor, '#ff0000');
+      haloColor.dispatchEvent(new window.Event('input', { bubbles: true }));
+      haloColor.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    const haloPath = [...el.querySelectorAll('svg.page-svg path')].find((node) => node.getAttribute('stroke') === '#ff0000');
+    expect(haloPath).toBeTruthy();
+  });
+});
