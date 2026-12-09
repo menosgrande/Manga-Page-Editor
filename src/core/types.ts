@@ -33,6 +33,8 @@ export type Bubble = {
   textStroke2Color?: string; textStroke2Width?: number;
   /** Color of the bubble halo (white outline by default). */
   haloColor?: string;
+  /** Draw a second frame line around the bubble body in the frame color. */
+  doubleFrame?: boolean;
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; tailHidden?: boolean; lineSpacing?: number; letterSpacing?: number;
   extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;

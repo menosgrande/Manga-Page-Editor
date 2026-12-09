@@ -148,6 +148,23 @@ function tailWedges(bubble: Bubble): Wedge[] {
   return wedges;
 }
 
+// Outer line of a double frame (like 「 vs 『): the bubble body shape grown
+// by a fixed gap, drawn in the same color as the frame. The tail is not
+// doubled.
+export function bubbleDoubleFramePath(bubble: Bubble, gap = 7): string {
+  const rx = Math.max(1, bubble.width / 2) + gap;
+  const ry = Math.max(1, bubble.height / 2) + gap;
+  const cx = bubble.x + bubble.width / 2;
+  const cy = bubble.y + bubble.height / 2;
+  const steps = 96;
+  const points: string[] = [];
+  for (let i = 0; i < steps; i++) {
+    const point = shapePoint(cx, cy, rx, ry, (i / steps) * Math.PI * 2, bubble.kind);
+    points.push(`${i === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`);
+  }
+  return points.join(' ') + ' Z';
+}
+
 export function bubbleOutlinePath(bubble: Bubble): string {
   const rx = Math.max(1, bubble.width / 2);
   const ry = Math.max(1, bubble.height / 2);

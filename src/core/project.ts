@@ -273,6 +273,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         textStroke2Color: normalizeHexColor(raw.textStroke2Color) ?? undefined,
         textStroke2Width: optionalNumber(raw.textStroke2Width, 0, 20),
         haloColor: normalizeHexColor(raw.haloColor) ?? undefined,
+        doubleFrame: raw.doubleFrame === true || raw.halo === true ? true : undefined,
         tailWidth: optionalNumber(raw.tailWidth, 8, 80),
         tailLength: optionalNumber(raw.tailLength, 4, 450),
         tailFixed: typeof raw.tailFixed === 'boolean' ? raw.tailFixed : undefined,
