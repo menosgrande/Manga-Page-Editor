@@ -77,6 +77,19 @@ describe('panel presets', () => {
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
     expect(el.querySelector('.statusbar')?.textContent).toContain('プリセット「2×2」を適用しました');
+    // The drawer closes once the preset is applied.
+    expect(el.querySelector('.preset-drawer')).toBeNull();
+  });
+
+  it('closes the drawer with Escape without applying', async () => {
+    const el = await renderApp();
+    await clickButton('コマ割りプリセット');
+    expect(el.querySelector('.preset-drawer')).toBeTruthy();
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(el.querySelector('.preset-drawer')).toBeNull();
+    expect(panelCount()).toBe(1);
   });
 
   it('confirms before replacing a layout with content, keeps bubbles, and undoes', async () => {
