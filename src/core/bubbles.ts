@@ -179,6 +179,14 @@ export function bubbleOutlinePath(bubble: Bubble): string {
     }
   };
 
+  if (bubble.tailHidden) {
+    const start = shapePoint(cx, cy, rx, ry, 0, bubble.kind);
+    commands.push('M', start.x, start.y);
+    arcTo(0, Math.PI * 2);
+    commands.push('Z');
+    return commands.join(' ');
+  }
+
   const first = wedges[0];
   const start = shapePoint(cx, cy, rx, ry, first.angle - first.delta, bubble.kind);
   commands.push('M', start.x, start.y);

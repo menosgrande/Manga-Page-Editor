@@ -273,6 +273,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         tailWidth: optionalNumber(raw.tailWidth, 8, 80),
         tailLength: optionalNumber(raw.tailLength, 4, 450),
         tailFixed: typeof raw.tailFixed === 'boolean' ? raw.tailFixed : undefined,
+        tailHidden: typeof raw.tailHidden === 'boolean' ? raw.tailHidden : undefined,
         lineSpacing: optionalNumber(raw.lineSpacing, 0.8, 2.4),
         letterSpacing: optionalNumber(raw.letterSpacing, -2, 12),
         extraTails: extraTails.length ? extraTails : undefined,

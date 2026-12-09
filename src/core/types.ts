@@ -29,7 +29,7 @@ export type Bubble = {
   /** Bubble appearance. fill 'none' makes a frameless text bubble. */
   fill?: string; strokeColor?: string; strokeWidth?: number; halo?: boolean;
   textColor?: string; bold?: boolean; textStrokeColor?: string; textStrokeWidth?: number;
-  tailWidth?: number; tailLength?: number; tailFixed?: boolean; lineSpacing?: number; letterSpacing?: number;
+  tailWidth?: number; tailLength?: number; tailFixed?: boolean; tailHidden?: boolean; lineSpacing?: number; letterSpacing?: number;
   extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
 };
