@@ -240,3 +240,29 @@ describe('font lineup', () => {
     expect(kana?.getAttribute('font-family')).toContain('Noto Sans JP');
   });
 });
+
+describe('bubble auto-grow', () => {
+  it('grows the bubble height when long text is typed', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    const heightInput = [...el.querySelectorAll('.inspector .field-row')].find((row) => row.textContent?.includes('高さ'))?.querySelector('input') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(heightInput, '80');
+      heightInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      heightInput.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+    });
+    const before = 80;
+    const textarea = el.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      setter?.call(textarea, 'これは少し長めのセリフです。文字と吹き出しの余白のバランスを見ています。さらに続きます。');
+      textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+      textarea.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    const after = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.textContent?.includes('高さ'))?.querySelector('input') as HTMLInputElement).value);
+    expect(after).toBeGreaterThan(before);
+    const glyphs = [...el.querySelectorAll('svg.page-svg text')];
+    expect(glyphs.length).toBeGreaterThan(10);
+  });
+});
