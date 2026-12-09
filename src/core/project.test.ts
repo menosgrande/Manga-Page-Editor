@@ -30,8 +30,8 @@ describe('project normalization', () => {
     expect(result.pages[0].images).toEqual([image]);
   });
 
-  it('duplicates placements on both sides of a split while sharing the asset', () => {
-    const image = { id: 'placement-1', assetId: 'asset-1', name: 'a.png', x: 5, y: 6, width: 100, height: 80, rotation: 12, panelId: 'panel-old', opacity: 1 };
+  it('duplicates cover placements on both sides of a split while sharing the asset', () => {
+    const image = { id: 'placement-1', assetId: 'asset-1', name: 'a.png', x: 5, y: 6, width: 100, height: 80, rotation: 12, panelId: 'panel-old', opacity: 1, coverMode: true };
     const result = splitPanelImagePlacements([image], 'panel-old', 'panel-left', 'panel-right', () => 'placement-2');
     expect(result).toHaveLength(2);
     expect(result[0].panelId).toBe('panel-left');
@@ -40,6 +40,13 @@ describe('project normalization', () => {
     expect(result[1].assetId).toBe('asset-1');
     expect(result[1].x).toBe(image.x);
     expect(result[1].rotation).toBe(image.rotation);
+  });
+
+  it('keeps foreground cutouts in the left panel when splitting', () => {
+    const cutout = { id: 'cutout-1', assetId: 'asset-2', name: 'c.png', x: 5, y: 6, width: 100, height: 80, rotation: 0, panelId: 'panel-old', opacity: 1 };
+    const result = splitPanelImagePlacements([cutout], 'panel-old', 'panel-left', 'panel-right', () => 'cutout-2');
+    expect(result).toHaveLength(1);
+    expect(result[0].panelId).toBe('panel-left');
   });
 
   it('preserves a validated shared topology in project v2', () => {
