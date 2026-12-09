@@ -160,3 +160,15 @@ describe('narration tail', () => {
     expect(el.textContent).toContain('トゲを隠す');
   });
 });
+
+describe('inspector density', () => {
+  it('collapses the shape and tail section by default and grids numeric fields', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    const summaries = [...el.querySelectorAll('details.property-section > summary')].map((node) => node.textContent);
+    expect(summaries).toEqual(['セリフ', '形状・トゲ', '見た目']);
+    const shapeDetails = [...el.querySelectorAll('details.property-section')].find((node) => node.querySelector('summary')?.textContent === '形状・トゲ');
+    expect(shapeDetails?.hasAttribute('open')).toBe(false);
+    expect(el.querySelectorAll('.field-grid').length).toBeGreaterThanOrEqual(2);
+  });
+});
