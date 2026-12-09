@@ -166,3 +166,49 @@ export function layoutBubbleText(input: {
     });
   });
 }
+
+/**
+ * Smallest bubble size that fits the text at the current font settings.
+ * Searches widths (heights for vertical text) and keeps the candidate
+ * with the smallest area, breaking ties toward the current size.
+ */
+export function fitBubbleToText(input: {
+  text: string;
+  fontSize: number;
+  vertical: boolean;
+  lineSpacing?: number;
+  letterSpacing?: number;
+  currentWidth: number;
+  currentHeight: number;
+}): { width: number; height: number } {
+  const lineHeight = input.fontSize * (input.lineSpacing ?? 1.4);
+  const countLines = (width: number, height: number): number => {
+    const glyphs = layoutBubbleText({
+      text: input.text, x: 0, y: 0, width, height,
+      fontSize: input.fontSize, vertical: input.vertical,
+      lineSpacing: input.lineSpacing, letterSpacing: input.letterSpacing,
+    });
+    if (!glyphs.length) return 1;
+    const lines = new Set(glyphs.map((glyph) => Math.round(input.vertical ? glyph.x : glyph.y)));
+    return lines.size;
+  };
+  let best: { width: number; height: number; score: number } | null = null;
+  if (!input.vertical) {
+    for (let inner = 40; inner <= 620; inner += 10) {
+      const lines = countLines(inner, 100000);
+      const width = inner + 24;
+      const height = Math.ceil(lines * lineHeight) + 16;
+      const score = width * height + Math.abs(width - input.currentWidth) * 2;
+      if (!best || score < best.score) best = { width, height, score };
+    }
+  } else {
+    for (let inner = 40; inner <= 620; inner += 10) {
+      const lines = countLines(100000, inner);
+      const height = inner + 16;
+      const width = Math.ceil(lines * lineHeight) + 24;
+      const score = width * height + Math.abs(height - input.currentHeight) * 2;
+      if (!best || score < best.score) best = { width, height, score };
+    }
+  }
+  return { width: Math.max(48, best!.width), height: Math.max(36, best!.height) };
+}
