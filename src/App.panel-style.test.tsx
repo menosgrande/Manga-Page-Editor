@@ -95,6 +95,17 @@ describe('panel appearance (gutters, fill, frame)', () => {
     expect(frames[0].getAttribute('d')).toContain('M 12 12');
     expect(frames[0].getAttribute('stroke')).toBe('#000000');
     expect(el.querySelector('select[aria-label="コマ間隔"]')).toBeTruthy();
+    // The area outside the frames (the mat) is white, not the panel interior.
+    const mat = svg?.querySelector('rect.page-mat');
+    expect(mat?.getAttribute('fill')).toBe('#ffffff');
+    const matSelect = el.querySelector('select[aria-label="コマの外側の色"]') as HTMLSelectElement | null;
+    expect(matSelect).toBeTruthy();
+    await act(async () => {
+      matSelect!.value = '#000000';
+      matSelect!.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    expect(svg?.querySelector('rect.page-mat')?.getAttribute('fill')).toBe('#000000');
+    expect(svg?.querySelectorAll('path.panel-fill').length).toBe(0);
 
     // Select the left panel and give it a black fill.
     await act(async () => {

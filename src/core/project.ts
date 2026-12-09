@@ -186,7 +186,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
     const page = rawPage.page as PageData['page'];
     if (!isFiniteNumber(page.width) || !isFiniteNumber(page.height) ||
         page.width < 50 || page.width > 10000 || page.height < 50 || page.height > 10000 ||
-        (page.background !== 'white' && page.background !== 'transparent')) {
+        (page.background !== 'transparent' && !normalizeHexColor(page.background))) {
       throw new Error(`${prefix}ページ設定が不正です`);
     }
 
@@ -335,7 +335,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
     const id = fixedId ?? requireId(rawPage.id, `${prefix}ページ`);
     return {
       id,
-      page: { ...page, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId },
+      page: { ...page, background: page.background === 'transparent' ? 'transparent' : normalizeHexColor(page.background)!, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId },
       panels,
       images,
       bubbles,

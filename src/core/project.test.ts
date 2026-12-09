@@ -72,6 +72,14 @@ describe('project normalization', () => {
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, outerWidth: 'thick' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
   });
 
+  it('normalizes the page mat color outside the panels', () => {
+    const white = normalizeProject({ version: 2, page: { ...page, background: 'white' }, panels: [panel], assets: [], images: [], bubbles: [] });
+    expect(white.pages[0].page.background).toBe('#ffffff');
+    const custom = normalizeProject({ version: 2, page: { ...page, background: '#123456' }, panels: [panel], assets: [], images: [], bubbles: [] });
+    expect(custom.pages[0].page.background).toBe('#123456');
+    expect(() => normalizeProject({ version: 2, page: { ...page, background: 'red' }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
+  });
+
   it('normalizes frame colors, gutters, fills, and per-panel styles', () => {
     const styled = normalizeProject({
       version: 2,
