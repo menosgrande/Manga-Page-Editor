@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PAGE_PRESETS, resizePageContents } from './page';
 import { coversBounds, panelBounds } from './image-placement';
+import { buildPanelTopology, moveTopologyBoundary, splitPanelTopology, topologyToPanels, validatePanelTopology } from './topology';
 import type { Bubble, ImageItem, Panel } from './types';
 
 const from = { width: 800, height: 1131 };
@@ -85,5 +86,60 @@ describe('page resizing', () => {
     expect(result.bubbles[0].fontSize).toBeLessThan(bubbles[0].fontSize);
     expect(result.bubbles[0].tailWidth).toBeLessThan(bubbles[0].tailWidth!);
     expect(result.bubbles[0].tailLength).toBeLessThan(bubbles[0].tailLength!);
+  });
+});
+
+describe('page resizing topology integrity', () => {
+  // Diagonal split plus a T-junction: the layout most likely to break when
+  // the topology is rebuilt after a non-uniform scale.
+  let counter = 0;
+  const createId = () => `test-${++counter}`;
+  const complexLayout = () => {
+    const base = buildPanelTopology(panels, from).topology;
+    const diagonal = splitPanelTopology(base, { x: 100, y: 0 }, { x: 700, y: 1131 }, createId);
+    const tJunction = splitPanelTopology(diagonal.topology, { x: 400, y: 565 }, { x: 800, y: 565 }, createId);
+    return topologyToPanels(tJunction.topology);
+  };
+
+  it('keeps a diagonal T-junction layout valid after resizing', () => {
+    const layout = complexLayout();
+    expect(layout.length).toBeGreaterThanOrEqual(3);
+    for (const target of [{ width: 1131, height: 800 }, { width: 1080, height: 1080 }, { width: 1920, height: 1080 }]) {
+      const result = resizePageContents(layout, [], [], from, target);
+      expect(validatePanelTopology(result.topology)).toEqual([]);
+      expect(result.panels.map((panel) => panel.id).sort()).toEqual(layout.map((panel) => panel.id).sort());
+      expect(topologyToPanels(result.topology).map((panel) => panel.id).sort()).toEqual(layout.map((panel) => panel.id).sort());
+    }
+  });
+
+  it('keeps boundaries draggable and panels splittable after resizing', () => {
+    const layout = complexLayout();
+    const result = resizePageContents(layout, [], [], from, { width: 1131, height: 800 });
+    const internal = result.topology.boundaries.find((boundary) => boundary.edgeIds.some((edgeId) => {
+      const edge = result.topology.edges.find((candidate) => candidate.id === edgeId);
+      return edge && edge.kind === 'panel-border' && edge.halfEdgeIds.length === 2;
+    }));
+    expect(internal).toBeTruthy();
+    const moved = moveTopologyBoundary(result.topology, internal!.id, 20);
+    expect(moved.ok).toBe(true);
+    if (moved.ok) expect(validatePanelTopology(moved.topology)).toEqual([]);
+    const split = splitPanelTopology(result.topology, { x: 0, y: 400 }, { x: 1131, y: 400 }, createId);
+    expect(split.splits.length).toBeGreaterThan(0);
+    expect(validatePanelTopology(split.topology)).toEqual([]);
+  });
+
+  it('round-trips geometry when resizing back to the original size', () => {
+    const layout = complexLayout();
+    const away = resizePageContents(layout, [], [], from, { width: 1131, height: 800 });
+    const back = resizePageContents(away.panels, [], [], { width: 1131, height: 800 }, from);
+    expect(validatePanelTopology(back.topology)).toEqual([]);
+    for (const panel of layout) {
+      const restored = back.panels.find((candidate) => candidate.id === panel.id)!;
+      expect(restored.points.length).toBe(panel.points.length);
+      panel.points.forEach((point, index) => {
+        expect(restored.points[index].x).toBeCloseTo(point.x, 4);
+        expect(restored.points[index].y).toBeCloseTo(point.y, 4);
+      });
+    }
   });
 });
