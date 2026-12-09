@@ -144,3 +144,19 @@ describe('bubble appearance', () => {
     expect(options).toContain('丸ゴシック');
   });
 });
+
+describe('narration tail', () => {
+  it('hides the tail with the narration preset', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    const withTail = bubblePath(el).getAttribute('d')!;
+    await clickButton(el, 'ナレーション');
+    const withoutTail = bubblePath(el).getAttribute('d')!;
+    expect(withoutTail).not.toBe(withTail);
+    // The tail tip at y=560 is far below the bubble (200..500); the
+    // tailless outline must stay inside the bubble box.
+    const ys = [...withoutTail.matchAll(/[\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
+    expect(Math.max(...ys)).toBeLessThanOrEqual(501);
+    expect(el.textContent).toContain('トゲを隠す');
+  });
+});
