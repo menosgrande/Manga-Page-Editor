@@ -29,6 +29,10 @@ export type Bubble = {
   /** Bubble appearance. fill 'none' makes a frameless text bubble. */
   fill?: string; strokeColor?: string; strokeWidth?: number; halo?: boolean;
   textColor?: string; bold?: boolean; textStrokeColor?: string; textStrokeWidth?: number;
+  /** Outer (second) text outline for the double-outline manga style. */
+  textStroke2Color?: string; textStroke2Width?: number;
+  /** Color of the bubble halo (white outline by default). */
+  haloColor?: string;
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; tailHidden?: boolean; lineSpacing?: number; letterSpacing?: number;
   extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
