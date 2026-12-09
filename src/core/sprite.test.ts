@@ -62,7 +62,7 @@ describe('sprite replacement and background persistence', () => {
     expect(next.x + next.width / 2).toBe(400);
   });
 
-  it('normalize keeps a valid backgroundAssetId and drops a dangling one', () => {
+  it('normalize migrates a valid backgroundAssetId into a locked page-cover image and drops a dangling one', () => {
     const base = {
       version: 3,
       assets: [asset('bg', 800, 600), asset('a1', 200, 1000)],
@@ -75,7 +75,12 @@ describe('sprite replacement and background persistence', () => {
       }],
     };
     const ok = normalizeProjectWithReport(base);
-    expect(ok.project.pages[0].page.backgroundAssetId).toBe('bg');
+    expect(ok.project.pages[0].page.backgroundAssetId).toBeUndefined();
+    const migrated = ok.project.pages[0].images.find((image) => image.assetId === 'bg');
+    expect(migrated?.locked).toBe(true);
+    expect(migrated?.panelId).toBeNull();
+    expect(migrated?.width).toBeGreaterThanOrEqual(800);
+    expect(migrated?.height).toBeGreaterThanOrEqual(1131);
 
     const dangling = structuredClone(base);
     dangling.pages[0].page.backgroundAssetId = 'missing';

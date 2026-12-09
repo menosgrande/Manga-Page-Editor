@@ -11,12 +11,16 @@ export type TopologyHalfEdge = { id: string; edgeId: string; originVertexId: str
 export type TopologyFace = { id: string; panelId: string; outerHalfEdgeId: string };
 export type PanelTopology = { version: 1; page: { width: number; height: number }; vertices: TopologyVertex[]; boundaries: TopologyBoundary[]; edges: TopologyEdge[]; halfEdges: TopologyHalfEdge[]; faces: TopologyFace[] };
 
-export type ImageAsset = { id: string; src: string; name: string; width: number; height: number };
+export type ImageAsset = { id: string; src: string; name: string; width: number; height: number; hasAlpha?: boolean };
 export type ImageItem = {
   id: string; assetId?: string; src?: string; name: string; x: number; y: number;
   width: number; height: number; rotation: number; panelId: string | null; opacity: number; keepAspectRatio?: boolean; flipX?: boolean;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
   coverMode?: boolean;
+  /** Panel background state: cover is maintained, the image sits at the
+   * back of its panel, and it cannot be grabbed until selected. Panning
+   * and zooming to adjust the framing stays available once selected. */
+  backgroundFixed?: boolean;
 };
 export type Bubble = {
   id: string; x: number; y: number; width: number; height: number;

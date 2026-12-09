@@ -359,3 +359,18 @@ export function snapSprite(
   }
   return { ...placement, x, y };
 }
+
+/**
+ * Placement for a foreground cutout inside a panel: grounded on the
+ * panel's bottom edge, centered, at 85% of the panel height.
+ */
+export function groundedPlacement(aspect: number, bounds: Bounds): Placement {
+  const height = bounds.height * 0.85;
+  const width = height * aspect;
+  return {
+    x: bounds.left + (bounds.width - width) / 2,
+    y: bounds.bottom - height,
+    width,
+    height,
+  };
+}

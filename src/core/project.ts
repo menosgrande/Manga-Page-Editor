@@ -55,7 +55,11 @@ export function splitPanelImagePlacements(
   for (const image of images.filter((item) => item.panelId === sourcePanelId)) {
     const index = next.findIndex((item) => item.id === image.id);
     if (index >= 0) next[index] = { ...image, panelId: leftPanelId };
-    next.push({ ...image, id: createId(), panelId: rightPanelId });
+    // Cover/background images continue into the new panel so neither side
+    // loses its backdrop; foreground cutouts stay where they were placed.
+    if (image.coverMode || image.backgroundFixed) {
+      next.push({ ...image, id: createId(), panelId: rightPanelId });
+    }
   }
   return next;
 }
@@ -174,7 +178,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         throw new Error('画像データが不正です');
       }
       const id = requireId(raw.id, '画像');
-      assets.push({ id, src: raw.src, name: typeof raw.name === 'string' ? raw.name : '', width: raw.width, height: raw.height });
+      assets.push({ id, src: raw.src, name: typeof raw.name === 'string' ? raw.name : '', width: raw.width, height: raw.height, hasAlpha: typeof raw.hasAlpha === 'boolean' ? raw.hasAlpha : undefined });
     }
   }
   const assetsBySource = new Map(assets.map((asset) => [asset.src, asset]));
@@ -309,6 +313,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         keepAspectRatio: typeof raw.keepAspectRatio === 'boolean' ? raw.keepAspectRatio : undefined,
         flipX: typeof raw.flipX === 'boolean' ? raw.flipX : undefined,
         coverMode: typeof raw.coverMode === 'boolean' ? raw.coverMode : undefined,
+        backgroundFixed: typeof raw.backgroundFixed === 'boolean' ? raw.backgroundFixed : undefined,
         zIndex: raw.zIndex as number | undefined,
         hidden: raw.hidden as boolean | undefined,
         locked: raw.locked as boolean | undefined,
@@ -325,9 +330,25 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
       return { ...base, assetId: asset.id, src: undefined };
     });
 
+    // The page-background slot is retired: a saved background becomes a
+    // locked image covering the whole page, behind everything else.
     let backgroundAssetId: string | undefined;
     if (typeof page.backgroundAssetId === 'string' && assets.some((asset) => asset.id === page.backgroundAssetId)) {
-      backgroundAssetId = page.backgroundAssetId;
+      const asset = assets.find((item) => item.id === page.backgroundAssetId)!;
+      const bounds: Bounds = { left: 0, top: 0, right: page.width, bottom: page.height, width: page.width, height: page.height };
+      images.unshift({
+        id: `page-background-${asset.id}`,
+        assetId: asset.id,
+        name: 'ページ背景',
+        ...coverFit(asset.width / asset.height, bounds),
+        rotation: 0,
+        panelId: null,
+        opacity: 1,
+        keepAspectRatio: true,
+        coverMode: true,
+        locked: true,
+        zIndex: -1000,
+      });
     } else if (page.backgroundAssetId !== undefined) {
       repair('参照先のない背景画像を削除');
     }
