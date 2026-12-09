@@ -29,7 +29,7 @@ export type Bubble = {
 export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string };
 export type PageData = {
   id: string;
-  page: { width: number; height: number; background: 'transparent' | 'white'; panelBorder?: PanelBorderSettings; backgroundAssetId?: string };
+  page: { width: number; height: number; background: string; panelBorder?: PanelBorderSettings; backgroundAssetId?: string };
   panels: Panel[]; images: ImageItem[]; bubbles: Bubble[]; topology?: PanelTopology;
 };
 export type Project = {
@@ -39,7 +39,7 @@ export type Project = {
 };
 export type LegacyProject = {
   version: 1;
-  page: { width: number; height: number; background: 'transparent' | 'white' };
+  page: { width: number; height: number; background: string };
   panels: Panel[]; images: ImageItem[]; bubbles: Bubble[];
 };
 export const PAGE_W = 800;
