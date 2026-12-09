@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleTextBox, fitBubbleToText, layoutBubbleText } from './text-layout';
+import { bubbleTextBox, fitBubbleToText, layoutBubbleText, requiredBubbleExtent } from './text-layout';
 
 describe('Japanese bubble text layout', () => {
   it('wraps horizontal text into centered lines', () => {
@@ -131,5 +131,19 @@ describe('fitBubbleToText breathing room', () => {
     const maxY = Math.max(...glyphs.map((glyph) => glyph.y));
     expect(maxY).toBeLessThan(box.y + box.height);
     expect(size.width).toBeGreaterThan(200);
+  });
+});
+
+describe('requiredBubbleExtent', () => {
+  it('computes a height at the current width that fits the text', () => {
+    const text = 'これは少し長めのセリフです。文字と吹き出しの余白のバランスを見ています。さらに続きの文章も入れてみます';
+    const needed = requiredBubbleExtent({ text, fontSize: 28, vertical: false, lineSpacing: 1.55, width: 250, height: 120, kind: 'oval' });
+    expect(needed).toBeGreaterThan(120);
+    expect(needed).toBeLessThan(620);
+    const box = bubbleTextBox({ x: 0, y: 0, width: 250, height: needed, kind: 'oval' });
+    const glyphs = layoutBubbleText({ text, ...box, fontSize: 28, vertical: false, lineSpacing: 1.55 });
+    const maxY = Math.max(...glyphs.map((glyph) => glyph.y));
+    const minY = Math.min(...glyphs.map((glyph) => glyph.y));
+    expect(maxY - minY).toBeLessThan(box.height);
   });
 });

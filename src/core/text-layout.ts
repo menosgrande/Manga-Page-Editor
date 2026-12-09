@@ -192,6 +192,38 @@ export function layoutBubbleText(input: {
  * Searches widths (heights for vertical text) and keeps the candidate
  * with the smallest area, breaking ties toward the current size.
  */
+/**
+ * The bubble height (horizontal text) or width (vertical text) needed for
+ * the text to fit at the bubble's current other dimension, with a small
+ * breathing margin. Used for auto-growing bubbles while typing.
+ */
+export function requiredBubbleExtent(input: {
+  text: string;
+  fontSize: number;
+  vertical: boolean;
+  lineSpacing?: number;
+  letterSpacing?: number;
+  width: number;
+  height: number;
+  kind?: string;
+}): number {
+  const box = bubbleTextBox({ x: 0, y: 0, width: input.width, height: input.height, kind: input.kind });
+  const glyphs = layoutBubbleText({
+    text: input.text, ...box, fontSize: input.fontSize, vertical: input.vertical,
+    lineSpacing: input.lineSpacing, letterSpacing: input.letterSpacing,
+  });
+  if (!glyphs.length) return input.vertical ? input.width : input.height;
+  const lineHeight = input.fontSize * (input.lineSpacing ?? 1.4);
+  if (!input.vertical) {
+    const lines = new Set(glyphs.map((glyph) => Math.round(glyph.y))).size;
+    const ratio = box.height / input.height;
+    return Math.ceil(((lines * lineHeight) / ratio) * 1.06);
+  }
+  const columns = new Set(glyphs.map((glyph) => Math.round(glyph.x))).size;
+  const ratio = box.width / input.width;
+  return Math.ceil(((columns * lineHeight) / ratio) * 1.06);
+}
+
 export function fitBubbleToText(input: {
   text: string;
   fontSize: number;
