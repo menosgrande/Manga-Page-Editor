@@ -199,18 +199,16 @@ describe('text outline', () => {
     expect(inner).toBeTruthy();
   });
 
-  it('lets the bubble halo color change', async () => {
+  it('toggles a same-color double frame around the bubble', async () => {
     const el = await renderApp();
     await selectBubble(el);
-    const haloColor = el.querySelector('input[aria-label="吹き出しのフチ色"]') as HTMLInputElement;
-    expect(haloColor).toBeTruthy();
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(haloColor, '#ff0000');
-      haloColor.dispatchEvent(new window.Event('input', { bubbles: true }));
-      haloColor.dispatchEvent(new window.Event('change', { bubbles: true }));
-    });
-    const haloPath = [...el.querySelectorAll('svg.page-svg path')].find((node) => node.getAttribute('stroke') === '#ff0000');
-    expect(haloPath).toBeTruthy();
+    expect(el.querySelector('input[aria-label="吹き出しのフチ色"]')).toBeNull();
+    const frameCheckbox = [...el.querySelectorAll('input[type="checkbox"]')].find((node) => node.closest('label')?.textContent?.includes('二重枠')) as HTMLInputElement;
+    expect(frameCheckbox).toBeTruthy();
+    await act(async () => { frameCheckbox.click(); });
+    const framePaths = [...el.querySelectorAll('svg.page-svg g > path')].filter((node) => node.getAttribute('stroke') === '#17191d');
+    expect(framePaths.length).toBe(2);
+    const outer = framePaths.find((node) => node.getAttribute('fill') === 'none');
+    expect(outer).toBeTruthy();
   });
 });
