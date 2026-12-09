@@ -1,3 +1,4 @@
+import { FONT_VALUES } from './fonts';
 import type { ImageAsset, ImageItem, PageData, Panel, PanelBorderSettings, Project, Bubble, PanelTopology } from './types';
 import { validatePanelTopology } from './topology';
 import { clampPan, containFit, coverFit, coversBounds, type Bounds, type Placement } from './image-placement';
@@ -261,7 +262,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         tailX: raw.tailX, tailY: raw.tailY,
         text, fontSize, kind,
         vertical: raw.vertical === true,
-        fontFamily: raw.fontFamily === 'Noto Sans JP' || raw.fontFamily === 'Noto Serif JP' || raw.fontFamily === 'M PLUS Rounded 1c' ? raw.fontFamily : undefined,
+        fontFamily: typeof raw.fontFamily === 'string' && FONT_VALUES.has(raw.fontFamily) ? raw.fontFamily : undefined,
         fill: raw.fill === 'none' ? 'none' : normalizeHexColor(raw.fill) ?? undefined,
         strokeColor: normalizeHexColor(raw.strokeColor) ?? undefined,
         strokeWidth: optionalNumber(raw.strokeWidth, 0, 20),
