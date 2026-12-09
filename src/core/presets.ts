@@ -1,4 +1,4 @@
-import { clampPan, coverFit, coversBounds, panelBounds } from './image-placement';
+import { panelBounds, remapImageToBounds } from './image-placement';
 import { buildPanelTopology, validatePanelTopology } from './topology';
 import type { PageData, Panel } from './types';
 
@@ -202,27 +202,7 @@ export function applyPresetToPage(
     if (!oldBounds || oldBounds.width <= 0 || oldBounds.height <= 0) {
       return { ...image, panelId: target.id };
     }
-    const aspect = image.width / image.height;
-    const relativeCenterX = (image.x + image.width / 2 - oldBounds.left) / oldBounds.width;
-    const relativeCenterY = (image.y + image.height / 2 - oldBounds.top) / oldBounds.height;
-    const covered = image.rotation === 0 && coversBounds(image, oldBounds);
-    let width: number;
-    if (covered) {
-      const oldBase = coverFit(aspect, oldBounds);
-      const zoomRatio = oldBase.width > 0 ? image.width / oldBase.width : 1;
-      width = coverFit(aspect, newBounds).width * zoomRatio;
-    } else {
-      width = image.width * Math.min(newBounds.width / oldBounds.width, newBounds.height / oldBounds.height);
-    }
-    const height = width / aspect;
-    let placement = {
-      x: newBounds.left + relativeCenterX * newBounds.width - width / 2,
-      y: newBounds.top + relativeCenterY * newBounds.height - height / 2,
-      width,
-      height,
-    };
-    if (covered) placement = clampPan(placement, newBounds);
-    return { ...image, panelId: target.id, ...placement };
+    return { ...remapImageToBounds(image, oldBounds, newBounds), panelId: target.id };
   });
 
   return { ...page, panels, topology, images };
