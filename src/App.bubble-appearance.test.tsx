@@ -212,3 +212,31 @@ describe('text outline', () => {
     expect(outer).toBeTruthy();
   });
 });
+
+describe('font lineup', () => {
+  it('offers manga fonts and renders antique per glyph', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    const select = el.querySelector('select[aria-label="フォント"]') as HTMLSelectElement;
+    expect(select).toBeTruthy();
+    const labels = [...select.querySelectorAll('option')].map((node) => node.textContent);
+    expect(labels).toContain('アンチック（漫画セリフ）');
+    expect(labels).toContain('佑字 肅（筆文字）');
+    const textarea = el.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      setter?.call(textarea, '漢あ');
+      textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+      textarea.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    await act(async () => {
+      select.value = 'antique';
+      select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    const texts = [...el.querySelectorAll('svg.page-svg text')];
+    const kanji = texts.find((node) => node.textContent === '漢');
+    const kana = texts.find((node) => node.textContent === 'あ');
+    expect(kanji?.getAttribute('font-family')).toContain('Noto Serif JP');
+    expect(kana?.getAttribute('font-family')).toContain('Noto Sans JP');
+  });
+});
