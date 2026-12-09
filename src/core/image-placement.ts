@@ -204,3 +204,69 @@ export function remapImagesForPanelChange(images: ImageItem[], oldPanels: Panel[
   });
   return changed ? next : images;
 }
+
+export type SpritePosition = 'left' | 'center' | 'right';
+
+const SPRITE_CENTER_RATIO: Record<SpritePosition, number> = { left: 0.25, center: 0.5, right: 0.75 };
+
+/** Cover placement for a page background image. */
+export function backgroundPlacement(aspect: number, pageSize: { width: number; height: number }): Placement {
+  return coverFit(aspect, { left: 0, top: 0, right: pageSize.width, bottom: pageSize.height, width: pageSize.width, height: pageSize.height });
+}
+
+/**
+ * Standing-sprite placement: bottom-anchored on the page, centered at the
+ * standard left/center/right stage positions, height a ratio of the page.
+ */
+export function spritePlacement(
+  aspect: number,
+  pageSize: { width: number; height: number },
+  position: SpritePosition = 'center',
+  heightRatio = 0.85,
+): Placement {
+  const height = pageSize.height * heightRatio;
+  const width = height * aspect;
+  return {
+    x: pageSize.width * SPRITE_CENTER_RATIO[position] - width / 2,
+    y: pageSize.height - height,
+    width,
+    height,
+  };
+}
+
+/** Moves a placement to a standard sprite position, keeping its size. */
+export function alignSprite(
+  placement: Placement,
+  pageSize: { width: number; height: number },
+  position: SpritePosition,
+): Placement {
+  return {
+    ...placement,
+    x: pageSize.width * SPRITE_CENTER_RATIO[position] - placement.width / 2,
+    y: pageSize.height - placement.height,
+  };
+}
+
+/**
+ * Snaps a dragged sprite: bottom edge to the page bottom, and horizontal
+ * center to the standard stage positions, within the threshold.
+ */
+export function snapSprite(
+  placement: Placement,
+  pageSize: { width: number; height: number },
+  threshold: number,
+): Placement {
+  let { x, y } = placement;
+  if (Math.abs(y + placement.height - pageSize.height) <= threshold) {
+    y = pageSize.height - placement.height;
+  }
+  const centerX = x + placement.width / 2;
+  for (const ratio of Object.values(SPRITE_CENTER_RATIO)) {
+    const target = pageSize.width * ratio;
+    if (Math.abs(centerX - target) <= threshold) {
+      x = target - placement.width / 2;
+      break;
+    }
+  }
+  return { ...placement, x, y };
+}

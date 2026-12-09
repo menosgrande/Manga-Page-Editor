@@ -55,6 +55,7 @@ export function replaceImageAsset(
   imageId: string,
   asset: ImageAsset,
   bounds?: Bounds,
+  mode: 'frame' | 'keepRect' = 'frame',
 ): ImageItem[] {
   if (!Number.isFinite(asset.width) || !Number.isFinite(asset.height) || asset.width <= 0 || asset.height <= 0) {
     throw new Error('画像データが不正です');
@@ -62,6 +63,20 @@ export function replaceImageAsset(
   const aspect = asset.width / asset.height;
   return images.map((image) => {
     if (image.id !== imageId) return image;
+    if (mode === 'keepRect') {
+      // Standing-sprite replacement: keep the exact rectangle, fitting the
+      // new image inside it bottom-aligned so feet stay on the ground.
+      const scale = Math.min(image.width / asset.width, image.height / asset.height);
+      const width = asset.width * scale;
+      const height = asset.height * scale;
+      const placement = {
+        x: image.x + (image.width - width) / 2,
+        y: image.y + image.height - height,
+        width,
+        height,
+      };
+      return { ...image, assetId: asset.id, src: undefined, name: asset.name, ...placement, flipX: undefined };
+    }
     const center = { x: image.x + image.width / 2, y: image.y + image.height / 2 };
     let placement: Placement;
     if (bounds) {
@@ -273,10 +288,17 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
       return { ...base, assetId: asset.id, src: undefined };
     });
 
+    let backgroundAssetId: string | undefined;
+    if (typeof page.backgroundAssetId === 'string' && assets.some((asset) => asset.id === page.backgroundAssetId)) {
+      backgroundAssetId = page.backgroundAssetId;
+    } else if (page.backgroundAssetId !== undefined) {
+      repair('参照先のない背景画像を削除');
+    }
+
     const id = fixedId ?? requireId(rawPage.id, `${prefix}ページ`);
     return {
       id,
-      page: { ...page, panelBorder: normalizePanelBorder(page.panelBorder) },
+      page: { ...page, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId },
       panels,
       images,
       bubbles,

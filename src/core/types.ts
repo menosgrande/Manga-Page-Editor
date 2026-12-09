@@ -25,7 +25,7 @@ export type Bubble = {
 export type PanelBorderSettings = { color: 'white' | 'black'; visible: boolean; width: number; outerWidth: number };
 export type PageData = {
   id: string;
-  page: { width: number; height: number; background: 'transparent' | 'white'; panelBorder?: PanelBorderSettings };
+  page: { width: number; height: number; background: 'transparent' | 'white'; panelBorder?: PanelBorderSettings; backgroundAssetId?: string };
   panels: Panel[]; images: ImageItem[]; bubbles: Bubble[]; topology?: PanelTopology;
 };
 export type Project = {
