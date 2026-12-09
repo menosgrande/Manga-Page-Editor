@@ -1,5 +1,9 @@
 export type Point = { x: number; y: number };
-export type Panel = { id: string; points: Point[]; strokeWidth: number };
+export type Panel = {
+  id: string; points: Point[]; strokeWidth: number;
+  /** Per-panel appearance overrides; undefined follows the page settings. */
+  fill?: string; borderColor?: string; borderWidth?: number; borderVisible?: boolean;
+};
 export type TopologyVertex = { id: string; x: number; y: number; boundaryIds: string[] };
 export type TopologyBoundary = { id: string; normal: Point; offset: number; axis: 'vertical' | 'horizontal' | 'diagonal'; fixed: boolean; edgeIds: string[] };
 export type TopologyEdge = { id: string; startVertexId: string; endVertexId: string; boundaryId: string; strokeWidth: number; kind: 'panel-border' | 'page-border'; halfEdgeIds: string[] };
@@ -22,7 +26,7 @@ export type Bubble = {
   extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
 };
-export type PanelBorderSettings = { color: 'white' | 'black'; visible: boolean; width: number; outerWidth: number };
+export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string };
 export type PageData = {
   id: string;
   page: { width: number; height: number; background: 'transparent' | 'white'; panelBorder?: PanelBorderSettings; backgroundAssetId?: string };

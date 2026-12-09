@@ -92,3 +92,11 @@ span.layer-name{cursor:default}
 .preset-confirm{display:flex;align-items:center;gap:10px;color:#e7eaf0;font-size:12px;line-height:1.5}
 .preset-confirm button{flex:0 0 auto;height:28px;padding:0 12px;background:#252a32;border:1px solid #3a414c;border-radius:5px;color:#e7eaf0;cursor:pointer}
 .preset-confirm button.primary{background:#2f6fb4;border-color:#2f6fb4}
+
+.color-control{display:flex;align-items:center;gap:5px;color:#9ca4b1;font-size:10px;white-space:nowrap}
+.color-control input[type="color"]{width:26px;height:24px;padding:0;border:1px solid #393e48;border-radius:5px;background:#252931;cursor:pointer}
+.color-control select{height:28px;background:#252a32;border:1px solid #3a414c;border-radius:5px;color:#c9ced7;padding:0 6px;font:11px Inter,'Noto Sans JP',sans-serif;outline:none}
+.style-control{display:flex;align-items:center;gap:6px}
+.style-control input[type="color"]{width:30px;height:26px;padding:0;border:1px solid #3a414c;border-radius:5px;background:#252a32;cursor:pointer}
+.style-control select,.field-row select{height:27px;background:#252a32;border:1px solid #3a414c;border-radius:5px;color:#e7eaf0;padding:0 6px;font:11px Inter,'Noto Sans JP',sans-serif;outline:none}
+.mini-button{height:24px;padding:0 8px;border:1px solid #393e48;border-radius:5px;background:#252931;color:#dce0e7;font-size:10px;cursor:pointer}

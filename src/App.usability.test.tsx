@@ -120,7 +120,7 @@ describe('usability fixes', () => {
     // Bubble is created at x=285,y=445 (230x110) with its tail tip at
     // (400,579) and stays selected. Grab the bubble body near the tip and
     // drag: the tail must move, the body must not.
-    const bubbleGroup = el.querySelector('svg.page-svg g > path')?.parentElement;
+    const bubbleGroup = el.querySelector('svg.page-svg g > path[fill="#fff"]')?.parentElement;
     expect(bubbleGroup).toBeTruthy();
     await act(async () => {
       bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 565));
@@ -147,7 +147,7 @@ describe('usability fixes', () => {
     });
     // Bubble at x=285,y=445; tail tip at (400,579). Short move (+30,+10):
     // the tail follows the bubble.
-    const bubbleGroup = el.querySelector('svg.page-svg g > path')?.parentElement;
+    const bubbleGroup = el.querySelector('svg.page-svg g > path[fill="#fff"]')?.parentElement;
     await act(async () => {
       bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

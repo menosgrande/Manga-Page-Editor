@@ -1018,9 +1018,10 @@ export function mergeTopologyEdge(
   return { topology: merged, keptPanelId: kept.panelId, removedPanelId: removed.panelId };
 }
 
-export function topologyToPanels(topology: PanelTopology, strokeWidth = 5): Panel[] {
+export function topologyToPanels(topology: PanelTopology, strokeWidth = 5, previousPanels: Panel[] = []): Panel[] {
   const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
   const vertexMap = new Map(topology.vertices.map((item) => [item.id, item]));
+  const previousById = new Map(previousPanels.map((panel) => [panel.id, panel]));
   return topology.faces.map((face) => {
     const points: Point[] = [];
     const visited = new Set<string>();
@@ -1032,6 +1033,15 @@ export function topologyToPanels(topology: PanelTopology, strokeWidth = 5): Pane
       current = halfEdgeMap.get(current.nextId);
       if (current?.id === face.outerHalfEdgeId) break;
     }
-    return { id: face.panelId, points, strokeWidth };
+    const previous = previousById.get(face.panelId);
+    return {
+      id: face.panelId,
+      points,
+      strokeWidth: previous?.strokeWidth ?? strokeWidth,
+      ...(previous?.fill !== undefined ? { fill: previous.fill } : {}),
+      ...(previous?.borderColor !== undefined ? { borderColor: previous.borderColor } : {}),
+      ...(previous?.borderWidth !== undefined ? { borderWidth: previous.borderWidth } : {}),
+      ...(previous?.borderVisible !== undefined ? { borderVisible: previous.borderVisible } : {}),
+    };
   });
 }

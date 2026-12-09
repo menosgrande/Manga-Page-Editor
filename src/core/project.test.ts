@@ -55,21 +55,40 @@ describe('project normalization', () => {
 
   it('defaults panel border settings for projects saved before they existed', () => {
     const result = normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(result.pages[0].page.panelBorder).toEqual({ color: 'white', visible: true, width: 5, outerWidth: 5 });
+    expect(result.pages[0].page.panelBorder).toEqual({ color: '#ffffff', visible: true, width: 5, outerWidth: 5, gutter: 0, fill: 'none' });
   });
 
   it('preserves saved panel border settings', () => {
     const result = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'black', visible: false } }, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(result.pages[0].page.panelBorder).toEqual({ color: 'black', visible: false, width: 5, outerWidth: 5 });
+    expect(result.pages[0].page.panelBorder).toEqual({ color: '#000000', visible: false, width: 5, outerWidth: 5, gutter: 0, fill: 'none' });
   });
 
   it('rejects invalid panel border settings', () => {
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'red', visible: true } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: 'yes' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     const custom = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'black', visible: true, width: 3, outerWidth: 12 } }, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(custom.pages[0].page.panelBorder).toEqual({ color: 'black', visible: true, width: 3, outerWidth: 12 });
+    expect(custom.pages[0].page.panelBorder).toEqual({ color: '#000000', visible: true, width: 3, outerWidth: 12, gutter: 0, fill: 'none' });
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, width: 0 } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, outerWidth: 'thick' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
+  });
+
+  it('normalizes frame colors, gutters, fills, and per-panel styles', () => {
+    const styled = normalizeProject({
+      version: 2,
+      page: { ...page, panelBorder: { color: '#F00', visible: true, gutter: 12, fill: '#808080' } },
+      panels: [{ ...panel, fill: '#000', borderColor: 'black', borderWidth: 8, borderVisible: false }],
+      assets: [], images: [], bubbles: [],
+    });
+    expect(styled.pages[0].page.panelBorder).toEqual({ color: '#ff0000', visible: true, width: 5, outerWidth: 5, gutter: 12, fill: '#808080' });
+    expect(styled.pages[0].panels[0]).toMatchObject({ fill: '#000000', borderColor: '#000000', borderWidth: 8, borderVisible: false });
+    const repaired = normalizeProject({
+      version: 2, page,
+      panels: [{ ...panel, fill: 'red', borderWidth: 99, borderVisible: 'yes' }],
+      assets: [], images: [], bubbles: [],
+    });
+    expect(repaired.pages[0].panels[0].fill).toBeUndefined();
+    expect(repaired.pages[0].panels[0].borderWidth).toBeUndefined();
+    expect(repaired.pages[0].panels[0].borderVisible).toBeUndefined();
   });
 
   it('preserves flipX and drops non-boolean flipX values', () => {

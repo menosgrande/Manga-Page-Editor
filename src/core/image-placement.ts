@@ -1,4 +1,4 @@
-import type { ImageItem, Panel, Point } from './types';
+import type { ImageItem, Panel, PanelTopology, Point } from './types';
 
 // Pure placement math for images shown through a panel "window".
 // The panel clips the image; moving and scaling the image is panning and
@@ -188,10 +188,99 @@ export function remapImageToBounds(image: ImageItem, oldBounds: Bounds, newBound
   return { ...image, ...placement };
 }
 
+
+/**
+ * The polygon a panel is actually framed and clipped with. Panels tile the
+ * page edge to edge in the topology; with a gutter, each panel's frame is
+ * offset inward so neighbouring frames are separated by the gutter width
+ * and the page edge keeps the same margin. Internal edges offset by half
+ * the gutter (both sides contribute), page edges by the full gutter.
+ * Falls back to the panel polygon when the offset would collapse.
+ */
+export function panelDisplayPolygon(topology: PanelTopology, panelId: string, gutter: number): Point[] {
+  const face = topology.faces.find((candidate) => candidate.panelId === panelId);
+  if (!face) return [];
+  const halfEdges = new Map(topology.halfEdges.map((halfEdge) => [halfEdge.id, halfEdge]));
+  const edges = new Map(topology.edges.map((edge) => [edge.id, edge]));
+  const vertices = new Map(topology.vertices.map((vertex) => [vertex.id, vertex]));
+  const points: Point[] = [];
+  const kinds: string[] = [];
+  let current = halfEdges.get(face.outerHalfEdgeId);
+  const seen = new Set<string>();
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    const vertex = vertices.get(current.originVertexId);
+    const edge = edges.get(current.edgeId);
+    if (!vertex || !edge) return [];
+    points.push({ x: vertex.x, y: vertex.y });
+    kinds.push(edge.kind);
+    current = halfEdges.get(current.nextId);
+  }
+  if (points.length < 3 || !(gutter > 0)) return points;
+
+  const centroid = points.reduce(
+    (sum, point) => ({ x: sum.x + point.x / points.length, y: sum.y + point.y / points.length }),
+    { x: 0, y: 0 },
+  );
+  const signedArea = (polygon: Point[]) => polygon.reduce((sum, point, index) => {
+    const next = polygon[(index + 1) % polygon.length];
+    return sum + point.x * next.y - next.x * point.y;
+  }, 0) / 2;
+
+  // Shifted line per edge: a point on the line plus its direction.
+  const lines = points.map((point, index) => {
+    const next = points[(index + 1) % points.length];
+    const dx = next.x - point.x;
+    const dy = next.y - point.y;
+    const length = Math.hypot(dx, dy) || 1;
+    let nx = -dy / length;
+    let ny = dx / length;
+    const midX = (point.x + next.x) / 2;
+    const midY = (point.y + next.y) / 2;
+    if (nx * (centroid.x - midX) + ny * (centroid.y - midY) < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const distance = kinds[index] === 'page-border' ? gutter : gutter / 2;
+    return { x: point.x + nx * distance, y: point.y + ny * distance, dx: dx / length, dy: dy / length, nx, ny, distance };
+  });
+
+  const offset = points.map((point, index) => {
+    const previous = lines[(index + lines.length - 1) % lines.length];
+    const line = lines[index];
+    const cross = previous.dx * line.dy - previous.dy * line.dx;
+    if (Math.abs(cross) < 1e-9) {
+      return { x: point.x + line.nx * line.distance, y: point.y + line.ny * line.distance };
+    }
+    const t = ((line.x - previous.x) * line.dy - (line.y - previous.y) * line.dx) / cross;
+    return { x: previous.x + previous.dx * t, y: previous.y + previous.dy * t };
+  });
+
+  const originalArea = signedArea(points);
+  const offsetArea = signedArea(offset);
+  if (!offset.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))) return points;
+  if (Math.sign(offsetArea) !== Math.sign(originalArea) || Math.abs(offsetArea) < 1) return points;
+  return offset;
+}
+
+/** Bounds of the framed/clipped area of a panel (see panelDisplayPolygon). */
+export function panelDisplayBounds(topology: PanelTopology, panelId: string, gutter: number): Bounds {
+  return panelBounds(panelDisplayPolygon(topology, panelId, gutter));
+}
+
 /** Remaps every clipped image whose panel bounds changed between two panel sets. */
-export function remapImagesForPanelChange(images: ImageItem[], oldPanels: Panel[], newPanels: Panel[]): ImageItem[] {
-  const oldBounds = new Map(oldPanels.map((panel) => [panel.id, panelBounds(panel.points)]));
-  const newBounds = new Map(newPanels.map((panel) => [panel.id, panelBounds(panel.points)]));
+export function remapImagesForPanelChange(
+  images: ImageItem[],
+  oldPanels: Panel[],
+  newPanels: Panel[],
+  oldTopology?: PanelTopology,
+  newTopology?: PanelTopology,
+  gutter = 0,
+): ImageItem[] {
+  const boundsOf = (panel: Panel, topology?: PanelTopology) =>
+    topology && gutter > 0 ? panelDisplayBounds(topology, panel.id, gutter) : panelBounds(panel.points);
+  const oldBounds = new Map(oldPanels.map((panel) => [panel.id, boundsOf(panel, oldTopology)]));
+  const newBounds = new Map(newPanels.map((panel) => [panel.id, boundsOf(panel, newTopology)]));
   let changed = false;
   const next = images.map((image) => {
     if (!image.panelId) return image;

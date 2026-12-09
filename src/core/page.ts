@@ -1,5 +1,5 @@
 import { buildPanelTopology } from './topology';
-import { panelBounds, remapImageToBounds } from './image-placement';
+import { panelBounds, panelDisplayBounds, remapImageToBounds } from './image-placement';
 import type { Bubble, ImageItem, Panel, PanelTopology, Point } from './types';
 
 export type PageDimensions = { width: number; height: number };
@@ -36,6 +36,7 @@ export function resizePageContents(
   bubbles: Bubble[],
   from: PageDimensions,
   to: PageDimensions,
+  gutter = 0,
 ): ResizedPageContent {
   const scaleX = to.width / from.width;
   const scaleY = to.height / from.height;
@@ -49,8 +50,12 @@ export function resizePageContents(
     points: panel.points.map(mapPanelPoint),
     strokeWidth: panel.strokeWidth * scale,
   }));
-  const oldBoundsByPanel = new Map(panels.map((panel) => [panel.id, panelBounds(panel.points)]));
-  const newBoundsByPanel = new Map(resizedPanels.map((panel) => [panel.id, panelBounds(panel.points)]));
+  const resizedTopology = buildPanelTopology(resizedPanels, to).topology;
+  const oldTopology = gutter > 0 ? buildPanelTopology(panels, from).topology : undefined;
+  const oldBoundsByPanel = new Map(panels.map((panel) => [panel.id,
+    oldTopology ? panelDisplayBounds(oldTopology, panel.id, gutter) : panelBounds(panel.points)]));
+  const newBoundsByPanel = new Map(resizedPanels.map((panel) => [panel.id,
+    gutter > 0 ? panelDisplayBounds(resizedTopology, panel.id, gutter) : panelBounds(panel.points)]));
   const resizedImages = images.map((image) => {
     const oldBounds = image.panelId ? oldBoundsByPanel.get(image.panelId) : undefined;
     const newBounds = image.panelId ? newBoundsByPanel.get(image.panelId) : undefined;
@@ -85,6 +90,6 @@ export function resizePageContents(
     panels: resizedPanels,
     images: resizedImages,
     bubbles: resizedBubbles,
-    topology: buildPanelTopology(resizedPanels, to).topology,
+    topology: resizedTopology,
   };
 }
