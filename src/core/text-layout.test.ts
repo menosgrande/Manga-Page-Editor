@@ -103,3 +103,11 @@ describe('fitBubbleToText', () => {
     expect(size.width).toBeGreaterThanOrEqual(columns.size * 28 * 1.4);
   });
 });
+
+describe('fitBubbleToText aspect', () => {
+  it('keeps short large text in a wide bubble instead of a tall stack', () => {
+    const size = fitBubbleToText({ text: 'ドン！', fontSize: 60, vertical: false, currentWidth: 180, currentHeight: 60 });
+    expect(size.width).toBeGreaterThan(size.height);
+    expect(size.width).toBeGreaterThanOrEqual(180);
+  });
+});

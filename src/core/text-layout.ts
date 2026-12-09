@@ -192,13 +192,21 @@ export function fitBubbleToText(input: {
     const lines = new Set(glyphs.map((glyph) => Math.round(input.vertical ? glyph.x : glyph.y)));
     return lines.size;
   };
+  // Area alone prefers a narrow tall stack for short large text; penalize
+  // drifting far from the current bubble's aspect so a wide bubble stays
+  // wide unless the text really needs the height.
+  const currentAspect = input.currentWidth / Math.max(1, input.currentHeight);
+  const scoreOf = (width: number, height: number): number => {
+    const drift = Math.abs(Math.log((width / height) / currentAspect));
+    return width * height * (1 + drift * 0.6) + Math.abs(width - input.currentWidth);
+  };
   let best: { width: number; height: number; score: number } | null = null;
   if (!input.vertical) {
     for (let inner = 40; inner <= 620; inner += 10) {
       const lines = countLines(inner, 100000);
       const width = inner + 24;
       const height = Math.ceil(lines * lineHeight) + 16;
-      const score = width * height + Math.abs(width - input.currentWidth) * 2;
+      const score = scoreOf(width, height);
       if (!best || score < best.score) best = { width, height, score };
     }
   } else {
@@ -206,7 +214,7 @@ export function fitBubbleToText(input: {
       const lines = countLines(100000, inner);
       const height = inner + 16;
       const width = Math.ceil(lines * lineHeight) + 24;
-      const score = width * height + Math.abs(height - input.currentHeight) * 2;
+      const score = scoreOf(width, height);
       if (!best || score < best.score) best = { width, height, score };
     }
   }
