@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { clampPan, containFit, coverFit, coversBounds, handlePositions, panelBounds, pointInPlacement, scaleFromHandle, zoomAtPoint } from './image-placement';
+import { clampPan, containFit, coverFit, coversBounds, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, scaleFromHandle, zoomAtPoint } from './image-placement';
+import { buildPanelTopology, splitPanelTopology } from './topology';
+import type { Panel } from './types';
 
 const bounds = panelBounds([{ x: 100, y: 50 }, { x: 500, y: 50 }, { x: 500, y: 450 }, { x: 100, y: 450 }]);
 
@@ -96,5 +98,52 @@ describe('image placement', () => {
     expect(pointInPlacement(placement, 90, { x: 300, y: 300 })).toBe(true);
     expect(pointInPlacement(placement, 90, { x: 480, y: 150 })).toBe(false);
     expect(pointInPlacement(placement, 0, { x: 480, y: 150 })).toBe(true);
+  });
+});
+
+describe('panel display polygon (gutters)', () => {
+  const page = { width: 800, height: 1131 };
+  const twoPanels: Panel[] = [
+    { id: 'left', points: [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }], strokeWidth: 5 },
+    { id: 'right', points: [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }], strokeWidth: 5 },
+  ];
+  const topology = buildPanelTopology(twoPanels, page).topology;
+
+  it('insets page edges by the full gutter and shared edges by half', () => {
+    const left = panelDisplayBounds(topology, 'left', 12);
+    expect(left).toEqual({ left: 12, top: 12, right: 394, bottom: 1119, width: 382, height: 1107 });
+    const right = panelDisplayBounds(topology, 'right', 12);
+    expect(right.left).toBe(406);
+    expect(right.right).toBe(788);
+    // The visible gap between the two frames is exactly the gutter.
+    expect(right.left - left.right).toBe(12);
+  });
+
+  it('returns the panel polygon unchanged without a gutter', () => {
+    expect(panelDisplayBounds(topology, 'left', 0)).toEqual(panelBounds(twoPanels[0].points));
+  });
+
+  it('offsets diagonal panels without collapsing', () => {
+    let counter = 0;
+    const split = splitPanelTopology(topology, { x: 0, y: 900 }, { x: 800, y: 200 }, () => `t-${++counter}`);
+    expect(split.splits.length).toBeGreaterThan(0);
+    for (const face of split.topology.faces) {
+      const polygon = panelDisplayPolygon(split.topology, face.panelId, 16);
+      expect(polygon.length).toBeGreaterThanOrEqual(3);
+      expect(polygon.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))).toBe(true);
+      const bounds = panelBounds(polygon);
+      expect(bounds.width).toBeGreaterThan(0);
+      expect(bounds.height).toBeGreaterThan(0);
+    }
+  });
+
+  it('falls back to the panel polygon when the gutter would collapse it', () => {
+    const thin: Panel[] = [
+      { id: 'thin', points: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 1131 }, { x: 0, y: 1131 }], strokeWidth: 5 },
+      { id: 'rest', points: [{ x: 30, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 30, y: 1131 }], strokeWidth: 5 },
+    ];
+    const thinTopology = buildPanelTopology(thin, page).topology;
+    const polygon = panelDisplayPolygon(thinTopology, 'thin', 64);
+    expect(panelBounds(polygon).width).toBe(30);
   });
 });

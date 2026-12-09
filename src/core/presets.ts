@@ -1,4 +1,4 @@
-import { panelBounds, remapImageToBounds } from './image-placement';
+import { panelBounds, remapImageToBounds, panelDisplayBounds } from './image-placement';
 import { buildPanelTopology, validatePanelTopology } from './topology';
 import type { PageData, Panel } from './types';
 
@@ -190,7 +190,10 @@ export function applyPresetToPage(
   }
   const oldOrder = readingOrderPanels(page.panels);
   const newOrder = readingOrderPanels(panels);
-  const oldBoundsByPanel = new Map(page.panels.map((panel) => [panel.id, panelBounds(panel.points)]));
+  const gutter = page.page.panelBorder?.gutter ?? 0;
+  const oldTopology = gutter > 0 ? (page.topology ?? buildPanelTopology(page.panels, size).topology) : undefined;
+  const oldBoundsByPanel = new Map(page.panels.map((panel) => [panel.id,
+    oldTopology ? panelDisplayBounds(oldTopology, panel.id, gutter) : panelBounds(panel.points)]));
 
   const images = page.images.map((image) => {
     if (!image.panelId) return image;
@@ -198,7 +201,7 @@ export function applyPresetToPage(
     const target = oldIndex >= 0 ? newOrder[oldIndex] : undefined;
     if (!target) return { ...image, panelId: null };
     const oldBounds = oldBoundsByPanel.get(image.panelId);
-    const newBounds = panelBounds(target.points);
+    const newBounds = gutter > 0 ? panelDisplayBounds(topology, target.id, gutter) : panelBounds(target.points);
     if (!oldBounds || oldBounds.width <= 0 || oldBounds.height <= 0) {
       return { ...image, panelId: target.id };
     }

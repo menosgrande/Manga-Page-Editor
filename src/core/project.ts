@@ -2,18 +2,38 @@ import type { ImageAsset, ImageItem, PageData, Panel, PanelBorderSettings, Proje
 import { validatePanelTopology } from './topology';
 import { clampPan, containFit, coverFit, coversBounds, type Bounds, type Placement } from './image-placement';
 
-export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: 'white', visible: true, width: 5, outerWidth: 5 };
+export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: '#ffffff', visible: true, width: 5, outerWidth: 5, gutter: 0, fill: 'none' };
 
 export const PANEL_BORDER_WIDTH_OPTIONS = [2, 3, 5, 8, 12, 16];
+export const PANEL_GUTTER_OPTIONS = [0, 4, 8, 12, 16, 24];
+
+export function normalizeHexColor(value: unknown): string | null {
+  if (value === 'white') return '#ffffff';
+  if (value === 'black') return '#000000';
+  if (typeof value !== 'string') return null;
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
+  if (!match) return null;
+  const hex = match[1].toLowerCase();
+  return '#' + (hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex);
+}
 
 export function normalizePanelBorder(value: unknown): PanelBorderSettings {
   if (value === undefined) return { ...DEFAULT_PANEL_BORDER };
-  if (!isRecord(value) || (value.color !== 'white' && value.color !== 'black') || typeof value.visible !== 'boolean') {
+  const color = isRecord(value) ? normalizeHexColor(value.color) : null;
+  if (!isRecord(value) || !color || typeof value.visible !== 'boolean') {
     throw new Error('ページ設定が不正です');
   }
   const width = normalizeBorderWidth(value.width);
   const outerWidth = normalizeBorderWidth(value.outerWidth);
-  return { color: value.color, visible: value.visible, width, outerWidth };
+  const gutter = typeof value.gutter === 'number' && Number.isFinite(value.gutter)
+    ? Math.min(64, Math.max(0, value.gutter)) : 0;
+  let fill = 'none';
+  if (value.fill !== undefined) {
+    const normalized = value.fill === 'none' ? 'none' : normalizeHexColor(value.fill);
+    if (!normalized) throw new Error('ページ設定が不正です');
+    fill = normalized;
+  }
+  return { color, visible: value.visible, width, outerWidth, gutter, fill };
 }
 
 function normalizeBorderWidth(value: unknown): number {
@@ -184,7 +204,24 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
       let strokeWidth = 5;
       if (isFiniteNumber(raw.strokeWidth) && raw.strokeWidth >= 0) strokeWidth = raw.strokeWidth;
       else repair('コマ枠線幅を補正');
-      return { id, points, strokeWidth };
+      const panel: Panel = { id, points, strokeWidth };
+      if (raw.fill !== undefined) {
+        const fill = raw.fill === 'none' ? 'none' : normalizeHexColor(raw.fill);
+        if (fill) panel.fill = fill; else repair('コマの見た目設定を補正');
+      }
+      if (raw.borderColor !== undefined) {
+        const borderColor = normalizeHexColor(raw.borderColor);
+        if (borderColor) panel.borderColor = borderColor; else repair('コマの見た目設定を補正');
+      }
+      if (raw.borderWidth !== undefined) {
+        if (isFiniteNumber(raw.borderWidth) && raw.borderWidth >= 0 && raw.borderWidth <= 40) panel.borderWidth = raw.borderWidth;
+        else repair('コマの見た目設定を補正');
+      }
+      if (raw.borderVisible !== undefined) {
+        if (typeof raw.borderVisible === 'boolean') panel.borderVisible = raw.borderVisible;
+        else repair('コマの見た目設定を補正');
+      }
+      return panel;
     });
     const panelIds = new Set(panels.map((panel) => panel.id));
 
