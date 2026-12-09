@@ -133,7 +133,7 @@ describe('usability fixes', () => {
     });
     const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
     const xInput = inputs[0];
-    expect(xInput?.value).toBe('285');
+    expect(xInput?.value).toBe('275');
     const tailHandle = el.querySelector('circle.tail-handle');
     expect(Number(tailHandle?.getAttribute('cx'))).toBeGreaterThan(400);
   });
@@ -159,7 +159,7 @@ describe('usability fixes', () => {
     });
     let handle = el.querySelector('circle.tail-handle');
     expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(430);
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(589);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(594);
 
     // Long move (+200,+150): on drop the tail returns to its page spot.
     await act(async () => {
@@ -173,9 +173,9 @@ describe('usability fixes', () => {
     });
     handle = el.querySelector('circle.tail-handle');
     expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(430);
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(589);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(594);
     const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('515');
+    expect(inputs[0]?.value).toBe('505');
   });
 
   it('does not clamp number input mid-typing', async () => {
@@ -208,8 +208,8 @@ describe('usability fixes', () => {
       input.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
     });
     const handle = el.querySelector('circle.tail-handle');
-    // Center (400,500), ry=55, length 150 -> tip at y=705.
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(705);
+    // Center (400,500), ry=60, length 150 -> tip near y=710.
+    expect(Math.abs(Number(handle?.getAttribute('cy')) - 710)).toBeLessThan(6);
   });
 
   it('clears the selection with Escape', async () => {

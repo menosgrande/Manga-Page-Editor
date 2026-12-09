@@ -101,6 +101,26 @@ function wrapText(text: string, maxExtent: number, fontSize: number, vertical: b
   return lines;
 }
 
+export type BubbleTextBoxInput = { x: number; y: number; width: number; height: number; kind?: string };
+
+/**
+ * The rectangle text may occupy inside a bubble. Curved shapes narrow
+ * toward the top and bottom, so their text box is inset more than a
+ * rectangle's; without this, lines near the edges touch the outline.
+ */
+export function bubbleTextBox(bubble: BubbleTextBoxInput): { x: number; y: number; width: number; height: number } {
+  const curved = bubble.kind === 'oval' || bubble.kind === 'cloud' || bubble.kind === 'shout';
+  const rounded = bubble.kind === 'rounded';
+  const padX = curved ? bubble.width * 0.11 : rounded ? bubble.width * 0.06 : 12;
+  const padY = curved ? bubble.height * 0.13 : rounded ? bubble.height * 0.07 : 10;
+  return {
+    x: bubble.x + padX,
+    y: bubble.y + padY,
+    width: Math.max(20, bubble.width - padX * 2),
+    height: Math.max(20, bubble.height - padY * 2),
+  };
+}
+
 export function layoutBubbleText(input: {
   text: string;
   x: number;
@@ -180,6 +200,7 @@ export function fitBubbleToText(input: {
   letterSpacing?: number;
   currentWidth: number;
   currentHeight: number;
+  kind?: string;
 }): { width: number; height: number } {
   const lineHeight = input.fontSize * (input.lineSpacing ?? 1.4);
   const countLines = (width: number, height: number): number => {
@@ -218,5 +239,13 @@ export function fitBubbleToText(input: {
       if (!best || score < best.score) best = { width, height, score };
     }
   }
-  return { width: Math.max(48, best!.width), height: Math.max(36, best!.height) };
+  // Grow past the tight minimum so the text sits with breathing room,
+  // and compensate for the shape insets the text box will apply.
+  const probe = bubbleTextBox({ x: 0, y: 0, width: best!.width, height: best!.height, kind: input.kind });
+  const insetX = best!.width - probe.width;
+  const insetY = best!.height - probe.height;
+  return {
+    width: Math.max(48, Math.ceil((best!.width + insetX) * 1.1)),
+    height: Math.max(36, Math.ceil((best!.height + insetY) * 1.1)),
+  };
 }
