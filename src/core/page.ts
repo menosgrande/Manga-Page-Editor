@@ -1,5 +1,5 @@
 import { buildPanelTopology } from './topology';
-import { clampPan, coverFit, coversBounds, panelBounds } from './image-placement';
+import { panelBounds, remapImageToBounds } from './image-placement';
 import type { Bubble, ImageItem, Panel, PanelTopology, Point } from './types';
 
 export type PageDimensions = { width: number; height: number };
@@ -63,30 +63,8 @@ export function resizePageContents(
         height: image.height * scale,
       };
     }
-    // Keep the image anchored to its panel: the center keeps its relative
-    // position inside the panel, and a placement that covered the panel
-    // keeps covering it (with the same zoom ratio) after the aspect change.
-    const aspect = image.width / image.height;
-    const relativeCenterX = (image.x + image.width / 2 - oldBounds.left) / oldBounds.width;
-    const relativeCenterY = (image.y + image.height / 2 - oldBounds.top) / oldBounds.height;
-    const covered = image.rotation === 0 && coversBounds(image, oldBounds);
-    let width: number;
-    if (covered) {
-      const oldBase = coverFit(aspect, oldBounds);
-      const zoomRatio = oldBase.width > 0 ? image.width / oldBase.width : 1;
-      width = coverFit(aspect, newBounds).width * zoomRatio;
-    } else {
-      width = image.width * Math.min(newBounds.width / oldBounds.width, newBounds.height / oldBounds.height);
-    }
-    const height = width / aspect;
-    let placement = {
-      x: newBounds.left + relativeCenterX * newBounds.width - width / 2,
-      y: newBounds.top + relativeCenterY * newBounds.height - height / 2,
-      width,
-      height,
-    };
-    if (covered) placement = clampPan(placement, newBounds);
-    return { ...image, ...placement };
+    // Keep the image anchored to its panel across the aspect change.
+    return remapImageToBounds(image, oldBounds, newBounds);
   });
   const resizedBubbles = bubbles.map((bubble) => ({
     ...bubble,

@@ -12,6 +12,7 @@ export type ImageItem = {
   id: string; assetId?: string; src?: string; name: string; x: number; y: number;
   width: number; height: number; rotation: number; panelId: string | null; opacity: number; keepAspectRatio?: boolean; flipX?: boolean;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
+  coverMode?: boolean;
 };
 export type Bubble = {
   id: string; x: number; y: number; width: number; height: number;

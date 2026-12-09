@@ -1,4 +1,4 @@
-import type { Point } from './types';
+import type { ImageItem, Panel, Point } from './types';
 
 // Pure placement math for images shown through a panel "window".
 // The panel clips the image; moving and scaling the image is panning and
@@ -150,4 +150,57 @@ export function pointInPlacement(placement: Placement, rotation: number, point: 
   const center = { x: placement.x + placement.width / 2, y: placement.y + placement.height / 2 };
   const local = rotate({ x: point.x - center.x, y: point.y - center.y }, -rotation);
   return Math.abs(local.x) <= placement.width / 2 && Math.abs(local.y) <= placement.height / 2;
+}
+
+/**
+ * Moves an image placement from one panel bounds to another (preset
+ * application, page resize, boundary drags, panel merges). The center
+ * keeps its relative position. An image that covered its old panel — or
+ * carries cover intent (coverMode, set when the user framed it with
+ * cover) — keeps covering the new bounds with the same zoom ratio, so
+ * enlarging a panel never reveals empty margins. Other images scale
+ * uniformly to stay inside proportionally.
+ */
+export function remapImageToBounds(image: ImageItem, oldBounds: Bounds, newBounds: Bounds): ImageItem {
+  if (oldBounds.width <= 0 || oldBounds.height <= 0 || newBounds.width <= 0 || newBounds.height <= 0) {
+    return image;
+  }
+  const aspect = image.width / image.height;
+  const relativeCenterX = (image.x + image.width / 2 - oldBounds.left) / oldBounds.width;
+  const relativeCenterY = (image.y + image.height / 2 - oldBounds.top) / oldBounds.height;
+  const coverIntent = image.rotation === 0 && (image.coverMode === true || coversBounds(image, oldBounds));
+  let width: number;
+  if (coverIntent) {
+    const oldBase = coverFit(aspect, oldBounds);
+    const zoomRatio = oldBase.width > 0 ? Math.max(1, image.width / oldBase.width) : 1;
+    width = coverFit(aspect, newBounds).width * zoomRatio;
+  } else {
+    width = image.width * Math.min(newBounds.width / oldBounds.width, newBounds.height / oldBounds.height);
+  }
+  const height = width / aspect;
+  let placement = {
+    x: newBounds.left + relativeCenterX * newBounds.width - width / 2,
+    y: newBounds.top + relativeCenterY * newBounds.height - height / 2,
+    width,
+    height,
+  };
+  if (coverIntent) placement = clampPan(placement, newBounds);
+  return { ...image, ...placement };
+}
+
+/** Remaps every clipped image whose panel bounds changed between two panel sets. */
+export function remapImagesForPanelChange(images: ImageItem[], oldPanels: Panel[], newPanels: Panel[]): ImageItem[] {
+  const oldBounds = new Map(oldPanels.map((panel) => [panel.id, panelBounds(panel.points)]));
+  const newBounds = new Map(newPanels.map((panel) => [panel.id, panelBounds(panel.points)]));
+  let changed = false;
+  const next = images.map((image) => {
+    if (!image.panelId) return image;
+    const before = oldBounds.get(image.panelId);
+    const after = newBounds.get(image.panelId);
+    if (!before || !after) return image;
+    if (before.left === after.left && before.top === after.top && before.width === after.width && before.height === after.height) return image;
+    changed = true;
+    return remapImageToBounds(image, before, after);
+  });
+  return changed ? next : images;
 }

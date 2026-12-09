@@ -104,4 +104,29 @@ describe('panel presets', () => {
     });
     expect(panelCount()).toBe(1);
   });
+
+  it('merges a panel with a neighbor from the inspector', async () => {
+    const el = await renderApp();
+    await clickButton('コマ割りプリセット');
+    await clickButton('プリセット 2×2');
+    expect(panelCount()).toBe(4);
+
+    // Select the top-right panel (reading order first) via the canvas.
+    await act(async () => {
+      el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 600, 200));
+    });
+    const mergeButton = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('と結合'));
+    expect(mergeButton).toBeTruthy();
+    await act(async () => {
+      mergeButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    expect(panelCount()).toBe(3);
+    expect(el.querySelector('.statusbar')?.textContent).toContain('コマを結合しました');
+
+    const undoButton = [...el.querySelectorAll('button')].find((b) => b.getAttribute('title') === '元に戻す');
+    await act(async () => {
+      undoButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    expect(panelCount()).toBe(4);
+  });
 });

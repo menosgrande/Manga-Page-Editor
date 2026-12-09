@@ -256,6 +256,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         panelId, opacity,
         keepAspectRatio: typeof raw.keepAspectRatio === 'boolean' ? raw.keepAspectRatio : undefined,
         flipX: typeof raw.flipX === 'boolean' ? raw.flipX : undefined,
+        coverMode: typeof raw.coverMode === 'boolean' ? raw.coverMode : undefined,
         zIndex: raw.zIndex as number | undefined,
         hidden: raw.hidden as boolean | undefined,
         locked: raw.locked as boolean | undefined,

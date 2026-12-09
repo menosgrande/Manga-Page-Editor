@@ -877,6 +877,147 @@ export function splitPanelTopology(
   return { topology, splits, issues: [], skipReasons: [...skipReasons] };
 }
 
+export interface PanelNeighbor {
+  panelId: string;
+  edgeId: string;
+}
+
+/** Panels sharing an internal edge with the given panel. */
+export function panelNeighbors(topology: PanelTopology, panelId: string): PanelNeighbor[] {
+  const face = topology.faces.find((item) => item.panelId === panelId);
+  if (!face) return [];
+  const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
+  const faceById = new Map(topology.faces.map((item) => [item.id, item]));
+  const neighbors: PanelNeighbor[] = [];
+  const seen = new Set<string>();
+  let current = halfEdgeMap.get(face.outerHalfEdgeId);
+  const visited = new Set<string>();
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    if (current.twinId) {
+      const twin = halfEdgeMap.get(current.twinId);
+      const twinFace = twin ? faceById.get(twin.faceId) : undefined;
+      if (twinFace && twinFace.panelId !== panelId && !seen.has(twinFace.panelId)) {
+        seen.add(twinFace.panelId);
+        neighbors.push({ panelId: twinFace.panelId, edgeId: current.edgeId });
+      }
+    }
+    current = halfEdgeMap.get(current.nextId);
+    if (current?.id === face.outerHalfEdgeId) break;
+  }
+  return neighbors;
+}
+
+export interface MergeResult {
+  topology: PanelTopology;
+  keptPanelId: string;
+  removedPanelId: string;
+}
+
+/**
+ * Removes an internal edge, merging the two faces it separates into one.
+ * The merged face keeps `keepPanelId` (default: the first face of the
+ * edge). Returns null when the edge is not an internal edge between two
+ * different panels or the result would not validate.
+ */
+export function mergeTopologyEdge(
+  topology: PanelTopology,
+  edgeId: string,
+  keepPanelId?: string,
+): MergeResult | null {
+  const edge = topology.edges.find((item) => item.id === edgeId);
+  if (!edge || edge.halfEdgeIds.length !== 2) return null;
+  const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
+  const h1 = halfEdgeMap.get(edge.halfEdgeIds[0]);
+  const h2 = halfEdgeMap.get(edge.halfEdgeIds[1]);
+  if (!h1 || !h2 || h1.faceId === h2.faceId) return null;
+  const faceById = new Map(topology.faces.map((item) => [item.id, item]));
+  const face1 = faceById.get(h1.faceId);
+  const face2 = faceById.get(h2.faceId);
+  if (!face1 || !face2) return null;
+  const kept = keepPanelId === face2.panelId ? face2 : face1;
+  const removed = kept === face1 ? face2 : face1;
+
+  // The two faces may share several edges (after earlier merges); all of
+  // them disappear. Splice the loops by redirecting every surviving
+  // half-edge whose next was removed to the next surviving half-edge
+  // across the twin chain.
+  const sharedEdges = topology.edges.filter((item) => {
+    if (item.halfEdgeIds.length !== 2) return false;
+    const a = halfEdgeMap.get(item.halfEdgeIds[0]);
+    const b = halfEdgeMap.get(item.halfEdgeIds[1]);
+    return a && b && ((a.faceId === face1.id && b.faceId === face2.id) || (a.faceId === face2.id && b.faceId === face1.id));
+  });
+  const removedHalfIds = new Set(sharedEdges.flatMap((item) => item.halfEdgeIds));
+  const nextSurviving = (half: TopologyHalfEdge): TopologyHalfEdge | undefined => {
+    let candidate = halfEdgeMap.get(half.nextId);
+    const guard = new Set<string>();
+    while (candidate && removedHalfIds.has(candidate.id) && !guard.has(candidate.id)) {
+      guard.add(candidate.id);
+      const twin = candidate.twinId ? halfEdgeMap.get(candidate.twinId) : undefined;
+      if (!twin) return undefined;
+      candidate = halfEdgeMap.get(twin.nextId);
+    }
+    return candidate;
+  };
+
+  const halfEdges: TopologyHalfEdge[] = [];
+  for (const item of topology.halfEdges) {
+    if (removedHalfIds.has(item.id)) continue;
+    const faceId = item.faceId === removed.id ? kept.id : item.faceId;
+    if (removedHalfIds.has(item.nextId)) {
+      const next = nextSurviving(item);
+      if (!next) return null;
+      halfEdges.push({ ...item, faceId, nextId: next.id });
+    } else {
+      halfEdges.push(faceId === item.faceId ? item : { ...item, faceId });
+    }
+  }
+
+  const removedEdgeIds = new Set(sharedEdges.map((item) => item.id));
+  const edges = topology.edges.filter((item) => !removedEdgeIds.has(item.id));
+  const usedEdgeIds = new Set(edges.map((item) => item.id));
+  const boundaries = topology.boundaries
+    .map((boundary) => ({ ...boundary, edgeIds: boundary.edgeIds.filter((id) => usedEdgeIds.has(id)) }))
+    .filter((boundary) => boundary.edgeIds.length > 0);
+  const boundaryById = new Map(boundaries.map((item) => [item.id, item]));
+
+  // Recompute each vertex's boundary constraints from its incident edges,
+  // and drop vertices left without any edge.
+  const incidentBoundaries = new Map<string, Set<string>>();
+  for (const item of edges) {
+    for (const vertexId of [item.startVertexId, item.endVertexId]) {
+      if (!incidentBoundaries.has(vertexId)) incidentBoundaries.set(vertexId, new Set());
+      if (boundaryById.has(item.boundaryId)) incidentBoundaries.get(vertexId)!.add(item.boundaryId);
+    }
+  }
+  const vertices = topology.vertices
+    .filter((vertex) => incidentBoundaries.has(vertex.id))
+    .map((vertex) => ({ ...vertex, boundaryIds: [...(incidentBoundaries.get(vertex.id) ?? [])] }));
+
+  const keptOuter = halfEdges.some((item) => item.id === kept.outerHalfEdgeId)
+    ? kept.outerHalfEdgeId
+    : halfEdges.find((item) => item.faceId === kept.id)?.id;
+  if (!keptOuter) return null;
+  const faces = topology.faces
+    .filter((item) => item.id !== removed.id)
+    .map((item) => (item.id === kept.id ? { ...item, outerHalfEdgeId: keptOuter } : item));
+
+  const merged: PanelTopology = {
+    version: 1,
+    page: { ...topology.page },
+    vertices,
+    boundaries,
+    edges,
+    halfEdges,
+    faces,
+  };
+  // A merge that would enclose another panel (creating a hole) or pinch
+  // the merged panel to a single point fails validation and is rejected.
+  if (validatePanelTopology(merged).length) return null;
+  return { topology: merged, keptPanelId: kept.panelId, removedPanelId: removed.panelId };
+}
+
 export function topologyToPanels(topology: PanelTopology, strokeWidth = 5): Panel[] {
   const halfEdgeMap = new Map(topology.halfEdges.map((item) => [item.id, item]));
   const vertexMap = new Map(topology.vertices.map((item) => [item.id, item]));
