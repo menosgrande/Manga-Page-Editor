@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitBubbleToText, layoutBubbleText } from './text-layout';
+import { bubbleTextBox, fitBubbleToText, layoutBubbleText } from './text-layout';
 
 describe('Japanese bubble text layout', () => {
   it('wraps horizontal text into centered lines', () => {
@@ -109,5 +109,27 @@ describe('fitBubbleToText aspect', () => {
     const size = fitBubbleToText({ text: 'ドン！', fontSize: 60, vertical: false, currentWidth: 180, currentHeight: 60 });
     expect(size.width).toBeGreaterThan(size.height);
     expect(size.width).toBeGreaterThanOrEqual(180);
+  });
+});
+
+describe('bubbleTextBox', () => {
+  it('insets curved bubbles more than rectangles', () => {
+    const oval = bubbleTextBox({ x: 0, y: 0, width: 250, height: 120, kind: 'oval' });
+    const rect = bubbleTextBox({ x: 0, y: 0, width: 250, height: 120, kind: 'rect' });
+    expect(oval.width).toBeLessThan(rect.width);
+    expect(oval.height).toBeLessThan(rect.height);
+    expect(oval.x).toBeGreaterThan(rect.x);
+  });
+});
+
+describe('fitBubbleToText breathing room', () => {
+  it('returns a size with slack beyond the tight minimum', () => {
+    const size = fitBubbleToText({ text: 'これはテストのセリフです。少し長めに書いてあります。', fontSize: 28, vertical: false, currentWidth: 250, currentHeight: 120, kind: 'oval' });
+    const box = bubbleTextBox({ x: 0, y: 0, width: size.width, height: size.height, kind: 'oval' });
+    const glyphs = layoutBubbleText({ text: 'これはテストのセリフです。少し長めに書いてあります。', ...box, fontSize: 28, vertical: false, lineSpacing: 1.55 });
+    expect(glyphs.length).toBeGreaterThan(0);
+    const maxY = Math.max(...glyphs.map((glyph) => glyph.y));
+    expect(maxY).toBeLessThan(box.y + box.height);
+    expect(size.width).toBeGreaterThan(200);
   });
 });

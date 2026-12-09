@@ -124,7 +124,7 @@ describe('layers', () => {
       svg?.dispatchEvent(pointer('pointerup', 500, 560));
     });
     const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('285');
+    expect(inputs[0]?.value).toBe('275');
     await click(rowButton(itemRows(el)[0], '解除'));
     await act(async () => {
       bubbleGroups(el)[0].dispatchEvent(pointer('pointerdown', 400, 500));
@@ -136,7 +136,7 @@ describe('layers', () => {
       svg?.dispatchEvent(pointer('pointerup', 500, 560));
     });
     const inputsAfter = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
-    expect(inputsAfter[0]?.value).toBe('385');
+    expect(inputsAfter[0]?.value).toBe('375');
   });
 
   it('moves grouped bubbles together', async () => {
@@ -165,6 +165,6 @@ describe('layers', () => {
     const firstRow = itemRows(el)[1];
     await click(firstRow?.querySelector('.layer-name'));
     const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('245');
+    expect(inputs[0]?.value).toBe('235');
   });
 });
