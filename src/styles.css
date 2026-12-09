@@ -106,3 +106,11 @@ span.layer-name{cursor:default}
 .layer-group-head.selected{background:#2b3a52}
 .layer-group .layer-row{border-radius:0}
 .panel-layer-list{display:flex;flex-direction:column;gap:4px}
+details.property-section>summary{display:block;color:#8d96a4;font-size:10px;margin-bottom:9px;cursor:pointer;list-style:none}
+details.property-section>summary::-webkit-details-marker{display:none}
+details.property-section>summary::before{content:'▸ ';color:#5f6875}
+details.property-section[open]>summary::before{content:'▾ '}
+details.property-section:not([open])>summary{margin-bottom:0}
+.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.field-grid .field-row{flex-direction:column;align-items:stretch;gap:2px;margin-top:6px}
+.field-grid .field-row input{width:100%}
