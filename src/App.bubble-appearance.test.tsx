@@ -162,13 +162,14 @@ describe('narration tail', () => {
 });
 
 describe('inspector density', () => {
-  it('collapses the shape and tail section by default and grids numeric fields', async () => {
+  it('shows all sections expanded for scrolling and grids numeric fields', async () => {
     const el = await renderApp();
     await selectBubble(el);
-    const summaries = [...el.querySelectorAll('details.property-section > summary')].map((node) => node.textContent);
-    expect(summaries).toEqual(['セリフ', '形状・トゲ', '見た目']);
-    const shapeDetails = [...el.querySelectorAll('details.property-section')].find((node) => node.querySelector('summary')?.textContent === '形状・トゲ');
-    expect(shapeDetails?.hasAttribute('open')).toBe(false);
+    expect(el.querySelectorAll('details.property-section').length).toBe(0);
+    const labels = [...el.querySelectorAll('.property-section > label')].map((node) => node.textContent);
+    expect(labels).toContain('セリフ');
+    expect(labels).toContain('形状・トゲ');
+    expect(labels).toContain('見た目');
     expect(el.querySelectorAll('.field-grid').length).toBeGreaterThanOrEqual(2);
   });
 });
