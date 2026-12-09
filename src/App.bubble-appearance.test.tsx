@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import App from './App';
+import { saveAutosave } from './core/autosave';
+import type { Project } from './core/types';
+
+// Bubble appearance: style presets (normal / black bubble / narration /
+// frameless), fill and stroke settings, text color and decorations, and
+// fitting the bubble size to the text.
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+beforeAll(() => {
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+  const svgProto = SVGSVGElement.prototype as unknown as Record<string, unknown>;
+  svgProto.createSVGPoint = function () {
+    return {
+      x: 0,
+      y: 0,
+      matrixTransform() {
+        return { x: this.x, y: this.y };
+      },
+    };
+  };
+  svgProto.getScreenCTM = function () {
+    return { inverse: () => ({}) };
+  };
+});
+
+let container: HTMLDivElement | null = null;
+let root: Root | null = null;
+
+afterEach(async () => {
+  if (root) await act(async () => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+const seededProject: Project = {
+  version: 3,
+  assets: [],
+  pages: [{
+    id: 'page-1',
+    page: { width: 800, height: 1131, background: '#ffffff' },
+    panels: [
+      { id: 'only', points: [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }], strokeWidth: 5 },
+    ],
+    images: [],
+    bubbles: [
+      { id: 'b1', x: 200, y: 200, width: 400, height: 300, tailX: 400, tailY: 560, text: 'あ', fontSize: 28, vertical: false, kind: 'oval', fontFamily: 'Noto Sans JP' },
+    ],
+  }],
+};
+
+async function renderApp() {
+  await saveAutosave(seededProject);
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<App />);
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  const restore = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('復元する'));
+  expect(restore).toBeTruthy();
+  await act(async () => {
+    restore?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  });
+  return container;
+}
+
+function pointer(type: string, clientX: number, clientY: number): Event {
+  const event = new window.MouseEvent(type, { bubbles: true }) as MouseEvent & { pointerId: number };
+  Object.defineProperty(event, 'pointerId', { value: 1 });
+  Object.defineProperty(event, 'clientX', { value: clientX });
+  Object.defineProperty(event, 'clientY', { value: clientY });
+  return event;
+}
+
+function bubblePath(el: HTMLElement): SVGPathElement {
+  const found = el.querySelector('svg.page-svg g > path');
+  expect(found).toBeTruthy();
+  return found as unknown as SVGPathElement;
+}
+
+async function selectBubble(el: HTMLElement) {
+  await act(async () => {
+    bubblePath(el).dispatchEvent(pointer('pointerdown', 400, 350));
+    bubblePath(el).dispatchEvent(pointer('pointerup', 400, 350));
+  });
+}
+
+async function clickButton(el: HTMLElement, label: string) {
+  const button = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+  expect(button, label).toBeTruthy();
+  await act(async () => {
+    button?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  });
+}
+
+describe('bubble appearance', () => {
+  it('applies the black-bubble preset with white text', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    await clickButton(el, '黒フキ');
+    const path = bubblePath(el);
+    expect(path.getAttribute('fill')).toBe('#111111');
+    const text = el.querySelector('svg.page-svg text');
+    expect(text?.getAttribute('fill')).toBe('#ffffff');
+  });
+
+  it('applies the frameless preset with outlined text', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    await clickButton(el, '枠なし');
+    const path = bubblePath(el);
+    expect(path.getAttribute('fill')).toBe('none');
+    expect(path.getAttribute('stroke-width')).toBe('0');
+    const text = el.querySelector('svg.page-svg text');
+    expect(text?.getAttribute('stroke')).toBe('#ffffff');
+    expect(text?.getAttribute('paint-order')).toBe('stroke');
+  });
+
+  it('fits the bubble size to short text', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    await clickButton(el, '文字量に合わせる');
+    const widthInput = [...el.querySelectorAll('.field-row')].find((row) => row.textContent?.includes('幅'))?.querySelector('input');
+    expect(Number(widthInput?.value)).toBeLessThan(400);
+    expect(el.textContent).toContain('文字量に合わせて吹き出しの大きさを調整しました');
+  });
+
+  it('offers the rounded font in the font select', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    const options = [...el.querySelectorAll('option')].map((option) => option.textContent);
+    expect(options).toContain('丸ゴシック');
+  });
+});

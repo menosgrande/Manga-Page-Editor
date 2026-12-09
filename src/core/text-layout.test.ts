@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutBubbleText } from './text-layout';
+import { fitBubbleToText, layoutBubbleText } from './text-layout';
 
 describe('Japanese bubble text layout', () => {
   it('wraps horizontal text into centered lines', () => {
@@ -77,4 +77,29 @@ describe('Japanese bubble text layout', () => {
     expect(glyphs.every((g) => g.vertical)).toBe(true);
   });
 
+});
+
+describe('fitBubbleToText', () => {
+  it('fits short text into a compact bubble', () => {
+    const size = fitBubbleToText({ text: 'あ', fontSize: 28, vertical: false, currentWidth: 400, currentHeight: 300 });
+    expect(size.width).toBeLessThan(200);
+    expect(size.height).toBeLessThan(120);
+  });
+
+  it('grows for long text and keeps every line inside the height', () => {
+    const text = 'これは長いセリフです。吹き出しの大きさを文字量に合わせて調整します。';
+    const size = fitBubbleToText({ text, fontSize: 28, vertical: false, currentWidth: 230, currentHeight: 110 });
+    const glyphs = layoutBubbleText({ text, x: 12, y: 8, width: size.width - 24, height: size.height - 16, fontSize: 28, vertical: false });
+    const lines = new Set(glyphs.map((glyph) => Math.round(glyph.y)));
+    expect(size.height).toBeGreaterThanOrEqual(lines.size * 28 * 1.4);
+    expect(size.width * size.height).toBeGreaterThan(230 * 110 / 2);
+  });
+
+  it('fits vertical text with columns inside the width', () => {
+    const text = '縦書きのセリフです。列の数に合わせて幅が決まります。';
+    const size = fitBubbleToText({ text, fontSize: 28, vertical: true, currentWidth: 110, currentHeight: 230 });
+    const glyphs = layoutBubbleText({ text, x: 12, y: 8, width: size.width - 24, height: size.height - 16, fontSize: 28, vertical: true });
+    const columns = new Set(glyphs.map((glyph) => Math.round(glyph.x)));
+    expect(size.width).toBeGreaterThanOrEqual(columns.size * 28 * 1.4);
+  });
 });

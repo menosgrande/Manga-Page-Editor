@@ -25,7 +25,10 @@ export type ImageItem = {
 export type Bubble = {
   id: string; x: number; y: number; width: number; height: number;
   tailX: number; tailY: number; text: string; fontSize: number;
-  vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud'; fontFamily?: 'Noto Sans JP' | 'Noto Serif JP';
+  vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud'; fontFamily?: 'Noto Sans JP' | 'Noto Serif JP' | 'M PLUS Rounded 1c';
+  /** Bubble appearance. fill 'none' makes a frameless text bubble. */
+  fill?: string; strokeColor?: string; strokeWidth?: number; halo?: boolean;
+  textColor?: string; bold?: boolean; textStrokeColor?: string; textStrokeWidth?: number;
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; lineSpacing?: number; letterSpacing?: number;
   extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
