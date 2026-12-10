@@ -52,6 +52,10 @@ async function renderApp() {
   await act(async () => {
     root?.render(<App />);
   });
+  const pagesTab = [...container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'タブ ページ');
+  await act(async () => {
+    pagesTab?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  });
   return container;
 }
 
@@ -72,7 +76,7 @@ async function clickTool(label: string) {
 }
 
 const crumb = () => container?.querySelector('.crumb')?.textContent ?? '';
-const hasBubbleLayer = () => (container?.querySelector('.layer-list')?.textContent ?? '').includes('セリフを入力');
+const hasBubbleLayer = () => [...(container?.querySelectorAll('svg.page-svg text') ?? [])].some((t) => t.textContent?.includes('セ'));
 
 describe('multi-page management', () => {
   it('adds, switches, duplicates and deletes pages with undo support', async () => {

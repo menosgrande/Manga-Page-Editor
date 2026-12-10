@@ -139,3 +139,25 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .context-menu button{display:flex;align-items:center;gap:6px;background:none;border:none;color:#e8ecf3;text-align:left;padding:7px 10px;font-size:13px;border-radius:5px;cursor:pointer;white-space:nowrap}
 .context-menu button:hover{background:#353c4c}
 .context-menu button.danger{color:#ff9c9c}
+
+.left-tabs{display:flex;flex-direction:column;gap:4px;width:56px;padding:8px 4px;background:#20242e;border-right:1px solid #343b49;flex:none}
+.left-tab{display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:1px solid transparent;color:#aeb8c9;padding:8px 2px;font-size:9px;border-radius:8px;cursor:pointer}
+.left-tab:hover{background:#2a303d;color:#e8ecf3}
+.left-tab.active{background:#2f6fb4;color:#fff}
+.left-panel{width:252px;flex:none;background:#232833;border-right:1px solid #343b49;overflow-y:auto;padding:10px}
+.left-panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:13px;font-weight:600;color:#e8ecf3}
+.left-panel .preset-drawer{position:static;box-shadow:none;border:none;background:none;padding:0}
+.left-panel .preset-grid{grid-template-columns:repeat(3,1fr)}
+.pages-tab-head{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+.page-list{display:flex;flex-direction:column;gap:8px}
+.page-list .page-thumb{display:flex;flex-direction:column;align-items:center;gap:3px;background:#2a303d;border:1px solid #3a414c;border-radius:8px;padding:6px;color:#e8ecf3;cursor:pointer}
+.page-list .page-thumb.active{border-color:#3fa7ff}
+.page-list .page-thumb-svg{width:100%;height:auto;max-height:180px}
+.page-list .page-strip-actions{display:flex;gap:4px;flex-wrap:wrap;margin-top:10px}
+.assets-tab{display:flex;flex-direction:column;gap:8px}
+.asset-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.asset-item{display:flex;flex-direction:column;gap:4px;background:#2a303d;border:1px solid #3a414c;border-radius:8px;padding:5px;color:#cfd7e4;cursor:pointer;font-size:10px}
+.asset-item:hover{border-color:#3fa7ff}
+.asset-item img{width:100%;height:72px;object-fit:cover;border-radius:4px;background:#fff}
+.asset-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.context-crumb{margin-left:auto;color:#aeb8c9;font-size:12px;white-space:nowrap}
