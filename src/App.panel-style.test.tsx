@@ -98,11 +98,15 @@ describe('panel appearance (gutters, fill, frame)', () => {
     // The area outside the frames (the mat) is white, not the panel interior.
     const mat = svg?.querySelector('rect.page-mat');
     expect(mat?.getAttribute('fill')).toBe('#ffffff');
-    const matSelect = el.querySelector('select[aria-label="コマの外側の色"]') as HTMLSelectElement | null;
-    expect(matSelect).toBeTruthy();
+    const matButton = el.querySelector('button[aria-label="コマの外側の色"]') as HTMLButtonElement | null;
+    expect(matButton).toBeTruthy();
     await act(async () => {
-      matSelect!.value = '#000000';
-      matSelect!.dispatchEvent(new window.Event('change', { bubbles: true }));
+      matButton!.click();
+    });
+    const blackSwatch = el.querySelector('.split-popover button[aria-label="黒"]') as HTMLButtonElement | null;
+    expect(blackSwatch).toBeTruthy();
+    await act(async () => {
+      blackSwatch!.click();
     });
     expect(svg?.querySelector('rect.page-mat')?.getAttribute('fill')).toBe('#000000');
     expect(svg?.querySelectorAll('path.panel-fill').length).toBe(0);
@@ -136,5 +140,34 @@ describe('panel appearance (gutters, fill, frame)', () => {
     });
     expect(svg?.querySelectorAll('path.panel-frame').length).toBe(2);
     expect(svg?.querySelectorAll('path.panel-fill').length).toBe(0);
+  });
+});
+
+describe('context bar', () => {
+  it('switches contents with the selection and minimizes the header', async () => {
+    const el = await renderApp();
+    const clickTool = async (name: string) => {
+      const button = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(name));
+      await act(async () => {
+        button?.click();
+      });
+    };
+    // Nothing selected: page settings live in the context bar, not the header.
+    expect(el.querySelector('.context-bar')?.textContent).toContain('ページ設定');
+    expect(el.querySelector('header')?.textContent).not.toContain('コマ間隔');
+    expect(el.querySelector('button[aria-label="コマの外側の色"]')).toBeTruthy();
+    // Select a bubble: bubble controls appear.
+    const svg = el.querySelector('svg.page-svg');
+    await clickTool('吹き出し');
+    await act(async () => {
+      svg?.dispatchEvent(pointer('pointerdown', 400, 500));
+    });
+    expect(el.querySelector('.context-bar')?.textContent).toContain('吹き出し');
+    expect(el.querySelector('select[aria-label="吹き出しのフォント"]')).toBeTruthy();
+    // Deselect with Escape: back to page settings.
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(el.querySelector('.context-bar')?.textContent).toContain('ページ設定');
   });
 });
