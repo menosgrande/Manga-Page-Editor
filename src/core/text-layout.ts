@@ -98,6 +98,22 @@ function wrapText(text: string, maxExtent: number, fontSize: number, vertical: b
     extent += advance;
   }
   flush();
+  // Widow control: a last line of a single character reads badly, so pull
+  // one or two units down from the previous line when kinsoku allows.
+  if (lines.length > 1 && lines[lines.length - 1].length === 1) {
+    const previous = lines[lines.length - 2];
+    const last = lines[lines.length - 1];
+    for (const moveCount of [1, 2]) {
+      if (previous.length <= moveCount + 1) continue;
+      const moved = previous.slice(previous.length - moveCount);
+      const remaining = previous.slice(0, previous.length - moveCount);
+      if (NO_LINE_START.has(head(moved[0].text))) continue;
+      if (NO_LINE_END.has(head(remaining[remaining.length - 1].text))) continue;
+      lines[lines.length - 2] = remaining;
+      lines[lines.length - 1] = [...moved, ...last];
+      break;
+    }
+  }
   return lines;
 }
 
