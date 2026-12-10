@@ -266,3 +266,21 @@ describe('bubble auto-grow', () => {
     expect(glyphs.length).toBeGreaterThan(10);
   });
 });
+
+describe('bubble auto-grow aspect', () => {
+  it('widens a horizontal bubble instead of only growing taller', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    const textarea = el.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      setter?.call(textarea, 'これは少し長めのセリフです。文字と吹き出しの余白のバランスを見ています。さらに続きの文章も入れてみます。もっと長くして横に広がるか確かめます。');
+      textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+      textarea.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    const width = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.textContent?.includes('幅'))?.querySelector('input') as HTMLInputElement).value);
+    const height = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.textContent?.includes('高さ'))?.querySelector('input') as HTMLInputElement).value);
+    expect(width).toBeGreaterThan(300);
+    expect(width).toBeGreaterThan(height);
+  });
+});
