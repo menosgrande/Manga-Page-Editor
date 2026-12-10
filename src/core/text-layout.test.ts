@@ -147,3 +147,18 @@ describe('requiredBubbleExtent', () => {
     expect(maxY - minY).toBeLessThan(box.height);
   });
 });
+
+describe('widow control', () => {
+  it('does not leave a single character on the last line', () => {
+    const text = 'これは少し長めのセリフです。文字と吹き出しの余白のバランスを見ています。さらに続きの文章も入れてみます。もっと長くして横に広がるか確かめます';
+    const glyphs = layoutBubbleText({ text, x: 0, y: 0, width: 640, height: 400, fontSize: 28, vertical: false, lineSpacing: 1.55 });
+    const lines = new Map<number, number>();
+    for (const glyph of glyphs) {
+      const key = Math.round(glyph.y);
+      lines.set(key, (lines.get(key) ?? 0) + 1);
+    }
+    const counts = [...lines.values()];
+    expect(counts.length).toBeGreaterThan(1);
+    expect(counts[counts.length - 1]).toBeGreaterThan(1);
+  });
+});
