@@ -108,6 +108,7 @@ describe('panel presets', () => {
     // Confirmation is required because the page has a bubble.
     expect(panelCount()).toBe(1);
     await clickButton('適用する');
+    await clickButton('タブ レイヤー');
     expect(panelCount()).toBe(3);
     expect(el.querySelector('.layer-list')?.textContent).toContain('セリフを入力');
 
