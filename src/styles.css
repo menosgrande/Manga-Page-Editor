@@ -118,10 +118,10 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .mini-check input{accent-color:#8da5ce}
 
 .context-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;background:#20242d;border-bottom:1px solid #343a47;min-height:42px}
-.context-bar button{display:inline-flex;align-items:center;gap:4px;background:#2b303c;color:#e8ecf3;border:1px solid #454e61;border-radius:6px;padding:5px 9px;font-size:12px;cursor:pointer;white-space:nowrap}
+.context-bar button{display:inline-flex;align-items:center;gap:5px;background:#2b303c;color:#e8ecf3;border:1px solid #454e61;border-radius:6px;padding:7px 11px;font-size:13px;cursor:pointer;white-space:nowrap}
 .context-bar button:hover:not(:disabled){background:#353c4c}
 .context-bar button:disabled{opacity:.45;cursor:default}
-.context-bar select{background:#2b303c;color:#e8ecf3;border:1px solid #454e61;border-radius:6px;padding:4px 6px;font-size:12px}
+.context-bar select{background:#2b303c;color:#e8ecf3;border:1px solid #454e61;border-radius:6px;padding:6px 8px;font-size:13px}
 .context-label{font-size:12px;font-weight:700;color:#9fb4d8;white-space:nowrap}
 .context-control{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#c9d3e4;white-space:nowrap}
 .context-group{display:inline-flex;gap:4px}
@@ -130,7 +130,7 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .split-caret{font-size:10px;color:#9fb4d8}
 .split-popover{position:absolute;top:calc(100% + 6px);left:0;z-index:60;display:flex;flex-direction:column;gap:6px;background:#262b36;border:1px solid #454e61;border-radius:8px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .split-none{align-self:stretch;justify-content:center}
-.split-grid{display:grid;grid-template-columns:repeat(4,26px);gap:5px}
-.split-color{width:26px;height:26px;border-radius:5px;border:1px solid #8a94a6;padding:0}
+.split-grid{display:grid;grid-template-columns:repeat(4,32px);gap:6px}
+.split-color{width:32px;height:32px;border-radius:5px;border:1px solid #8a94a6;padding:0}
 .split-custom{display:flex;align-items:center;gap:6px;font-size:12px;color:#c9d3e4}
 .split-custom input[type=color]{width:34px;height:24px;border:none;background:none;padding:0;cursor:pointer}
