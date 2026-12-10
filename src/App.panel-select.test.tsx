@@ -105,7 +105,7 @@ describe('panel selection under cover images', () => {
     await act(async () => {
       imageGroup?.dispatchEvent(pointer('pointerdown', 200, 500, true));
     });
-    const mergeButtons = [...el.querySelectorAll('button')].filter((b) => b.textContent?.includes('と結合'));
+    const mergeButtons = [...el.querySelectorAll('.inspector button')].filter((b) => b.textContent?.includes('と結合'));
     expect(mergeButtons.length).toBe(1);
     expect(el.textContent).toContain('コマを選択しました（Alt+クリック）');
   });
