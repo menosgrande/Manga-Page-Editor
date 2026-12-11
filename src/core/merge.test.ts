@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPanelTopology, mergeTopologyEdge, panelNeighbors, topologyToPanels, validatePanelTopology } from './topology';
-import { applyPresetToPage, PANEL_PRESETS, presetPanels, readingOrderPanels } from './presets';
+import { applyPresetToPage, PANEL_PRESETS, presetPanels, readingOrderPanels, suggestPresetImageAssignments } from './presets';
 import { coversBounds, panelBounds, remapImagesForPanelChange } from './image-placement';
 import type { ImageItem, PageData } from './types';
 
@@ -146,7 +146,8 @@ describe('cover maintenance', () => {
       id: 'img', assetId: 'a', name: 'x.png', x: 100, y: 0, width: 600, height: 450,
       rotation: 0, panelId: order[0].id, opacity: 1, coverMode: true,
     }];
-    const applied = applyPresetToPage(page, presetByName('斜め3分割'), createId);
+    const preset = presetByName('斜め3分割');
+    const applied = applyPresetToPage(page, preset, createId, suggestPresetImageAssignments(page, preset));
     const target = readingOrderPanels(applied.panels)[0];
     const image = applied.images[0];
     expect(image.panelId).toBe(target.id);
