@@ -291,4 +291,26 @@ describe('composite editing operations', () => {
     expect(restoredSvg?.querySelectorAll('image')).toHaveLength(2);
     expect(el.querySelector('.statusbar')?.textContent).toContain('読み込みました');
   });
+
+  it('changes page size through the toolbar and supports undo and redo', async () => {
+    const el = await renderApp();
+    const svg = el.querySelector<SVGSVGElement>('svg.page-svg');
+    const sizeSelect = el.querySelector<HTMLSelectElement>('select[aria-label="ページサイズ"]');
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 800 1131');
+    expect(sizeSelect?.value).toBe('800x1131');
+
+    await act(async () => {
+      sizeSelect!.value = '1131x800';
+      sizeSelect!.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 1131 800');
+    expect(el.querySelector('.statusbar')?.textContent).toContain('ページサイズを変更しました');
+
+    await clickButton(el, (button) => button.title === '元に戻す', 'undo page resize');
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 800 1131');
+
+    await clickButton(el, (button) => button.title === 'やり直す', 'redo page resize');
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 1131 800');
+  });
+
 });
