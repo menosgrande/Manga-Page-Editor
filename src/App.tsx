@@ -5,7 +5,7 @@ import { buildPanelTopology, mergeTopologyEdge, moveTopologyBoundary, panelNeigh
 import { bubbleDoubleFramePath, bubbleOutlinePath, defaultTailMetrics, effectiveTailLength, tailPointForLength, tailTip } from './core/bubbles';
 import { FONT_OPTIONS, glyphFontFamily } from './core/fonts';
 import { effectiveZ, layerEntries, movedZ } from './core/layers';
-import { DEFAULT_PANEL_BORDER, normalizeProject, normalizeProjectWithReport, PANEL_BORDER_WIDTH_OPTIONS, PANEL_GUTTER_OPTIONS, replaceImageAsset, splitPanelImagePlacements } from './core/project';
+import { DEFAULT_PANEL_BORDER, normalizeProject, normalizeProjectWithReport, PANEL_BORDER_WIDTH_OPTIONS, replaceImageAsset, splitPanelImagePlacements } from './core/project';
 import { fitBubbleToText, bubbleTextBox, requiredBubbleExtent, layoutBubbleText } from './core/text-layout';
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
 import { alignSprite, clampPan, containFit, coverFit, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, snapSprite, spritePlacement, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
@@ -19,7 +19,7 @@ const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0
 type Tool = 'select'|'split'|'image'|'bubble'|'text';
 const BUBBLE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M14 3c6 0 11 4.2 11 9.4S20 21.8 14 21.8c-1.2 0-2.4-.2-3.5-.5L5 25l1.2-4.6C4 18.6 3 15.7 3 12.4 3 7.2 8 3 14 3z" fill="white" stroke="#17191d" stroke-width="1.6"/></svg>')}") 6 6, crosshair`;
 type HistoryEntry = { kind:'page'; pageId:string; page:PageData } | { kind:'structure'; pages:PageData[]; currentPageId:string };
-const initialPage: PageData = { id:'page-1', page:{width:PAGE_W,height:PAGE_H,background:'transparent',panelBorder:{...DEFAULT_PANEL_BORDER}}, panels:[initialPanel], images:[], bubbles:[], topology:buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology };
+const initialPage: PageData = { id:'page-1', page:{width:PAGE_W,height:PAGE_H,background:'transparent',panelBorder:{...DEFAULT_PANEL_BORDER,gutter:12}}, panels:[initialPanel], images:[], bubbles:[], topology:buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology };
 
 const SPLIT_COLORS:[string,string][]=[['#ffffff','白'],['#000000','黒'],['#808080','グレー'],['#d84e55','赤'],['#3fa7ff','青'],['#3fbf72','緑'],['#ffd23f','黄'],['#ff8c42','橙']];
 // Light frame colors (the white default) disappear on the transparent
@@ -513,6 +513,7 @@ export default function App() {
   const [leftTab,setLeftTab] = useState<'presets'|'pages'|'layers'|null>('layers');
   const [pagePaneOpen,setPagePaneOpen] = useState(false);
   const [presetModalOpen,setPresetModalOpen] = useState(false);
+  const [lastGutter,setLastGutter] = useState(12);
   useEffect(()=>{const el=canvasScrollRef.current;if(!el)return;const wrap=el.querySelector('.page-wrap') as HTMLElement|null;if(!wrap)return;el.scrollLeft=Math.max(0,(wrap.offsetWidth-el.clientWidth)/2);el.scrollTop=Math.max(0,(wrap.offsetHeight-el.clientHeight)/2);},[leftTab]);
   const presetOpen = leftTab==='presets';
   useEffect(()=>{if(selected||selectedPanelId)setPagePaneOpen(false);},[selected,selectedPanelId]);
@@ -742,17 +743,19 @@ export default function App() {
         </aside>
         {leftTab&&<aside key={leftTab} className="left-panel">
           <div className="left-panel-head"><span>{leftTab==='presets'?'コマ割り':leftTab==='pages'?'ページ':leftTab==='layers'?'レイヤー':''}</span><button className="mini-button" aria-label="パネルを閉じる" onClick={()=>setLeftTab(null)}>×</button></div>
-          {leftTab==='presets'&&<div className="panel-settings"><section className="property-section"><label>塗りつぶし</label><div className="pane-color-rows">
-          <SplitButton label="仕切り線・余白の色" description="ページ全体の地色です。コマとコマの間（コマ間隔）や、コマが覆っていない部分に見えます。「透明」にするとPNG出力でも透明になります。" value={background} noneValue="transparent" noneLabel="透明" open={openSplit==='mat'} onToggle={()=>setOpenSplit(openSplit==='mat'?null:'mat')} onChange={value=>{updateBackground(value);setOpenSplit(null);}}/>
-          <SplitButton label="コマの中の色（全コマ共通）" description="各コマの内側、画像の後ろに敷く色です。「なし」だと余白の色（または透明）が透けて見えます。1つのコマだけ変えたい場合は、そのコマを選択してください。" value={panelBorder.fill} noneValue="none" noneLabel="なし（余白が透ける）" open={openSplit==='fill'} onToggle={()=>setOpenSplit(openSplit==='fill'?null:'fill')} onChange={value=>{updatePageBorder({fill:value});setOpenSplit(null);}}/>
-          <SplitButton label="枠線の色（全コマ共通）" description="全コマ共通の枠線の色です。1つのコマだけ変えたい場合は、そのコマを選択してください。" value={panelBorder.color} open={openSplit==='frame'} onToggle={()=>setOpenSplit(openSplit==='frame'?null:'frame')} onChange={value=>{updatePageBorder({color:value});setOpenSplit(null);}}/>
+          {leftTab==='presets'&&<div className="panel-settings">
+        <section className="property-section"><label>コマ間</label><div className="pane-color-rows">
+          <div className={gutter===0?'dimmed':undefined}><SplitButton label="コマ間の色" description="コマとコマの間の帯と、ページ余白の色です。コマの中には塗られません。「透明」にするとPNG出力でも透明になります。" value={background} noneValue="transparent" noneLabel="透明" open={openSplit==='mat'} onToggle={()=>setOpenSplit(openSplit==='mat'?null:'mat')} onChange={value=>{updateBackground(value);setOpenSplit(null);}}/></div>
+          <div className="field-row"><label>コマ間の幅</label><NumberField ariaLabel="コマ間の幅" min={1} max={100} step={1} value={gutter===0?lastGutter:gutter} disabled={gutter===0} onCommit={v=>{setLastGutter(v);changeGutter(v);}}/><span className="unit">px</span><button className={gutter===0?'mini-button toggle-on':'mini-button'} aria-pressed={gutter===0} onClick={()=>{if(gutter===0)changeGutter(lastGutter);else{setLastGutter(gutter);changeGutter(0);}}}>なし</button></div>
         </div></section>
-        <section className="property-section"><label>線</label>
-          <div className="field-row"><label>枠線の太さ</label><select aria-label="コマ枠線の太さ" value={panelBorder.width} onChange={e=>updatePageBorder({width:Number(e.target.value)})}>{PANEL_BORDER_WIDTH_OPTIONS.map(w=><option key={w} value={w}>{w+'px'}</option>)}</select></div>
-          {gutter===0&&<div className="field-row"><label>外枠の太さ</label><select aria-label="外枠の太さ" value={panelBorder.outerWidth} onChange={e=>updatePageBorder({outerWidth:Number(e.target.value)})}>{PANEL_BORDER_WIDTH_OPTIONS.map(w=><option key={w} value={w}>{w+'px'}</option>)}</select></div>}
-          <label className="check-row"><input type="checkbox" checked={panelBorder.visible} onChange={e=>updatePageBorder({visible:e.target.checked})}/> 枠線を表示</label>
-          <div className="field-row"><label>コマ間隔</label><select aria-label="コマ間隔" value={gutter} onChange={e=>changeGutter(Number(e.target.value))}>{PANEL_GUTTER_OPTIONS.map(g=><option key={g} value={g}>{g+'px'}</option>)}</select></div>
-        </section>
+        <section className="property-section"><label>枠線</label><div className="pane-color-rows">
+          <div className={!panelBorder.visible?'dimmed':undefined}><SplitButton label="枠線の色（全コマ共通）" description="全コマ共通の枠線の色です。1つのコマだけ変えたい場合は、そのコマを選択してください。" value={panelBorder.color} open={openSplit==='frame'} onToggle={()=>setOpenSplit(openSplit==='frame'?null:'frame')} onChange={value=>{updatePageBorder({color:value});setOpenSplit(null);}}/></div>
+          <div className="field-row"><label>枠線の太さ</label><NumberField ariaLabel="コマ枠線の太さ" min={1} max={50} step={1} value={panelBorder.width} disabled={!panelBorder.visible} onCommit={v=>updatePageBorder({width:v})}/><span className="unit">px</span><button className={!panelBorder.visible?'mini-button toggle-on':'mini-button'} aria-pressed={!panelBorder.visible} onClick={()=>updatePageBorder({visible:!panelBorder.visible})}>なし</button></div>
+          {gutter===0&&<div className="field-row"><label>外枠の太さ</label><NumberField ariaLabel="外枠の太さ" min={1} max={50} step={1} value={panelBorder.outerWidth} onCommit={v=>updatePageBorder({outerWidth:v})}/><span className="unit">px</span></div>}
+        </div></section>
+        <section className="property-section"><label>コマ内</label><div className="pane-color-rows">
+          <SplitButton label="コマ内の背景色（全コマ共通）" description="各コマの内側、画像の後ろに敷く色です。「なし」だと透明になります。1つのコマだけ変えたい場合は、そのコマを選択してください。" value={panelBorder.fill} noneValue="none" noneLabel="なし（透明）" open={openSplit==='fill'} onToggle={()=>setOpenSplit(openSplit==='fill'?null:'fill')} onChange={value=>{updatePageBorder({fill:value});setOpenSplit(null);}}/>
+        </div></section>
         <section className="property-section"><button className="action-button preset-open" onClick={()=>setPresetModalOpen(true)}>プリセットから作り直す</button><p className="hint">現在のコマ割り全体を置き換えます</p></section></div>}{leftTab==='pages'&&<div className="pages-tab"><div className="pages-tab-head"><span className="crumb">ページ {String(currentPageIndex+1).padStart(2,'0')} / {pages.length}</span><span className="canvas-meta">{pageSize.width} × {pageSize.height} px</span></div><div className="page-list">{pages.map((pg,i)=>(<button key={pg.id} className={pg.id===currentPageId?'page-thumb active':'page-thumb'} onClick={()=>switchPage(pg.id)} aria-label={`ページ${i+1}へ移動`}><svg viewBox={`0 0 ${pg.page.width} ${pg.page.height}`} className="page-thumb-svg" aria-hidden="true"><rect width={pg.page.width} height={pg.page.height} fill={pg.page.background==='transparent'?'#ffffff':pg.page.background}/>{pg.panels.map(panel=><path key={panel.id} d={pointsToPath(pg.topology&&(pg.page.panelBorder?.gutter??0)>0?panelDisplayPolygon(pg.topology,panel.id,pg.page.panelBorder!.gutter):panel.points)} fill="#dfe6ee" stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/100}/>)}{pg.images.filter(image=>!image.hidden).map(image=><rect key={image.id} x={image.x} y={image.y} width={image.width} height={image.height} fill="#7fb2e5" opacity={.75}/>)}{pg.bubbles.filter(bubble=>!bubble.hidden).map(bubble=><ellipse key={bubble.id} cx={bubble.x+bubble.width/2} cy={bubble.y+bubble.height/2} rx={bubble.width/2} ry={bubble.height/2} fill="#ffffff" stroke="#3a414c"/>)}</svg><span>{i+1}</span></button>))}</div><div className="page-strip-actions"><button onClick={addPage}>ページ追加</button><button onClick={duplicateCurrentPage}>複製</button><button onClick={deleteCurrentPage} disabled={pages.length<=1} className={confirmDeletePageId===currentPageId?'danger-arm':undefined}>{confirmDeletePageId===currentPageId?'本当に削除？':'削除'}</button><button onClick={()=>moveCurrentPage(-1)} disabled={currentPageIndex===0} aria-label="ページを前へ">←</button><button onClick={()=>moveCurrentPage(1)} disabled={currentPageIndex===pages.length-1} aria-label="ページを後へ">→</button></div></div>}
           {leftTab==='layers'&&<><div className="layers-add"><button className={tool==='image'?'action-button layers-add-main armed':'action-button layers-add-main'} onClick={()=>{if(selectedPanelId){pendingPanelIdRef.current=selectedPanelId;imageRef.current?.click();}else{setTool('image');setNotice('画像を入れるコマをクリックしてください');}}}><ImagePlus size={15}/> 画像を追加</button></div><section className="property-section layers-section">{groupingId&&<p className="hint">グループにする相手のレイヤー名を押してください</p>}<div className="layer-list">{(()=>{
           const frontToBack=[...layers].reverse();
@@ -811,12 +814,12 @@ export default function App() {
   </div>;
 }
 function Tool({active,icon,label,title,onClick}:{active:boolean;icon:ReactNode;label:string;title?:string;onClick:()=>void}){return <button className={`rail-tool ${active?'active':''}`} title={title} onClick={onClick}>{icon}<span>{label}</span></button>;}
-function NumberField({value,onCommit,min,max,step}:{value:number;onCommit:(value:number)=>void;min?:number;max?:number;step?:number}){
+function NumberField({value,onCommit,min,max,step,ariaLabel,disabled}:{value:number;onCommit:(value:number)=>void;min?:number;max?:number;step?:number;ariaLabel?:string;disabled?:boolean}){
   const [draft,setDraft]=useState<string|null>(null);
   // Round through the step grid so float artifacts (1.5499999…) never
   // reach the field or the stored value.
   const decimals=step&&step<1?Math.min(6,Math.ceil(-Math.log10(step))):0;
   const clean=(n:number)=>{const rounded=step?Math.round(n/step)*step:n;return Number(rounded.toFixed(decimals));};
   const commit=()=>{if(draft===null)return;const parsed=Number(draft);setDraft(null);if(!Number.isFinite(parsed))return;const clamped=Math.max(min??-Infinity,Math.min(max??Infinity,parsed));onCommit(clean(clamped));};
-  return <input type="number" min={min} max={max} step={step} value={draft??String(clean(value))} onFocus={e=>{setDraft(String(clean(value)));e.currentTarget.select();}} onChange={e=>setDraft(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter'){commit();e.currentTarget.blur();}if(e.key==='Escape'){setDraft(null);e.currentTarget.blur();}}}/>;
+  return <input type="number" aria-label={ariaLabel} disabled={disabled} min={min} max={max} step={step} value={draft??String(clean(value))} onFocus={e=>{setDraft(String(clean(value)));e.currentTarget.select();}} onChange={e=>setDraft(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter'){commit();e.currentTarget.blur();}if(e.key==='Escape'){setDraft(null);e.currentTarget.blur();}}}/>;
 }

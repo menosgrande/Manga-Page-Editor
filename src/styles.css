@@ -287,3 +287,7 @@ details.property-section:not([open])>summary{margin-bottom:0}
 }
 .preset-modal .preset-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
 .layer-group-head.active-parent{box-shadow:inset 2px 0 0 #4a6076;color:#aeb9c9}
+.panel-settings .dimmed{opacity:.45}
+.panel-settings .unit{font-size:11px;color:#8b95a7}
+.panel-settings .toggle-on{background:#2b3a52;color:#dbe7f5;border-color:#3fa7ff}
+.panel-settings .field-row input[type=number]{width:64px}

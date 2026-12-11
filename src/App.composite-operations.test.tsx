@@ -161,6 +161,10 @@ describe('composite editing operations', () => {
     const svg = el.querySelector<SVGSVGElement>('svg.page-svg');
     expect(svg).toBeTruthy();
 
+    // Shared-edge rendering (panel-edge lines) applies with no gutter.
+    await clickButton(el, (button) => button.getAttribute('aria-label') === 'タブ コマ割り', 'panel tab');
+    const noneButtons = [...el.querySelectorAll('.panel-settings button')].filter((b) => b.textContent === 'なし');
+    await act(async () => { (noneButtons[0] as HTMLButtonElement).click(); });
     await clickTool(el, 'コマ分割');
     await act(async () => svg?.dispatchEvent(pointer('pointerdown', 400, 100)));
     await act(async () => svg?.dispatchEvent(pointer('pointerup', 400, 1000)));

@@ -96,11 +96,11 @@ describe('panel appearance (gutters, fill, frame)', () => {
     expect(frames[0].getAttribute('stroke')).toBe('#000000');
     const panelTab = el.querySelector('button[aria-label="タブ コマ割り"]') as HTMLButtonElement | null;
     await act(async () => { panelTab!.click(); });
-    expect(el.querySelector('select[aria-label="コマ間隔"]')).toBeTruthy();
+    expect(el.querySelector('input[aria-label="コマ間の幅"]')).toBeTruthy();
     // The area outside the frames (the mat) is white, not the panel interior.
     const mat = svg?.querySelector('rect.page-mat');
     expect(mat?.getAttribute('fill')).toBe('#ffffff');
-    const matButton = el.querySelector('button[aria-label="仕切り線・余白の色"]') as HTMLButtonElement | null;
+    const matButton = el.querySelector('button[aria-label="コマ間の色"]') as HTMLButtonElement | null;
     expect(matButton).toBeTruthy();
     await act(async () => {
       matButton!.click();
@@ -164,7 +164,7 @@ describe('property pane', () => {
     });
     expect(el.querySelector('.property-pane')?.textContent).toContain('ページ設定');
     expect(el.querySelector('.property-pane')?.textContent).toContain('ページ寸法');
-    expect(el.querySelector('button[aria-label="仕切り線・余白の色"]')).toBeNull();
+    expect(el.querySelector('button[aria-label="コマ間の色"]')).toBeNull();
     // Creating a bubble switches the pane to bubble properties.
     const svg = el.querySelector('svg.page-svg');
     await clickTool('吹き出し');
@@ -191,7 +191,7 @@ describe('property pane', () => {
     expect(mask?.querySelectorAll('path').length).toBeGreaterThan(0);
     const tab = el.querySelector('button[aria-label="タブ コマ割り"]') as HTMLButtonElement | null;
     await act(async () => { tab?.click(); });
-    const matButton = el.querySelector('button[aria-label="仕切り線・余白の色"]') as HTMLButtonElement | null;
+    const matButton = el.querySelector('button[aria-label="コマ間の色"]') as HTMLButtonElement | null;
     await act(async () => { matButton?.click(); });
     const blackSwatch = el.querySelector('.split-popover button[aria-label="黒"]') as HTMLButtonElement | null;
     await act(async () => { blackSwatch?.click(); });
