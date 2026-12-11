@@ -94,13 +94,13 @@ describe('panel appearance (gutters, fill, frame)', () => {
     expect(frames.length).toBe(2);
     expect(frames[0].getAttribute('d')).toContain('M 12 12');
     expect(frames[0].getAttribute('stroke')).toBe('#000000');
-    const pageSettings = el.querySelector('button[aria-label="ページ設定"]') as HTMLButtonElement | null;
-    await act(async () => { pageSettings!.click(); });
+    const panelTab = el.querySelector('button[aria-label="タブ コマ割り"]') as HTMLButtonElement | null;
+    await act(async () => { panelTab!.click(); });
     expect(el.querySelector('select[aria-label="コマ間隔"]')).toBeTruthy();
     // The area outside the frames (the mat) is white, not the panel interior.
     const mat = svg?.querySelector('rect.page-mat');
     expect(mat?.getAttribute('fill')).toBe('#ffffff');
-    const matButton = el.querySelector('button[aria-label="余白の色（コマの外）"]') as HTMLButtonElement | null;
+    const matButton = el.querySelector('button[aria-label="仕切り線の色（余白）"]') as HTMLButtonElement | null;
     expect(matButton).toBeTruthy();
     await act(async () => {
       matButton!.click();
@@ -163,7 +163,8 @@ describe('property pane', () => {
       (el.querySelector('button[aria-label="ページ設定"]') as HTMLButtonElement).click();
     });
     expect(el.querySelector('.property-pane')?.textContent).toContain('ページ設定');
-    expect(el.querySelector('button[aria-label="余白の色（コマの外）"]')).toBeTruthy();
+    expect(el.querySelector('.property-pane')?.textContent).toContain('ページ寸法');
+    expect(el.querySelector('button[aria-label="仕切り線の色（余白）"]')).toBeNull();
     // Creating a bubble switches the pane to bubble properties.
     const svg = el.querySelector('svg.page-svg');
     await clickTool('吹き出し');
