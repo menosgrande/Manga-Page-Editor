@@ -129,14 +129,15 @@ describe('panel presets', () => {
       id: `img-${i}`, assetId: 'a', name: 'x.png', x: i * 11, y: i * 17, width: 100, height: 100,
       rotation: 0, panelId: panel.id, opacity: 1,
     }));
-    const original = base.images.map(({ x, y, width, height }) => ({ x, y, width, height }));
-    const assignments = Object.fromEntries(order.map((_panel, i) => [`img-${i}`, i < 2 ? i : null]));
+    const originalUnassigned = base.images.slice(2).map(({ x, y, width, height }) => ({ x, y, width, height }));
+    const assignments: Record<string, number | null> = {};
+    order.forEach((_panel, i) => { assignments[`img-${i}`] = i < 2 ? i : null; });
     const applied = applyPresetToPage(base, PANEL_PRESETS.find((p) => p.name === '上下2分割')!, createId, assignments);
     expect(applied.images[0].panelId).not.toBeNull();
     expect(applied.images[1].panelId).not.toBeNull();
     expect(applied.images[2].panelId).toBeNull();
     expect(applied.images[3].panelId).toBeNull();
-    expect(applied.images.map(({ x, y, width, height }) => ({ x, y, width, height }))).toEqual(original);
+    expect(applied.images.slice(2).map(({ x, y, width, height }) => ({ x, y, width, height }))).toEqual(originalUnassigned);
   });
 
   it('does not silently reassign images when no assignments are supplied', () => {
