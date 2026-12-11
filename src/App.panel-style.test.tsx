@@ -182,4 +182,21 @@ describe('property pane', () => {
     });
     expect(el.querySelector('.property-pane')).toBeNull();
   });
+
+  it('paints the mat color only outside panels, not inside them', async () => {
+    const el = await renderApp();
+    const svg = el.querySelector('svg.page-svg');
+    const mask = svg?.querySelector('mask#mat-mask');
+    expect(mask).toBeTruthy();
+    expect(mask?.querySelectorAll('path').length).toBeGreaterThan(0);
+    const tab = el.querySelector('button[aria-label="タブ コマ割り"]') as HTMLButtonElement | null;
+    await act(async () => { tab?.click(); });
+    const matButton = el.querySelector('button[aria-label="仕切り線・余白の色"]') as HTMLButtonElement | null;
+    await act(async () => { matButton?.click(); });
+    const blackSwatch = el.querySelector('.split-popover button[aria-label="黒"]') as HTMLButtonElement | null;
+    await act(async () => { blackSwatch?.click(); });
+    const mat = svg?.querySelector('rect.page-mat');
+    expect(mat?.getAttribute('fill')).toBe('#000000');
+    expect(mat?.getAttribute('mask')).toBe('url(#mat-mask)');
+  });
 });
