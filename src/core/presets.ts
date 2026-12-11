@@ -177,16 +177,38 @@ export function presetPanels(
   }));
 }
 
+/** Per-image destination in the new preset's reading-order list; null means unclip. */
+export type PresetImageAssignments = Record<string, number | null>;
+
 /**
- * Applies a preset to a page: replaces the panel layout and topology,
- * moves each clipped image to the panel with the same reading-order
- * index in the new layout (re-covering it if it covered its old panel),
- * and unclips images that have no counterpart. Bubbles stay put.
+ * Suggests the former reading-order mapping for the confirmation UI.
+ * The result is only a proposal: callers must pass the user's reviewed
+ * assignments to applyPresetToPage.
+ */
+export function suggestPresetImageAssignments(
+  page: PageData,
+  preset: PanelPreset,
+): PresetImageAssignments {
+  const oldOrder = readingOrderPanels(page.panels);
+  return Object.fromEntries(page.images
+    .filter((image) => image.panelId !== null)
+    .map((image) => {
+      const oldIndex = oldOrder.findIndex((panel) => panel.id === image.panelId);
+      return [image.id, oldIndex >= 0 && oldIndex < preset.panels.length ? oldIndex : null];
+    }));
+}
+
+/**
+ * Applies a preset to a page using explicit per-image destinations.
+ * A destination is an index in the new layout's reading-order list;
+ * null (or a missing assignment) leaves the image at its current
+ * coordinates and removes its panel clipping. Bubbles stay put.
  */
 export function applyPresetToPage(
   page: PageData,
   preset: PanelPreset,
   createId: () => string,
+  imageAssignments: PresetImageAssignments = {},
 ): PageData {
   const size = { width: page.page.width, height: page.page.height };
   const panels = presetPanels(preset, size, createId);
@@ -195,7 +217,6 @@ export function applyPresetToPage(
   if (errors.length) {
     throw new Error(`プリセット「${preset.name}」を適用できませんでした`);
   }
-  const oldOrder = readingOrderPanels(page.panels);
   const newOrder = readingOrderPanels(panels);
   const gutter = page.page.panelBorder?.gutter ?? 0;
   const oldTopology = gutter > 0 ? (page.topology ?? buildPanelTopology(page.panels, size).topology) : undefined;
@@ -204,8 +225,8 @@ export function applyPresetToPage(
 
   const images = page.images.map((image) => {
     if (!image.panelId) return image;
-    const oldIndex = oldOrder.findIndex((panel) => panel.id === image.panelId);
-    const target = oldIndex >= 0 ? newOrder[oldIndex] : undefined;
+    const targetIndex = imageAssignments[image.id];
+    const target = targetIndex === null || targetIndex === undefined ? undefined : newOrder[targetIndex];
     if (!target) return { ...image, panelId: null };
     const oldBounds = oldBoundsByPanel.get(image.panelId);
     const newBounds = gutter > 0 ? panelDisplayBounds(topology, target.id, gutter) : panelBounds(target.points);
