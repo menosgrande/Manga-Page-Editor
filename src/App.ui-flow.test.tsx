@@ -75,7 +75,7 @@ describe('ui navigation flow', () => {
     const railButtons = [...el.querySelectorAll('.left-rail button')].map(
       (b) => b.getAttribute('aria-label') ?? b.textContent?.trim(),
     );
-    expect(railButtons.slice(0, 4)).toEqual(['タブ レイヤー', 'タブ コマ割り', 'タブ ページ', 'ページ設定']);
+    expect(railButtons.slice(0, 3)).toEqual(['タブ レイヤー', 'タブ コマ割り', 'タブ ページ']);
     // Layers is the home tab: panel open, image-add entry inside it.
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
     expect(buttonByLabel(el, '画像を追加')).toBeTruthy();
@@ -118,10 +118,11 @@ describe('ui navigation flow', () => {
     expect(el.querySelector('.property-pane')).toBeNull();
   });
 
-  it('does not let the page-settings pane linger after selecting an element', async () => {
+  it('keeps page dimensions in the pages tab, not the property pane', async () => {
     const el = await renderApp();
-    await click(buttonByLabel(el, 'ページ設定'));
-    expect(el.querySelector('.property-pane')?.textContent).toContain('ページ寸法');
+    await click(buttonByLabel(el, 'タブ ページ'));
+    expect(el.querySelector('.property-pane')).toBeNull();
+    expect(el.querySelector('.left-panel')?.textContent).toContain('ページ寸法');
     const svg = el.querySelector('svg.page-svg');
     await click(buttonByLabel(el, '吹き出し'));
     await act(async () => {
@@ -154,7 +155,7 @@ describe('ui navigation flow', () => {
     });
     expect(el.querySelector('.export-menu')).toBeNull();
     // The scale is not duplicated in page settings.
-    await click(buttonByLabel(el, 'ページ設定'));
+    await click(buttonByLabel(el, 'タブ ページ'));
     expect(el.querySelector('select[aria-label="PNG出力倍率"]')).toBeNull();
   });
 });

@@ -158,12 +158,12 @@ describe('property pane', () => {
     expect(el.querySelector('.property-pane')).toBeNull();
     expect(el.querySelector('.context-bar')).toBeNull();
     expect(el.querySelector('header')?.textContent).not.toContain('コマ間隔');
-    // Page settings open the pane from the left rail.
+    // Page dimensions live in the pages tab; no pane without a selection.
     await act(async () => {
-      (el.querySelector('button[aria-label="ページ設定"]') as HTMLButtonElement).click();
+      (el.querySelector('button[aria-label="タブ ページ"]') as HTMLButtonElement).click();
     });
-    expect(el.querySelector('.property-pane')?.textContent).toContain('ページ設定');
-    expect(el.querySelector('.property-pane')?.textContent).toContain('ページ寸法');
+    expect(el.querySelector('.property-pane')).toBeNull();
+    expect(el.querySelector('.left-panel')?.textContent).toContain('ページ寸法');
     expect(el.querySelector('button[aria-label="コマ間の色"]')).toBeNull();
     // Creating a bubble switches the pane to bubble properties.
     const svg = el.querySelector('svg.page-svg');

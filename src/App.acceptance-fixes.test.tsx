@@ -86,8 +86,9 @@ describe('acceptance fixes 2026-12-11', () => {
     // Property pane stays hidden until something is selected or page
     // settings are opened from the left rail.
     expect(el.querySelector('.property-pane')).toBeNull();
-    await clickButton('ページ設定');
-    expect(el.querySelector('.property-pane')).toBeTruthy();
+    await clickButton('タブ ページ');
+    expect(el.querySelector('.property-pane')).toBeNull();
+    expect(el.querySelector('select[aria-label="ページサイズ"]')).toBeTruthy();
     await clickButton('タブ コマ割り');
     const mat = el.querySelector('button[aria-label="コマ間の色"]');
     const fill = el.querySelector('button[aria-label="コマ内の背景色（全コマ共通）"]');
@@ -105,7 +106,7 @@ describe('acceptance fixes 2026-12-11', () => {
   it('refits zoom when undoing a page-size change', async () => {
     const el = await renderApp();
     const zoomText = () => el.querySelector('[aria-label="ズーム倍率"]')?.textContent ?? '';
-    await clickButton('ページ設定');
+    await clickButton('タブ ページ');
     const sizeSelect = el.querySelector('select[aria-label="ページサイズ"]') as HTMLSelectElement;
     await act(async () => {
       sizeSelect.value = '1131x800';

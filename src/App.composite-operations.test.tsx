@@ -299,7 +299,7 @@ describe('composite editing operations', () => {
   it('changes page size through the page settings pane and supports undo and redo', async () => {
     const el = await renderApp();
     const svg = el.querySelector<SVGSVGElement>('svg.page-svg');
-    await clickButton(el, (button) => button.getAttribute('aria-label') === 'ページ設定', 'open page settings');
+    await clickButton(el, (button) => button.getAttribute('aria-label') === 'タブ ページ', 'open pages tab');
     const sizeSelect = el.querySelector<HTMLSelectElement>('select[aria-label="ページサイズ"]');
     expect(svg?.getAttribute('viewBox')).toBe('0 0 800 1131');
     expect(sizeSelect?.value).toBe('800x1131');
