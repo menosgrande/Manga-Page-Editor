@@ -40,8 +40,7 @@ function SplitButton({label,displayLabel,circle,description,value,noneValue,none
     <button type="button" className={circle?'split-button split-circle':'split-button'} aria-label={label} title={description} aria-expanded={open} onClick={onToggle}><span className="split-swatch" style={isNone?undefined:{background:value}}>''</span>{circle?'':displayLabel??label}{circle?'':<span className="split-caret">▾</span>}</button>
     {open&&<span className="split-popover">
       {description&&<span className="split-description">{description}</span>}
-      <span className="split-grid">{noneLabel&&<button type="button" className="split-color split-none-swatch" aria-label={noneLabel} title={noneLabel} onClick={()=>onChange(noneValue!)}></button>}{SPLIT_COLORS.map(([hex,name])=><button key={hex} type="button" className="split-color" aria-label={name} style={{background:hex}} onClick={()=>onChange(hex)}/>)}</span>
-      <label className="split-custom">カスタム<input type="color" aria-label={label+'のカスタム色'} value={isNone?'#ffffff':value} onChange={e=>onChange(e.target.value)}/></label>
+      <span className="split-grid">{noneLabel&&<button type="button" className="split-color split-none-swatch" aria-label={noneLabel} title={noneLabel} onClick={()=>onChange(noneValue!)}></button>}{SPLIT_COLORS.map(([hex,name])=><button key={hex} type="button" className="split-color" aria-label={name} style={{background:hex}} onClick={()=>onChange(hex)}/>)}<label className="split-custom" title="カスタム色"><span className="rainbow-plus">+</span><input type="color" aria-label={label+'のカスタム色'} value={isNone?'#ffffff':value} onChange={e=>onChange(e.target.value)}/></label></span>
     </span>}
   </span>;
 }
@@ -728,7 +727,6 @@ export default function App() {
           <button className={leftTab==='pages'?'left-tab active':'left-tab'} aria-label="タブ ページ" title="ページ" onClick={()=>setLeftTab(leftTab==='pages'?null:'pages')}><Files size={18}/><span>ページ</span></button>
           <div className="rail-divider"/>
           <Tool active={tool==='select'} icon={<MousePointer2/>} label="選択" title="選択 (V)" onClick={()=>setTool('select')}/>
-          <Tool active={tool==='split'} icon={<Scissors/>} label="コマ分割" title="コマ分割 (C)" onClick={()=>setTool('split')}/>
           <Tool active={tool==='bubble'} icon={<MessageCircle/>} label="吹き出し" title="吹き出し (B)" onClick={()=>{setTool('bubble');setNotice('クリックした位置に吹き出しを作成します');}}/>
           <Tool active={tool==='text'} icon={<Type/>} label="テキスト" title="テキスト (T)" onClick={()=>{setTool('text');setNotice('クリックした位置にテキストを作成します');}}/>
           <div className="rail-spacer"/>
@@ -739,6 +737,7 @@ export default function App() {
         {leftTab&&<aside key={leftTab} className="left-panel">
           <div className="left-panel-head"><span>{leftTab==='presets'?'コマ割り':leftTab==='pages'?'ページ':leftTab==='layers'?'レイヤー':''}</span><button className="mini-button" aria-label="パネルを閉じる" onClick={()=>setLeftTab(null)}>×</button></div>
           {leftTab==='presets'&&<div className="panel-settings">
+        <section className="property-section"><button className={tool==='split'?'action-button toggle-on':'action-button'} aria-label="コマ分割" aria-pressed={tool==='split'} title="コマ分割 (C)" onClick={()=>setTool(tool==='split'?'select':'split')}><Scissors size={15}/> コマ分割</button><p className="hint">コマの上をドラッグすると、その線で分割します</p></section>
         <section className="property-section"><label>コマ間</label><div className="setting-row">
           <div className={gutter===0?'dimmed':undefined}><SplitButton label="コマ間の色" circle description="コマとコマの間の帯と、ページ余白の色です。コマの中には塗られません。「透明」にするとPNG出力でも透明になります。" value={background} noneValue="transparent" noneLabel="透明" open={openSplit==='mat'} onToggle={()=>setOpenSplit(openSplit==='mat'?null:'mat')} onChange={value=>{updateBackground(value);setOpenSplit(null);}}/></div>
           <div className="size-field"><NumberField ariaLabel="コマ間の幅" suggestions={[0,2,4,6,8,10,12,16,20,24]} min={0} max={100} step={1} value={gutter} onCommit={v=>changeGutter(v)}/><span className="unit">px</span></div>

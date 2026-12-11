@@ -71,6 +71,7 @@ describe('drag release', () => {
     };
 
     // Split the page vertically so a draggable (non-fixed) boundary exists.
+    await clickTool('タブ コマ割り');
     await clickTool('コマ分割');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 100));
