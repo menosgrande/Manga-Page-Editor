@@ -83,4 +83,24 @@ describe('left tab sidebar', () => {
     expect(el.querySelector('.statusbar')?.textContent).toContain('コマに配置しました');
     expect(el.querySelectorAll('svg.page-svg image').length).toBeGreaterThanOrEqual(1);
   });
+
+  it('marks the owning panel group subtly when its image is selected', async () => {
+    const el = await renderApp();
+    const svg = el.querySelector('svg.page-svg');
+    await act(async () => {
+      svg?.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 500, button: 0 }));
+    });
+    await clickLabel(el, '素材 test.png を配置');
+    const head = el.querySelector('.layer-group-head');
+    // Image is selected: group head is only a parent hint, not selected.
+    expect(head?.classList.contains('active-parent')).toBe(true);
+    expect(head?.classList.contains('selected')).toBe(false);
+    expect(el.querySelector('.layer-row.selected')).toBeTruthy();
+    // Selecting the panel itself switches to the strong selected style.
+    await act(async () => {
+      head?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    expect(head?.classList.contains('selected')).toBe(true);
+    expect(head?.classList.contains('active-parent')).toBe(false);
+  });
 });

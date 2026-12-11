@@ -286,3 +286,4 @@ details.property-section:not([open])>summary{margin-bottom:0}
   .layer-row.selected .layer-btns{opacity:1}
 }
 .preset-modal .preset-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
+.layer-group-head.active-parent{box-shadow:inset 2px 0 0 #4a6076;color:#aeb9c9}
