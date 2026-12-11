@@ -292,3 +292,13 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .panel-settings .toggle-on{background:#2b3a52;color:#dbe7f5;border-color:#3fa7ff}
 .panel-settings .field-row input[type=number]{width:64px}
 .split-none-swatch{background:repeating-conic-gradient(#ffffff 0 25%,#c9ccd4 0 50%) 0 0/10px 10px}
+
+.setting-row{display:flex;gap:8px;align-items:flex-start}
+.setting-row>*:first-child{flex:1;min-width:0}
+.setting-row .split-button-wrap{display:block;width:100%}
+.setting-row .split-button{width:100%;justify-content:flex-start}
+.size-field{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:3px 4px}
+.size-field label{width:100%}
+.size-field .unit{font-size:11px;color:#9aa3b2}
+.size-field label{font-size:11px;color:#9aa3b2}
+.size-field input{width:64px}
