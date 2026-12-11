@@ -82,7 +82,7 @@ describe('panel presets', () => {
     const preset = PANEL_PRESETS.find((p) => p.name === '上1・下2')!;
     const applied = applyPresetToPage(base, preset, createId);
     expect(applied.panels).toHaveLength(3);
-    expect(validatePanelTopology(applied.topology!)).toEqual([]);
+    expect(validatePanelTopology(applied.topology!, { requireFullPageCoverage: true })).toEqual([]);
     const newOrder = readingOrderPanels(applied.panels);
     const topImage = applied.images.find((i) => i.id === 'img-top')!;
     expect(topImage.panelId).toBe(newOrder[0].id);
