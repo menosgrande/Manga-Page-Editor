@@ -94,6 +94,8 @@ describe('panel appearance (gutters, fill, frame)', () => {
     expect(frames.length).toBe(2);
     expect(frames[0].getAttribute('d')).toContain('M 12 12');
     expect(frames[0].getAttribute('stroke')).toBe('#000000');
+    const pageSettings = el.querySelector('button[aria-label="ページ設定"]') as HTMLButtonElement | null;
+    await act(async () => { pageSettings!.click(); });
     expect(el.querySelector('select[aria-label="コマ間隔"]')).toBeTruthy();
     // The area outside the frames (the mat) is white, not the panel interior.
     const mat = svg?.querySelector('rect.page-mat');
@@ -143,8 +145,8 @@ describe('panel appearance (gutters, fill, frame)', () => {
   });
 });
 
-describe('context bar', () => {
-  it('switches contents with the selection and minimizes the header', async () => {
+describe('property pane', () => {
+  it('appears only for a selection or page settings, like the Excel format pane', async () => {
     const el = await renderApp();
     const clickTool = async (name: string) => {
       const button = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(name));
@@ -152,22 +154,31 @@ describe('context bar', () => {
         button?.click();
       });
     };
-    // Nothing selected: page settings live in the context bar, not the header.
-    expect(el.querySelector('.context-bar')?.textContent).toContain('ページ設定');
+    // Nothing selected: no pane, no context bar; header stays minimal.
+    expect(el.querySelector('.property-pane')).toBeNull();
+    expect(el.querySelector('.context-bar')).toBeNull();
     expect(el.querySelector('header')?.textContent).not.toContain('コマ間隔');
+    // Page settings open the pane from the left rail.
+    await act(async () => {
+      (el.querySelector('button[aria-label="ページ設定"]') as HTMLButtonElement).click();
+    });
+    expect(el.querySelector('.property-pane')?.textContent).toContain('ページ設定');
     expect(el.querySelector('button[aria-label="余白の色（コマの外）"]')).toBeTruthy();
-    // Select a bubble: bubble controls appear.
+    // Creating a bubble switches the pane to bubble properties.
     const svg = el.querySelector('svg.page-svg');
     await clickTool('吹き出し');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
-    expect(el.querySelector('.context-bar')?.textContent).toContain('吹き出し');
-    expect(el.querySelector('select[aria-label="吹き出しのフォント"]')).toBeTruthy();
-    // Deselect with Escape: back to page settings.
+    expect(el.querySelector('.property-pane')?.textContent).toContain('セリフ');
+    expect(el.querySelector('select[aria-label="フォント"]')).toBeTruthy();
+    // Escape deselects and the pane disappears again.
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
-    expect(el.querySelector('.context-bar')?.textContent).toContain('ページ設定');
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(el.querySelector('.property-pane')).toBeNull();
   });
 });

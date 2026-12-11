@@ -83,6 +83,11 @@ describe('acceptance fixes 2026-12-11', () => {
 
   it('names the outside/inside colors by where they land, with explanations', async () => {
     const el = await renderApp();
+    // Property pane stays hidden until something is selected or page
+    // settings are opened from the left rail.
+    expect(el.querySelector('.property-pane')).toBeNull();
+    await clickButton('ページ設定');
+    expect(el.querySelector('.property-pane')).toBeTruthy();
     const mat = el.querySelector('button[aria-label="余白の色（コマの外）"]');
     const fill = el.querySelector('button[aria-label="コマの中の色（全コマ共通）"]');
     expect(mat).toBeTruthy();

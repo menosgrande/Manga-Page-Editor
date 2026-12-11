@@ -60,6 +60,9 @@ async function clickLabel(el: HTMLElement, label: string) {
 describe('left tab sidebar', () => {
   it('switches tabs and closes the panel', async () => {
     const el = await renderApp();
+    // Left panel starts closed so the canvas gets the width.
+    expect(el.querySelector('.left-panel')).toBeNull();
+    await clickLabel(el, 'タブ レイヤー');
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
     await clickLabel(el, 'タブ ページ');
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('ページ');

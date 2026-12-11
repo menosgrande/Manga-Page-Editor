@@ -88,7 +88,7 @@ describe('panel presets', () => {
   it('applies a preset to an empty page without confirmation', async () => {
     const el = await renderApp();
     expect(panelCount()).toBe(1);
-    await clickButton('コマ割りプリセット');
+    await clickButton('タブ コマ割り');
     expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
@@ -99,7 +99,7 @@ describe('panel presets', () => {
 
   it('closes the drawer with Escape without applying', async () => {
     const el = await renderApp();
-    await clickButton('コマ割りプリセット');
+    await clickButton('タブ コマ割り');
     expect(el.querySelector('.preset-drawer')).toBeTruthy();
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -117,9 +117,10 @@ describe('panel presets', () => {
     await act(async () => {
       el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
+    await clickButton('タブ レイヤー');
     expect(el.querySelector('.layer-list')?.textContent).toContain('セリフを入力');
 
-    await clickButton('コマ割りプリセット');
+    await clickButton('タブ コマ割り');
     await clickButton('プリセット 上下3分割');
     // Confirmation is required because the page has a bubble.
     expect(panelCount()).toBe(1);
@@ -137,7 +138,7 @@ describe('panel presets', () => {
 
   it('merges a panel with a neighbor from the inspector', async () => {
     const el = await renderApp();
-    await clickButton('コマ割りプリセット');
+    await clickButton('タブ コマ割り');
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
 

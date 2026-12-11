@@ -77,6 +77,8 @@ async function renderApp() {
   await act(async () => {
     restore?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   });
+  const layersTab = container.querySelector('button[aria-label="タブ レイヤー"]');
+  await act(async () => { layersTab?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
   return container;
 }
 

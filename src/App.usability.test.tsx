@@ -225,6 +225,6 @@ describe('usability fixes', () => {
       window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(el.querySelector('.inspector textarea')).toBeNull();
-    expect(el.textContent).toContain('要素が選択されていません');
+    expect(el.querySelector('.property-pane')).toBeNull();
   });
 });
