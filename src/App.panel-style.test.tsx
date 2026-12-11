@@ -98,7 +98,7 @@ describe('panel appearance (gutters, fill, frame)', () => {
     // The area outside the frames (the mat) is white, not the panel interior.
     const mat = svg?.querySelector('rect.page-mat');
     expect(mat?.getAttribute('fill')).toBe('#ffffff');
-    const matButton = el.querySelector('button[aria-label="コマの外側の色"]') as HTMLButtonElement | null;
+    const matButton = el.querySelector('button[aria-label="余白の色（コマの外）"]') as HTMLButtonElement | null;
     expect(matButton).toBeTruthy();
     await act(async () => {
       matButton!.click();
@@ -115,7 +115,7 @@ describe('panel appearance (gutters, fill, frame)', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 200, 500));
     });
-    const fillSelect = el.querySelector('select[aria-label="このコマの塗りつぶし"]') as HTMLSelectElement | null;
+    const fillSelect = el.querySelector('select[aria-label="このコマの中の色"]') as HTMLSelectElement | null;
     expect(fillSelect).toBeTruthy();
     await act(async () => {
       fillSelect!.value = '#000000';
@@ -155,7 +155,7 @@ describe('context bar', () => {
     // Nothing selected: page settings live in the context bar, not the header.
     expect(el.querySelector('.context-bar')?.textContent).toContain('ページ設定');
     expect(el.querySelector('header')?.textContent).not.toContain('コマ間隔');
-    expect(el.querySelector('button[aria-label="コマの外側の色"]')).toBeTruthy();
+    expect(el.querySelector('button[aria-label="余白の色（コマの外）"]')).toBeTruthy();
     // Select a bubble: bubble controls appear.
     const svg = el.querySelector('svg.page-svg');
     await clickTool('吹き出し');

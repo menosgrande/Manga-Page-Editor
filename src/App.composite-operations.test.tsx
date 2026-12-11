@@ -167,7 +167,7 @@ describe('composite editing operations', () => {
     expect(el.querySelector('.statusbar')?.textContent).toContain('コマを分割しました');
 
     const getInternalX = () => {
-      const candidates = [...(svg?.querySelectorAll('line') ?? [])]
+      const candidates = [...(svg?.querySelectorAll('line.panel-edge') ?? [])]
         .filter((line) => Math.abs(Number(line.getAttribute('x1')) - Number(line.getAttribute('x2'))) < 0.001)
         .map((line) => Number(line.getAttribute('x1')))
         .filter((x) => x > 0 && x < 800);
