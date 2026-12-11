@@ -190,12 +190,13 @@ export function suggestPresetImageAssignments(
   preset: PanelPreset,
 ): PresetImageAssignments {
   const oldOrder = readingOrderPanels(page.panels);
-  return Object.fromEntries(page.images
-    .filter((image) => image.panelId !== null)
-    .map((image) => {
-      const oldIndex = oldOrder.findIndex((panel) => panel.id === image.panelId);
-      return [image.id, oldIndex >= 0 && oldIndex < preset.panels.length ? oldIndex : null];
-    }));
+  const assignments: PresetImageAssignments = {};
+  for (const image of page.images) {
+    if (image.panelId === null) continue;
+    const oldIndex = oldOrder.findIndex((panel) => panel.id === image.panelId);
+    assignments[image.id] = oldIndex >= 0 && oldIndex < preset.panels.length ? oldIndex : null;
+  }
+  return assignments;
 }
 
 /**
