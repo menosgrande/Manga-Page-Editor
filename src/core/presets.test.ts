@@ -22,7 +22,7 @@ describe('panel presets', () => {
       const panels = presetPanels(preset, size, createId);
       expect(panels).toHaveLength(preset.panels.length);
       const topology = buildPanelTopology(panels, size).topology;
-      expect(validatePanelTopology(topology), preset.name).toEqual([]);
+      expect(validatePanelTopology(topology, { requireFullPageCoverage: true }), preset.name).toEqual([]);
       expect(topology.faces, preset.name).toHaveLength(preset.panels.length);
     }
   });
@@ -33,7 +33,7 @@ describe('panel presets', () => {
       counter = 0;
       const panels = presetPanels(preset, landscape, createId);
       const topology = buildPanelTopology(panels, landscape).topology;
-      expect(validatePanelTopology(topology), preset.name).toEqual([]);
+      expect(validatePanelTopology(topology, { requireFullPageCoverage: true }), preset.name).toEqual([]);
     }
   });
 
@@ -46,6 +46,17 @@ describe('panel presets', () => {
     expect(bounds[0].left).toBeGreaterThan(bounds[1].left); // top-right first
     expect(bounds[0].top).toBe(bounds[1].top);
     expect(bounds[2].top).toBeGreaterThan(bounds[0].top);
+  });
+
+  it('reading order is scale-independent on small and large custom pages', () => {
+    for (const pageSize of [{ width: 200, height: 300 }, { width: 4000, height: 6000 }]) {
+      counter = 0;
+      const panels = presetPanels(PANEL_PRESETS.find((p) => p.name === '2×2')!, pageSize, createId);
+      const bounds = readingOrderPanels(panels).map((panel) => panelBounds(panel.points));
+      expect(bounds[0].left).toBeGreaterThan(bounds[1].left);
+      expect(bounds[0].top).toBe(bounds[1].top);
+      expect(bounds[2].top).toBeGreaterThan(bounds[0].top);
+    }
   });
 
   it('applying a preset remaps images by reading order and keeps cover', () => {
