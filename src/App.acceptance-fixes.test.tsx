@@ -86,11 +86,12 @@ describe('acceptance fixes 2026-12-11', () => {
     // Property pane stays hidden until something is selected or page
     // settings are opened from the left rail.
     expect(el.querySelector('.property-pane')).toBeNull();
-    await clickButton('ページ設定');
-    expect(el.querySelector('.property-pane')).toBeTruthy();
+    await clickButton('タブ ページ');
+    expect(el.querySelector('.property-pane')).toBeNull();
+    expect(el.querySelector('select[aria-label="ページサイズ"]')).toBeTruthy();
     await clickButton('タブ コマ割り');
-    const mat = el.querySelector('button[aria-label="仕切り線・余白の色"]');
-    const fill = el.querySelector('button[aria-label="コマの中の色（全コマ共通）"]');
+    const mat = el.querySelector('button[aria-label="コマ間の色"]');
+    const fill = el.querySelector('button[aria-label="コマ内の背景色（全コマ共通）"]');
     expect(mat).toBeTruthy();
     expect(fill).toBeTruthy();
     await act(async () => {
@@ -98,14 +99,14 @@ describe('acceptance fixes 2026-12-11', () => {
     });
     const description = el.querySelector('.split-popover .split-description')?.textContent ?? '';
     expect(description).toContain('画像の後ろ');
-    expect(description).toContain('余白の色');
-    expect(el.querySelector('.split-popover')?.textContent).toContain('なし（余白が透ける）');
+    expect(description).toContain('透明');
+    expect(el.querySelector('.split-popover button[aria-label="なし（透明）"]')?.textContent).toBe('☒');
   });
 
   it('refits zoom when undoing a page-size change', async () => {
     const el = await renderApp();
     const zoomText = () => el.querySelector('[aria-label="ズーム倍率"]')?.textContent ?? '';
-    await clickButton('ページ設定');
+    await clickButton('タブ ページ');
     const sizeSelect = el.querySelector('select[aria-label="ページサイズ"]') as HTMLSelectElement;
     await act(async () => {
       sizeSelect.value = '1131x800';
@@ -129,7 +130,7 @@ describe('acceptance fixes 2026-12-11', () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
     // Bubble at x=310,y=370 (180x260). Drag it far off the top-left.
-    const bubbleGroup = [...(svg?.querySelectorAll('g') ?? [])].find((g) => g.querySelector('path'));
+    const bubbleGroup = [...(svg?.querySelectorAll('g') ?? [])].find((g) => g.textContent?.includes('セリフを入力'));
     await act(async () => {
       bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
