@@ -661,6 +661,9 @@ export default function App() {
   const toggleImageFlip=()=>{if(!image||image.locked)return;commitElements({images:images.map(i=>i.id===image.id?{...i,flipX:!i.flipX}:i),bubbles});setNotice('画像を左右反転しました');};
   const duplicateImagePlacement=()=>{if(!image||image.locked)return;const occupied=new Set(images.map(i=>i.panelId));const target=panelReadingOrder.find(p=>!occupied.has(p.id));const copy=target?{...image,id:uid(),panelId:target.id,...coverFit(image.width/image.height,displayBoundsOf(target)),rotation:0,coverMode:true}:{...image,id:uid(),panelId:null};commit({panels,images:[...images,copy],bubbles});setSelected(copy.id);setNotice(target?panelLabel(target)+' に同じ画像を配置しました':'空きコマがないため複製しました。配置先のコマを選んでください');};
   const selectedPanel=panels.find(p=>p.id===selectedPanelId);
+  // Active panel: the selected panel itself, or the panel owning the selected element.
+  // Display-only guidance of parent/child relation; selection state stays as-is.
+  const activePanelId=selectedPanelId??image?.panelId??null;
   // Panels are named by manga reading order (top row first, right to left)
   // so labels match what the user sees instead of raw IDs.
   const panelReadingOrder=readingOrderPanels(panels);
@@ -762,7 +765,7 @@ export default function App() {
           const looseEntries=frontToBack.filter(entry=>entry.kind==='bubble'||(entry.kind==='image'&&!images.find(i=>i.id===entry.id)?.panelId));
           return <>
             {frontToBack.filter(entry=>entry.kind==='borders').map(renderRow)}
-            {panelGroups.map(({panel,entries})=><div key={panel.id} className="layer-group"><div className={`layer-group-head ${selectedPanelId===panel.id?'selected':''}`} onClick={()=>{setSelectedPanelId(panel.id);setSelected(null);}}><button className="layer-btn" aria-label="折りたたみ" onClick={e=>{e.stopPropagation();setCollapsedPanels(prev=>{const next=new Set(prev);if(next.has(panel.id))next.delete(panel.id);else next.add(panel.id);return next;});}}>{collapsedPanels.has(panel.id)?'▸':'▾'}</button><span className="layer-name">{panelLabel(panel)}（{entries.length}枚）</span></div>{!collapsedPanels.has(panel.id)&&entries.map(renderRow)}</div>)}
+            {panelGroups.map(({panel,entries})=><div key={panel.id} className="layer-group"><div className={`layer-group-head ${selectedPanelId===panel.id?'selected':activePanelId===panel.id?'active-parent':''}`} onClick={()=>{setSelectedPanelId(panel.id);setSelected(null);}}><button className="layer-btn" aria-label="折りたたみ" onClick={e=>{e.stopPropagation();setCollapsedPanels(prev=>{const next=new Set(prev);if(next.has(panel.id))next.delete(panel.id);else next.add(panel.id);return next;});}}>{collapsedPanels.has(panel.id)?'▸':'▾'}</button><span className="layer-name">{panelLabel(panel)}（{entries.length}枚）</span></div>{!collapsedPanels.has(panel.id)&&entries.map(renderRow)}</div>)}
             {looseEntries.length>0&&<div className="layer-group"><div className="layer-group-head"><span className="layer-name">コマ外・吹き出し</span></div>{looseEntries.map(renderRow)}</div>}
           </>;
         })()}</div></section><section className="property-section assets-section"><label>素材</label>{assets.length===0?<p className="hint">ドラッグ＆ドロップでも追加できます</p>:<div className="asset-grid">{assets.map(asset=><button key={asset.id} className="asset-item" onClick={()=>placeAsset(asset)} aria-label={`素材 ${asset.name} を配置`}><img src={asset.src} alt=""/><span>{asset.name}</span></button>)}</div>}</section></>}
