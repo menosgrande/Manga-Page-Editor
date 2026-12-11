@@ -237,5 +237,11 @@ export function applyPresetToPage(
     return { ...remapImageToBounds(image, oldBounds, newBounds), panelId: target.id };
   });
 
-  return { ...page, panels, topology, images };
+  const oldOrder = readingOrderPanels(page.panels);
+  const bubbles = page.bubbles.map((bubble) => {
+    if (!bubble.panelId) return bubble;
+    const oldIndex = oldOrder.findIndex((panel) => panel.id === bubble.panelId);
+    return { ...bubble, panelId: oldIndex >= 0 && oldIndex < newOrder.length ? newOrder[oldIndex].id : null };
+  });
+  return { ...page, panels, topology, images, bubbles };
 }
