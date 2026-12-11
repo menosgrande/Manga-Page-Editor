@@ -191,7 +191,7 @@ describe('composite editing operations', () => {
     expect(getInternalX()).toBeCloseTo(movedX, 3);
   });
 
-  it('keeps a placed image editable through split, zoom adjustment, save, and reload', async () => {
+  it('keeps a placed image editable through split, drag adjustment, save, and reload', async () => {
     const el = await renderApp();
     const initial = {
       version: 3,
