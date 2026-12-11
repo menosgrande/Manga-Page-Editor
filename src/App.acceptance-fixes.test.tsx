@@ -103,7 +103,8 @@ describe('acceptance fixes 2026-12-11', () => {
 
   it('refits zoom when undoing a page-size change', async () => {
     const el = await renderApp();
-    const zoomText = () => el.querySelector('.canvas-controls')?.textContent ?? '';
+    const zoomText = () => el.querySelector('[aria-label="ズーム倍率"]')?.textContent ?? '';
+    await clickButton('ページ設定');
     const sizeSelect = el.querySelector('select[aria-label="ページサイズ"]') as HTMLSelectElement;
     await act(async () => {
       sizeSelect.value = '1131x800';
