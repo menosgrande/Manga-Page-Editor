@@ -133,7 +133,7 @@ describe('usability fixes', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerup', 470, 760));
     });
-    const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+    const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
     const xInput = inputs[0];
     expect(xInput?.value).toBe('310');
     const tailHandle = el.querySelector('circle.tail-handle');
@@ -177,7 +177,7 @@ describe('usability fixes', () => {
     handle = el.querySelector('circle.tail-handle');
     expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(430);
     expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(660);
-    const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+    const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
     expect(inputs[0]?.value).toBe('540');
   });
 

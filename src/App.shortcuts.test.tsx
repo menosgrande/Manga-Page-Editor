@@ -69,7 +69,7 @@ function bubbleCount(el: HTMLElement) {
   return el.querySelectorAll('svg.page-svg g > path[fill="#fff"]').length;
 }
 function xInputValue(el: HTMLElement) {
-  const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+  const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
   return inputs[0]?.value;
 }
 
