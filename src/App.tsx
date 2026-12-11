@@ -37,11 +37,10 @@ const BORDER_HALO='rgba(52,58,70,0.55)';
 function SplitButton({label,description,value,noneValue,noneLabel,open,onToggle,onChange}:{label:string;description?:string;value:string;noneValue?:string;noneLabel?:string;open:boolean;onToggle:()=>void;onChange:(value:string)=>void}){
   const isNone=noneValue!==undefined&&value===noneValue;
   return <span className="split-button-wrap">
-    <button type="button" className="split-button" aria-label={label} title={description} aria-expanded={open} onClick={onToggle}><span className="split-swatch" style={isNone?undefined:{background:value}}>{isNone?'／':''}</span>{label}<span className="split-caret">▾</span></button>
+    <button type="button" className="split-button" aria-label={label} title={description} aria-expanded={open} onClick={onToggle}><span className="split-swatch" style={isNone?undefined:{background:value}}>{isNone?'☒':''}</span>{label}<span className="split-caret">▾</span></button>
     {open&&<span className="split-popover">
       {description&&<span className="split-description">{description}</span>}
-      {noneLabel&&<button type="button" className="split-none" onClick={()=>onChange(noneValue!)}>{noneLabel}</button>}
-      <span className="split-grid">{SPLIT_COLORS.map(([hex,name])=><button key={hex} type="button" className="split-color" aria-label={name} style={{background:hex}} onClick={()=>onChange(hex)}/>)}</span>
+      <span className="split-grid">{noneLabel&&<button type="button" className="split-color split-none-swatch" aria-label={noneLabel} title={noneLabel} onClick={()=>onChange(noneValue!)}>☒</button>}{SPLIT_COLORS.map(([hex,name])=><button key={hex} type="button" className="split-color" aria-label={name} style={{background:hex}} onClick={()=>onChange(hex)}/>)}</span>
       <label className="split-custom">カスタム<input type="color" aria-label={label+'のカスタム色'} value={isNone?'#ffffff':value} onChange={e=>onChange(e.target.value)}/></label>
     </span>}
   </span>;
