@@ -224,7 +224,7 @@ export default function App() {
     if(tool==='bubble'||tool==='text'){
       const isText=tool==='text';
       const nar=!isText&&pendingBubble.narration;const b:Bubble={id:uid(),x:p.x-(isText?100:nar?160:90),y:p.y-(isText?35:nar?50:130),width:isText?200:nar?320:180,height:isText?70:nar?100:260,tailX:p.x,tailY:p.y+(isText?45:nar?0:150),text:isText?'テキスト':nar?'ナレーション':'セリフを入力',fontSize:isText?30:28,vertical:!isText&&!nar,kind:isText?'oval':pendingBubble.kind,tailHidden:nar||undefined,panelId:panels.find(panel=>pointInPanel(panel,p))?.id??null,fontFamily:'Noto Sans JP',lineSpacing:1.55};
-    if(b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
+    if(bubbleInside&&b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
       commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setTool('select');setLeftTab('layers');setNotice('配置しました');return;
     }
     if(tool==='image'){pendingPanelIdRef.current=panels.find(panel=>pointInPanel(panel,p))?.id??null;imageRef.current?.click();return;}
@@ -514,6 +514,7 @@ export default function App() {
   const [pendingBubble,setPendingBubble] = useState<{kind:Bubble['kind'];narration?:boolean}>({kind:'oval'});
   const [preview,setPreview] = useState(false);
   const [editingBubbleId,setEditingBubbleId] = useState<string|null>(null);
+  const [bubbleInside,setBubbleInside] = useState(true);
   const [presetModalOpen,setPresetModalOpen] = useState(false);
   useEffect(()=>{const el=canvasScrollRef.current;if(!el)return;const wrap=el.querySelector('.page-wrap') as HTMLElement|null;if(!wrap)return;el.scrollLeft=Math.max(0,(wrap.offsetWidth-el.clientWidth)/2);el.scrollTop=Math.max(0,(wrap.offsetHeight-el.clientHeight)/2);},[leftTab]);
   const presetOpen = leftTab==='presets';
@@ -619,7 +620,7 @@ export default function App() {
   };
   const createBubbleAt=(p:Point,isText:boolean)=>{
     const nar=!isText&&pendingBubble.narration;const b:Bubble={id:uid(),x:p.x-(isText?100:nar?160:90),y:p.y-(isText?35:nar?50:130),width:isText?200:nar?320:180,height:isText?70:nar?100:260,tailX:p.x,tailY:p.y+(isText?45:nar?0:150),text:isText?'テキスト':nar?'ナレーション':'セリフを入力',fontSize:isText?30:28,vertical:!isText&&!nar,kind:isText?'oval':pendingBubble.kind,tailHidden:nar||undefined,panelId:panels.find(panel=>pointInPanel(panel,p))?.id??null,fontFamily:'Noto Sans JP',lineSpacing:1.55};
-    if(b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
+    if(bubbleInside&&b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
     commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');setNotice('配置しました');
   };
   const nudgeSelected=(dx:number,dy:number)=>{
@@ -741,7 +742,7 @@ export default function App() {
           {([['oval','楕円'],['shout','叫び'],['cloud','雲'],['rounded','角丸']] as const).map(([kind,label])=><button key={kind} className={tool==='bubble'&&pendingBubble.kind===kind&&!pendingBubble.narration?'action-button toggle-on':'action-button'} onClick={()=>{setPendingBubble({kind});setTool('bubble');setNotice('クリックした位置に吹き出しを作成します');}}>{label}</button>)}
         </div></section>
         <section className="property-section"><label>ナレーション</label><button className={tool==='bubble'&&pendingBubble.narration?'action-button toggle-on':'action-button'} onClick={()=>{setPendingBubble({kind:'rect',narration:true});setTool('bubble');setNotice('クリックした位置にナレーションを作成します');}}>□ ナレーション</button></section>
-        <p className="hint">Bキーで前回と同じ種類を続けて置けます</p><section className="property-section"><label>テキストのみ</label><button className={tool==='text'?'action-button toggle-on':'action-button'} onClick={()=>{setTool('text');setNotice('クリックした位置にテキストを作成します');}}>テキストのみ</button></section>
+        <section className="property-section"><label>配置</label><div className="button-grid"><button className={bubbleInside?'action-button toggle-on':'action-button'} onClick={()=>setBubbleInside(true)}>コマ内に収める</button><button className={!bubbleInside?'action-button toggle-on':'action-button'} onClick={()=>setBubbleInside(false)}>はみ出し許可</button></div></section><p className="hint">Bキーで前回と同じ種類を続けて置けます</p><section className="property-section"><label>テキストのみ</label><button className={tool==='text'?'action-button toggle-on':'action-button'} onClick={()=>{setTool('text');setNotice('クリックした位置にテキストを作成します');}}>テキストのみ</button></section>
         </div>}
         {leftTab==='presets'&&<div className="panel-settings">
         <section className="property-section"><button className={tool==='split'?'action-button toggle-on':'action-button'} aria-label="コマ分割" aria-pressed={tool==='split'} title="コマ分割 (C)" onClick={()=>setTool(tool==='split'?'select':'split')}><Scissors size={15}/> コマ分割</button><p className="hint">コマの上をドラッグすると、その線で分割します</p></section>
