@@ -138,7 +138,7 @@
 - [x] 画像配置 → 分割 → 画像ドラッグ調整 → Project v3保存 → 再読み込み：画像のコマ参照・移動後の座標・素材アセット参照が保持されることを検証。
 - [x] コマ結合 → Project v3保存 → 再読み込み：結合後の1コマ構造、トポロジー、複数画像の配置先参照、素材アセットが保持されることを検証。
 - [x] `src/App.composite-operations.test.tsx` にアプリUI操作を含む回帰テスト3件を追加。
-- [x] GitHub Actionsで `npm run typecheck`、全198テスト、`npm run build` 成功。コミット `e1c8f449e2294e56a707651852579f832338f933`。
+- [x] GitHub Actionsで `npm run typecheck`、全199テスト、`npm run build` 成功。最終CI・Pagesデプロイ成功。コミット `58c6c75b4aba01516e6afdbfa0342bcc230773ee`。
 - jsdom上のアプリ操作テストであり、実ブラウザでの視覚・ポインター操作確認は下記のブラウザ受け入れ確認で実施する。
 
 ## 直近の優先課題（2026-12-11更新）
