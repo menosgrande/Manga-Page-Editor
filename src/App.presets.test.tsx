@@ -117,7 +117,6 @@ describe('panel presets', () => {
     await act(async () => {
       el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
-    await clickButton('タブ レイヤー');
     expect(el.querySelector('.layer-list')?.textContent).toContain('セリフを入力');
 
     await clickButton('タブ コマ割り');

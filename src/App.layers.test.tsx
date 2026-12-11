@@ -50,9 +50,6 @@ async function renderApp(): Promise<HTMLElement> {
     root?.render(<App />);
   });
   await act(async () => {});
-  // Left panel starts closed; open the layer list.
-  const layersTab = container.querySelector('button[aria-label="タブ レイヤー"]');
-  await act(async () => { layersTab?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
   return container;
 }
 

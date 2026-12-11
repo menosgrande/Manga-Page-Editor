@@ -154,7 +154,7 @@ describe('acceptance fixes 2026-12-11', () => {
     const el = await renderApp();
     const input = el.querySelector('input[type="file"][accept="image/*"]') as HTMLInputElement;
     const clickSpy = vi.spyOn(input, 'click').mockImplementation(() => {});
-    await clickButton('画像追加');
+    await clickButton('画像を追加');
     await act(async () => {
       el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

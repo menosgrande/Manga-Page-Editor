@@ -46,7 +46,7 @@
 }
 @media (max-width:860px){
   .workspace{flex-direction:column}
-  .toolrail{width:auto;flex-direction:row;justify-content:flex-start;overflow-x:auto;padding:8px;border-right:none;border-bottom:1px solid #30343c}
+  .left-rail{width:auto;flex-direction:row;justify-content:flex-start;overflow-x:auto;padding:8px;border-right:none;border-bottom:1px solid #30343c}
   .rail-label{display:none}
   .rail-spacer{display:none}
   .rail-tool{width:52px;height:52px;flex:none}
@@ -216,3 +216,11 @@ details.property-section:not([open])>summary{margin-bottom:0}
   .property-pane,.left-panel,.page-wrap,.preset-item{animation:none}
   .rail-tool,.left-tab,.preset-item,.top-actions button{transition:none}
 }
+
+/* Single left rail: tabs (layers first), tools, zoom */
+.left-rail{width:58px;flex:none;border-right:1px solid #30343c;background:#1d2026;display:flex;flex-direction:column;align-items:center;padding:8px 5px;gap:3px}
+.left-rail .left-tab{width:48px}
+.rail-divider{width:32px;border-top:1px solid #343b49;margin:7px 0}
+.layers-add{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:2px 0 10px}
+.layers-add-main{grid-column:1/-1;background:#2f6fb4;border-color:#2f6fb4;color:#fff;font-weight:700}
+.layers-add-main:hover{background:#3a7fc4}
