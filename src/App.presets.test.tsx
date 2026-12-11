@@ -66,6 +66,22 @@ async function clickButton(label: string) {
   });
 }
 
+
+async function loadProjectFile(el: HTMLElement, source: string) {
+  const input = el.querySelector<HTMLInputElement>('input[accept="application/json,.json"]');
+  expect(input).toBeTruthy();
+  const file = new File([source], 'project.json', { type: 'application/json' });
+  Object.defineProperty(input!, 'files', { value: [file], configurable: true });
+  await act(async () => {
+    input!.dispatchEvent(new window.Event('change', { bubbles: true }));
+  });
+  for (let i = 0; i < 12; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  }
+}
+
 const panelCount = () => container?.querySelectorAll('svg.page-svg clipPath[id^="clip-"]').length ?? 0;
 
 describe('panel presets', () => {
@@ -143,4 +159,57 @@ describe('panel presets', () => {
     });
     expect(panelCount()).toBe(4);
   });
+
+  it('shows per-image assignment controls and applies explicit panel or no-clip choices', async () => {
+    const el = await renderApp();
+    const leftSrc = 'data:image/png;base64,AA==';
+    const rightSrc = 'data:image/png;base64,AQ==';
+    const project = {
+      version: 3,
+      pages: [{
+        id: 'page-1',
+        page: { width: 800, height: 1131, background: 'transparent' },
+        panels: [
+          { id: 'left', points: [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1131 }, { x: 0, y: 1131 }], strokeWidth: 5 },
+          { id: 'right', points: [{ x: 400, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 400, y: 1131 }], strokeWidth: 5 },
+        ],
+        images: [
+          { id: 'image-left', assetId: 'asset-left', name: 'left.png', x: 80, y: 200, width: 160, height: 160, rotation: 0, panelId: 'left', opacity: 1 },
+          { id: 'image-right', assetId: 'asset-right', name: 'right.png', x: 520, y: 200, width: 160, height: 160, rotation: 0, panelId: 'right', opacity: 1 },
+        ],
+        bubbles: [],
+      }],
+      assets: [
+        { id: 'asset-left', src: leftSrc, name: 'left.png', width: 100, height: 100 },
+        { id: 'asset-right', src: rightSrc, name: 'right.png', width: 100, height: 100 },
+      ],
+    };
+    await loadProjectFile(el, JSON.stringify(project));
+
+    await clickButton('タブ コマ割り');
+    await clickButton('プリセット 上下2分割');
+    const leftSelect = el.querySelector<HTMLSelectElement>('select[aria-label="left.pngの移動先"]');
+    const rightSelect = el.querySelector<HTMLSelectElement>('select[aria-label="right.pngの移動先"]');
+    expect(leftSelect).toBeTruthy();
+    expect(rightSelect).toBeTruthy();
+    expect(leftSelect?.querySelector('option[value="none"]')?.textContent).toContain('コマ外');
+    expect(rightSelect?.querySelectorAll('option')).toHaveLength(3);
+
+    await act(async () => {
+      leftSelect!.value = 'none';
+      leftSelect!.dispatchEvent(new window.Event('change', { bubbles: true }));
+      rightSelect!.value = '1';
+      rightSelect!.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    await clickButton('適用する');
+
+    const svg = el.querySelector('svg.page-svg');
+    expect(svg?.querySelectorAll('clipPath[id^="clip-"]')).toHaveLength(2);
+    const leftImage = [...(svg?.querySelectorAll('image') ?? [])].find((image) => image.getAttribute('href') === leftSrc);
+    const rightImage = [...(svg?.querySelectorAll('image') ?? [])].find((image) => image.getAttribute('href') === rightSrc);
+    expect(leftImage?.parentElement?.getAttribute('clip-path')).toBeNull();
+    expect(rightImage?.parentElement?.getAttribute('clip-path')).toMatch(/^url\(#clip-/);
+    expect(el.querySelector('.statusbar')?.textContent).toContain('プリセット「上下2分割」を適用しました');
+  });
+
 });
