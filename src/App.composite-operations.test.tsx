@@ -224,20 +224,19 @@ describe('composite editing operations', () => {
     await act(async () => svg?.dispatchEvent(pointer('pointerup', 400, 1000)));
     expect(svg?.querySelectorAll('image')).toHaveLength(1);
 
+    await clickTool(el, '選択');
     const image = svg?.querySelector('image');
     expect(image).toBeTruthy();
-    const beforeWidth = Number(image?.getAttribute('width'));
-    await act(async () => {
-      svg?.dispatchEvent(new window.WheelEvent('wheel', {
-        bubbles: true,
-        cancelable: true,
-        clientX: 150,
-        clientY: 300,
-        deltaY: -120,
-      }));
-    });
-    const afterWidth = Number(svg?.querySelector('image')?.getAttribute('width'));
-    expect(afterWidth).toBeGreaterThan(beforeWidth);
+    const beforeX = Number(image?.getAttribute('x'));
+    const beforeY = Number(image?.getAttribute('y'));
+    await act(async () => svg?.dispatchEvent(pointer('pointerdown', 150, 300)));
+    await act(async () => svg?.dispatchEvent(pointer('pointermove', 190, 340)));
+    await act(async () => svg?.dispatchEvent(pointer('pointerup', 190, 340)));
+    const afterImage = svg?.querySelector('image');
+    const afterX = Number(afterImage?.getAttribute('x'));
+    const afterY = Number(afterImage?.getAttribute('y'));
+    expect(afterX).toBeCloseTo(beforeX + 40, 3);
+    expect(afterY).toBeCloseTo(beforeY + 40, 3);
 
     const saved = JSON.parse(await saveProjectFile(el));
     const savedPage = saved.pages[0];
@@ -249,14 +248,16 @@ describe('composite editing operations', () => {
       name: 'placed.png',
     });
     expect(savedPage.images[0].panelId).toBeTruthy();
-    expect(savedPage.images[0].width).toBeCloseTo(afterWidth, 5);
+    expect(savedPage.images[0].x).toBeCloseTo(afterX, 5);
+    expect(savedPage.images[0].y).toBeCloseTo(afterY, 5);
     expect(saved.assets).toHaveLength(1);
 
     await loadProjectFile(el, JSON.stringify(saved));
     const restoredSvg = el.querySelector<SVGSVGElement>('svg.page-svg');
     expect(restoredSvg?.querySelectorAll('image')).toHaveLength(1);
     expect(restoredSvg?.querySelectorAll('clipPath[id^="clip-"]')).toHaveLength(2);
-    expect(Number(restoredSvg?.querySelector('image')?.getAttribute('width'))).toBeCloseTo(afterWidth, 5);
+    expect(Number(restoredSvg?.querySelector('image')?.getAttribute('x'))).toBeCloseTo(afterX, 5);
+    expect(Number(restoredSvg?.querySelector('image')?.getAttribute('y'))).toBeCloseTo(afterY, 5);
     expect(el.querySelector('.statusbar')?.textContent).toContain('読み込みました');
   });
 
