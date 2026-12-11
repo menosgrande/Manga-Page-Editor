@@ -224,6 +224,7 @@ export default function App() {
     if(tool==='bubble'||tool==='text'){
       const isText=tool==='text';
       const nar=!isText&&pendingBubble.narration;const b:Bubble={id:uid(),x:p.x-(isText?100:nar?160:90),y:p.y-(isText?35:nar?50:130),width:isText?200:nar?320:180,height:isText?70:nar?100:260,tailX:p.x,tailY:p.y+(isText?45:nar?0:150),text:isText?'テキスト':nar?'ナレーション':'セリフを入力',fontSize:isText?30:28,vertical:!isText&&!nar,kind:isText?'oval':pendingBubble.kind,tailHidden:nar||undefined,panelId:panels.find(panel=>pointInPanel(panel,p))?.id??null,fontFamily:'Noto Sans JP',lineSpacing:1.55};
+    if(b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
       commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setTool('select');setLeftTab('layers');setNotice('配置しました');return;
     }
     if(tool==='image'){pendingPanelIdRef.current=panels.find(panel=>pointInPanel(panel,p))?.id??null;imageRef.current?.click();return;}
@@ -618,6 +619,7 @@ export default function App() {
   };
   const createBubbleAt=(p:Point,isText:boolean)=>{
     const nar=!isText&&pendingBubble.narration;const b:Bubble={id:uid(),x:p.x-(isText?100:nar?160:90),y:p.y-(isText?35:nar?50:130),width:isText?200:nar?320:180,height:isText?70:nar?100:260,tailX:p.x,tailY:p.y+(isText?45:nar?0:150),text:isText?'テキスト':nar?'ナレーション':'セリフを入力',fontSize:isText?30:28,vertical:!isText&&!nar,kind:isText?'oval':pendingBubble.kind,tailHidden:nar||undefined,panelId:panels.find(panel=>pointInPanel(panel,p))?.id??null,fontFamily:'Noto Sans JP',lineSpacing:1.55};
+    if(b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
     commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');setNotice('配置しました');
   };
   const nudgeSelected=(dx:number,dy:number)=>{
