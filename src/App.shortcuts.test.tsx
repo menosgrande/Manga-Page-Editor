@@ -81,7 +81,11 @@ describe('shortcuts and context menu', () => {
     await act(async () => { svg?.dispatchEvent(pointer('pointerdown', 400, 500)); });
     expect(bubbleCount(el)).toBe(1);
     await act(async () => { window.dispatchEvent(key('v')); });
-    expect(el.querySelector('button[title="選択 (V)"]')?.className).toContain('active');
+    // No select button on the rail; V returns to the default select tool,
+    // so clicking the canvas selects a panel instead of creating a bubble.
+    expect(el.querySelector('button[title="選択 (V)"]')).toBeNull();
+    await act(async () => { svg?.dispatchEvent(pointer('pointerdown', 400, 200)); });
+    expect(bubbleCount(el)).toBe(1);
   });
 
   it('duplicates, copies, pastes and nudges with keys', async () => {

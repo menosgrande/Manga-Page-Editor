@@ -86,7 +86,7 @@ describe('drag release', () => {
 
     // Grab the new boundary, move it, then release. The release is what
     // used to crash the app.
-    await clickTool('選択');
+    await act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'v', bubbles: true })); });
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
