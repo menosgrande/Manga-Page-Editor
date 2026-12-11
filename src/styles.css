@@ -255,3 +255,24 @@ details.property-section:not([open])>summary{margin-bottom:0}
   .left-rail .rail-spacer{display:none}
   .canvas-area{flex:1;min-height:38vh}
 }
+
+/* Compact left panel */
+.left-panel{padding:8px}
+.left-panel-head{margin-bottom:6px;font-size:12px}
+.left-panel .property-section{padding:6px 2px;border-bottom:none}
+.left-panel .layers-section{padding-top:0}
+.layers-add{padding-bottom:6px}
+.layer-list{gap:3px}
+.layer-row{flex-direction:row;align-items:center;gap:4px;padding:3px 6px;border-radius:6px}
+.layer-row .layer-name{flex:1;min-width:0;font-size:11px;padding:0}
+.layer-btns{flex:none;flex-wrap:nowrap;gap:2px}
+.layer-btn{font-size:10px;padding:2px 5px;border-radius:5px}
+.layer-group-head{padding:3px 6px}
+.assets-section{border-top:1px solid #30343c;margin-top:4px}
+.assets-section .hint{margin:0}
+.layer-group .layer-row{margin-left:12px}
+.layer-row .layer-btns{opacity:0;transition:opacity .1s ease}
+.layer-row:hover .layer-btns,.layer-row.selected .layer-btns,.layer-row:focus-within .layer-btns{opacity:1}
+.layer-row{position:relative}
+.layer-row .layer-btns{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:#252a32;padding-left:6px}
+.layer-row.selected .layer-btns{background:#26384d}
