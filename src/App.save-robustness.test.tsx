@@ -101,7 +101,7 @@ function notice(el: HTMLElement): string {
 }
 
 async function createBubble(el: HTMLElement) {
-  const tool = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('吹き出し'));
+  const tool = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('テキスト'));
   await click(tool);
   const svg = el.querySelector('svg.page-svg');
   await act(async () => {

@@ -125,7 +125,7 @@ describe('acceptance fixes 2026-12-11', () => {
   it('keeps part of a dragged bubble on the page and shows clean line spacing', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
-    await clickButton('吹き出し');
+    await clickButton('テキスト');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

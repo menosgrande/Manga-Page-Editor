@@ -100,7 +100,7 @@ describe('usability fixes', () => {
     const imageEl = el.querySelector('svg.page-svg image');
     expect(imageEl).not.toBeNull();
 
-    await clickTool('吹き出し');
+    await clickTool('テキスト');
     await act(async () => {
       imageEl?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -113,7 +113,7 @@ describe('usability fixes', () => {
   it('drags the tail tip instead of the bubble body when grabbing near the tip', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
-    await clickTool('吹き出し');
+    await clickTool('テキスト');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -141,7 +141,7 @@ describe('usability fixes', () => {
   it('reorients the tail on drop after a long bubble move, but not after a short one', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
-    await clickTool('吹き出し');
+    await clickTool('テキスト');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -181,7 +181,7 @@ describe('usability fixes', () => {
   it('does not clamp number input mid-typing', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
-    await clickTool('吹き出し');
+    await clickTool('テキスト');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -215,7 +215,7 @@ describe('usability fixes', () => {
   it('clears the selection with Escape', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
-    await clickTool('吹き出し');
+    await clickTool('テキスト');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

@@ -109,7 +109,7 @@ describe('ui navigation flow', () => {
   it('opens the property pane for a selection and closes it on deselect', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
-    await click(buttonByLabel(el, '吹き出し'));
+    await click(buttonByLabel(el, 'テキスト'));
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -124,7 +124,7 @@ describe('ui navigation flow', () => {
     expect(el.querySelector('.property-pane')).toBeNull();
     expect(el.querySelector('.left-panel')?.textContent).toContain('ページ寸法');
     const svg = el.querySelector('svg.page-svg');
-    await click(buttonByLabel(el, '吹き出し'));
+    await click(buttonByLabel(el, 'テキスト'));
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
