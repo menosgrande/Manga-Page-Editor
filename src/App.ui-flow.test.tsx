@@ -100,6 +100,7 @@ describe('ui navigation flow', () => {
     const el = await renderApp();
     await click(buttonByLabel(el, 'タブ コマ割り'));
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
+    await click(buttonByLabel(el, 'プリセットから作り直す'));
     await click(buttonByLabel(el, 'プリセット 上下3分割'));
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
     expect(buttonByLabel(el, '画像を追加')).toBeTruthy();
@@ -120,7 +121,7 @@ describe('ui navigation flow', () => {
   it('does not let the page-settings pane linger after selecting an element', async () => {
     const el = await renderApp();
     await click(buttonByLabel(el, 'ページ設定'));
-    expect(el.querySelector('.property-pane')?.textContent).toContain('余白の色');
+    expect(el.querySelector('.property-pane')?.textContent).toContain('ページ寸法');
     const svg = el.querySelector('svg.page-svg');
     await click(buttonByLabel(el, '吹き出し'));
     await act(async () => {
@@ -128,7 +129,7 @@ describe('ui navigation flow', () => {
     });
     // Pane switched to bubble properties; page settings are gone.
     expect(el.querySelector('.property-pane')?.textContent).toContain('セリフ');
-    expect(el.querySelector('.property-pane')?.textContent).not.toContain('余白の色');
+    expect(el.querySelector('.property-pane')?.textContent).not.toContain('ページ寸法');
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });

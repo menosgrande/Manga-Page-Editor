@@ -89,6 +89,7 @@ describe('panel presets', () => {
     const el = await renderApp();
     expect(panelCount()).toBe(1);
     await clickButton('タブ コマ割り');
+    await clickButton('プリセットから作り直す');
     expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
@@ -100,6 +101,7 @@ describe('panel presets', () => {
   it('closes the drawer with Escape without applying', async () => {
     const el = await renderApp();
     await clickButton('タブ コマ割り');
+    await clickButton('プリセットから作り直す');
     expect(el.querySelector('.preset-drawer')).toBeTruthy();
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -120,6 +122,7 @@ describe('panel presets', () => {
     expect(el.querySelector('.layer-list')?.textContent).toContain('セリフを入力');
 
     await clickButton('タブ コマ割り');
+    await clickButton('プリセットから作り直す');
     await clickButton('プリセット 上下3分割');
     // Confirmation is required because the page has a bubble.
     expect(panelCount()).toBe(1);
@@ -138,6 +141,7 @@ describe('panel presets', () => {
   it('merges a panel with a neighbor from the inspector', async () => {
     const el = await renderApp();
     await clickButton('タブ コマ割り');
+    await clickButton('プリセットから作り直す');
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
 
@@ -187,6 +191,7 @@ describe('panel presets', () => {
     await loadProjectFile(el, JSON.stringify(project));
 
     await clickButton('タブ コマ割り');
+    await clickButton('プリセットから作り直す');
     await clickButton('プリセット 上下2分割');
     const leftSelect = el.querySelector<HTMLSelectElement>('select[aria-label="left.pngの移動先"]');
     const rightSelect = el.querySelector<HTMLSelectElement>('select[aria-label="right.pngの移動先"]');
