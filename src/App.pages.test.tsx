@@ -106,8 +106,10 @@ describe('multi-page management', () => {
     expect(crumb()).toContain('ページ 02 / 3');
     expect(hasBubbleLayer()).toBe(true);
 
-    // Delete the copy, then undo to restore it.
+    // Delete the copy (two-step: arm, then confirm), then undo.
     await clickButton('削除');
+    expect(crumb()).toContain('/ 3');
+    await clickButton('本当に削除？');
     expect(crumb()).toContain('/ 2');
     const undoButton = [...el.querySelectorAll('button')].find((b) => b.getAttribute('title') === '元に戻す');
     await act(async () => {

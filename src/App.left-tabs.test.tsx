@@ -60,6 +60,7 @@ async function clickLabel(el: HTMLElement, label: string) {
 describe('left tab sidebar', () => {
   it('switches tabs and closes the panel', async () => {
     const el = await renderApp();
+    // Layers is the home tab and starts open.
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
     await clickLabel(el, 'タブ ページ');
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('ページ');
@@ -70,13 +71,12 @@ describe('left tab sidebar', () => {
     expect(el.querySelector('.left-panel')).toBeNull();
   });
 
-  it('places an asset from the assets tab into the selected panel', async () => {
+  it('places an asset from the layers panel into the selected panel', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await act(async () => {
       svg?.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 500, button: 0 }));
     });
-    await clickLabel(el, 'タブ 素材');
     expect(el.querySelectorAll('.asset-item').length).toBe(1);
     await clickLabel(el, '素材 test.png を配置');
     expect(el.querySelector('.statusbar')?.textContent).toContain('コマに配置しました');
