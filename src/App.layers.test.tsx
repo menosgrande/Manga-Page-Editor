@@ -70,7 +70,7 @@ async function createBubble(el: HTMLElement, x: number, y: number) {
   await act(async () => {
     svg?.dispatchEvent(pointer('pointerdown', x, y));
   });
-  await clickTool('選択');
+  await act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'v', bubbles: true })); });
 }
 
 function itemRows(el: HTMLElement): HTMLElement[] {

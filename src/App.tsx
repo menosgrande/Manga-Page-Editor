@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { ArrowDownToLine, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut, LayoutGrid, Files, X} from 'lucide-react';
+import { ArrowDownToLine, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut, LayoutGrid, Files, X} from 'lucide-react';
 import { pointsToPath, snapSplitLine } from './core/geometry';
 import { buildPanelTopology, mergeTopologyEdge, moveTopologyBoundary, panelNeighbors, splitPanelTopology, topologyToPanels, validatePanelTopology } from './core/topology';
 import { bubbleDoubleFramePath, bubbleOutlinePath, defaultTailMetrics, effectiveTailLength, tailPointForLength, tailTip } from './core/bubbles';
@@ -748,7 +748,6 @@ export default function App() {
           <button className={leftTab==='presets'?'left-tab active':'left-tab'} aria-label="タブ コマ割り" title="コマ割り (P)" onClick={()=>setLeftTab(leftTab==='presets'?null:'presets')}><LayoutGrid size={18}/><span>コマ割り</span></button>
           <button className={leftTab==='pages'?'left-tab active':'left-tab'} aria-label="タブ ページ" title="ページ" onClick={()=>setLeftTab(leftTab==='pages'?null:'pages')}><Files size={18}/><span>ページ</span></button>
           <div className="rail-divider"/>
-          <Tool active={tool==='select'} icon={<MousePointer2/>} label="選択" title="選択 (V)" onClick={()=>setTool('select')}/>
           <Tool active={tool==='bubble'} icon={<MessageCircle/>} label="テキスト" title="テキスト (B)" onClick={()=>{setTool('bubble');setNotice('クリックした位置に吹き出しを作成します');}}/>
           <div className="rail-spacer"/>
         </aside>

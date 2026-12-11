@@ -186,7 +186,7 @@ describe('composite editing operations', () => {
     };
     const splitX = getInternalX();
 
-    await clickTool(el, '選択');
+    await act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'v', bubbles: true })); });
     await act(async () => svg?.dispatchEvent(pointer('pointerdown', splitX, 500)));
     await act(async () => svg?.dispatchEvent(pointer('pointermove', splitX + 50, 500)));
     await act(async () => svg?.dispatchEvent(pointer('pointerup', splitX + 50, 500)));
@@ -235,7 +235,7 @@ describe('composite editing operations', () => {
     await act(async () => svg?.dispatchEvent(pointer('pointerup', 400, 1000)));
     expect(svg?.querySelectorAll('image')).toHaveLength(1);
 
-    await clickTool(el, '選択');
+    await act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'v', bubbles: true })); });
     const image = svg?.querySelector('image');
     expect(image).toBeTruthy();
     const beforeX = Number(image?.getAttribute('x'));
