@@ -66,6 +66,7 @@ async function clickTool(label: string) {
 
 async function createBubble(el: HTMLElement, x: number, y: number) {
   await clickTool('テキスト');
+    await clickTool('楕円');
   const svg = el.querySelector('svg.page-svg');
   await act(async () => {
     svg?.dispatchEvent(pointer('pointerdown', x, y));

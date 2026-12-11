@@ -126,6 +126,7 @@ describe('acceptance fixes 2026-12-11', () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await clickButton('テキスト');
+    await clickButton('楕円');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

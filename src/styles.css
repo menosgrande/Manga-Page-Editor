@@ -350,3 +350,12 @@ details.property-section:not([open])>summary{margin-bottom:0}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 input[type=number]{-moz-appearance:textfield;appearance:textfield}
 
+
+.panel-number{fill:#8a94a6;opacity:.22;font-weight:700;font-family:Inter,sans-serif}
+.page-svg.preview .editor-only{display:none}
+
+.number-field{position:relative;display:inline-flex;align-items:center}
+.number-field input{padding-right:20px}
+.number-stepper{position:absolute;right:2px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column}
+.number-stepper button{border:0;background:transparent;color:#9aa7ba;font-size:7px;line-height:1;padding:1px 3px;cursor:pointer}
+.number-stepper button:hover{color:#fff}

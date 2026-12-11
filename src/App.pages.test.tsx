@@ -85,12 +85,14 @@ describe('multi-page management', () => {
 
     // Bubble on page 1.
     await clickTool('テキスト');
+    await clickTool('楕円');
     await act(async () => {
       el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
     expect(hasBubbleLayer()).toBe(true);
 
     // Add a page: it becomes current and has no bubble.
+    await clickTool('ページ');
     await clickButton('ページ追加');
     expect(crumb()).toContain('ページ 02 / 2');
     expect(hasBubbleLayer()).toBe(false);

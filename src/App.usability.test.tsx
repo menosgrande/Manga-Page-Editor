@@ -101,6 +101,7 @@ describe('usability fixes', () => {
     expect(imageEl).not.toBeNull();
 
     await clickTool('テキスト');
+    await clickTool('楕円');
     await act(async () => {
       imageEl?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -114,6 +115,7 @@ describe('usability fixes', () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await clickTool('テキスト');
+    await clickTool('楕円');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -142,6 +144,7 @@ describe('usability fixes', () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await clickTool('テキスト');
+    await clickTool('楕円');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -182,6 +185,7 @@ describe('usability fixes', () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await clickTool('テキスト');
+    await clickTool('楕円');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -216,6 +220,7 @@ describe('usability fixes', () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await clickTool('テキスト');
+    await clickTool('楕円');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

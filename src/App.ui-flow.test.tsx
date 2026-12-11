@@ -110,6 +110,7 @@ describe('ui navigation flow', () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await click(buttonByLabel(el, 'テキスト'));
+    await click(buttonByLabel(el, '楕円'));
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -125,6 +126,7 @@ describe('ui navigation flow', () => {
     expect(el.querySelector('.left-panel')?.textContent).toContain('ページ寸法');
     const svg = el.querySelector('svg.page-svg');
     await click(buttonByLabel(el, 'テキスト'));
+    await click(buttonByLabel(el, '楕円'));
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
