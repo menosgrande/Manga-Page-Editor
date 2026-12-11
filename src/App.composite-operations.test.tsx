@@ -229,7 +229,8 @@ describe('composite editing operations', () => {
     expect(image).toBeTruthy();
     const beforeX = Number(image?.getAttribute('x'));
     const beforeY = Number(image?.getAttribute('y'));
-    await act(async () => svg?.dispatchEvent(pointer('pointerdown', 150, 300)));
+    const imageGroup = image?.parentElement;
+    await act(async () => imageGroup?.dispatchEvent(pointer('pointerdown', 150, 300)));
     await act(async () => svg?.dispatchEvent(pointer('pointermove', 190, 340)));
     await act(async () => svg?.dispatchEvent(pointer('pointerup', 190, 340)));
     const afterImage = svg?.querySelector('image');
