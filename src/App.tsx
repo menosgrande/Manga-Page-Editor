@@ -18,7 +18,7 @@ import { applyPresetToPage, PANEL_PRESETS, readingOrderPanels, type PanelPreset 
 const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0},{x:PAGE_W,y:PAGE_H},{x:0,y:PAGE_H}], strokeWidth: 5 };
 type Tool = 'select'|'split'|'image'|'bubble'|'text';
 type HistoryEntry = { kind:'page'; pageId:string; page:PageData } | { kind:'structure'; pages:PageData[]; currentPageId:string };
-const initialPage: PageData = { id:'page-1', page:{width:PAGE_W,height:PAGE_H,background:'#ffffff',panelBorder:{...DEFAULT_PANEL_BORDER,color:'#000000',gutter:8}}, panels:[initialPanel], images:[], bubbles:[], topology:buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology };
+const initialPage: PageData = { id:'page-1', page:{width:PAGE_W,height:PAGE_H,background:'transparent',panelBorder:{...DEFAULT_PANEL_BORDER}}, panels:[initialPanel], images:[], bubbles:[], topology:buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology };
 
 const SPLIT_COLORS:[string,string][]=[['#ffffff','白'],['#000000','黒'],['#808080','グレー'],['#d84e55','赤'],['#3fa7ff','青'],['#3fbf72','緑'],['#ffd23f','黄'],['#ff8c42','橙']];
 function SplitButton({label,value,noneValue,noneLabel,open,onToggle,onChange}:{label:string;value:string;noneValue?:string;noneLabel?:string;open:boolean;onToggle:()=>void;onChange:(value:string)=>void}){
