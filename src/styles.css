@@ -353,3 +353,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .floating-panel{position:relative;z-index:30;box-shadow:0 14px 36px rgba(0,0,0,.35)}
 .panel-drag-handle{cursor:grab;user-select:none;touch-action:none}
 .panel-drag-handle:active{cursor:grabbing}
+@media (max-width:860px){
+  .floating-panel{transform:none!important;box-shadow:none}
+  .panel-drag-handle{cursor:default}
+}
