@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPresetToPage, PANEL_PRESETS, presetPanels, readingOrderPanels } from './presets';
+import { applyPresetToPage, PANEL_PRESETS, presetPanels, readingOrderPanels, suggestPresetImageAssignments } from './presets';
 import { buildPanelTopology, validatePanelTopology } from './topology';
 import { coversBounds, panelBounds } from './image-placement';
 import type { PageData } from './types';
@@ -59,7 +59,27 @@ describe('panel presets', () => {
     }
   });
 
-  it('applying a preset remaps images by reading order and keeps cover', () => {
+  it('suggests the former order only as an editable starting assignment', () => {
+    counter = 0;
+    const base: PageData = {
+      id: 'page-1',
+      page: { width: 800, height: 1131, background: 'transparent' },
+      panels: presetPanels(PANEL_PRESETS.find((p) => p.name === '上下2分割')!, size, createId),
+      images: [],
+      bubbles: [],
+    };
+    base.topology = buildPanelTopology(base.panels, size).topology;
+    const [top, bottom] = readingOrderPanels(base.panels);
+    base.images = [
+      { id: 'img-top', assetId: 'a1', name: 't.png', x: 0, y: 0, width: 100, height: 100, rotation: 0, panelId: top.id, opacity: 1 },
+      { id: 'img-bottom', assetId: 'a2', name: 'b.png', x: 0, y: 0, width: 100, height: 100, rotation: 0, panelId: bottom.id, opacity: 1 },
+      { id: 'img-free', assetId: 'a3', name: 'f.png', x: 10, y: 10, width: 50, height: 50, rotation: 0, panelId: null, opacity: 1 },
+    ];
+    const preset = PANEL_PRESETS.find((p) => p.name === '上1・下2')!;
+    expect(suggestPresetImageAssignments(base, preset)).toEqual({ 'img-top': 0, 'img-bottom': 1 });
+  });
+
+  it('applies reviewed per-image destinations and keeps cover', () => {
     counter = 0;
     const base: PageData = {
       id: 'page-1',
@@ -80,20 +100,21 @@ describe('panel presets', () => {
     ];
 
     const preset = PANEL_PRESETS.find((p) => p.name === '上1・下2')!;
-    const applied = applyPresetToPage(base, preset, createId);
+    // Deliberately reverse the suggestions to prove the user's mapping wins.
+    const applied = applyPresetToPage(base, preset, createId, { 'img-top': 2, 'img-bottom': 0 });
     expect(applied.panels).toHaveLength(3);
     expect(validatePanelTopology(applied.topology!, { requireFullPageCoverage: true })).toEqual([]);
     const newOrder = readingOrderPanels(applied.panels);
     const topImage = applied.images.find((i) => i.id === 'img-top')!;
-    expect(topImage.panelId).toBe(newOrder[0].id);
-    expect(coversBounds(topImage, panelBounds(newOrder[0].points))).toBe(true);
+    expect(topImage.panelId).toBe(newOrder[2].id);
+    expect(coversBounds(topImage, panelBounds(newOrder[2].points))).toBe(true);
     const bottomImage = applied.images.find((i) => i.id === 'img-bottom')!;
-    expect(bottomImage.panelId).toBe(newOrder[1].id);
+    expect(bottomImage.panelId).toBe(newOrder[0].id);
     expect(applied.images.find((i) => i.id === 'img-free')!.panelId).toBeNull();
     expect(applied.bubbles).toEqual(base.bubbles);
   });
 
-  it('unclips images that have no counterpart panel', () => {
+  it('unclips explicitly unassigned images without changing their geometry', () => {
     counter = 0;
     const base: PageData = {
       id: 'page-1',
@@ -105,13 +126,33 @@ describe('panel presets', () => {
     base.topology = buildPanelTopology(base.panels, size).topology;
     const order = readingOrderPanels(base.panels);
     base.images = order.map((panel, i) => ({
-      id: `img-${i}`, assetId: 'a', name: 'x.png', x: 0, y: 0, width: 100, height: 100,
+      id: `img-${i}`, assetId: 'a', name: 'x.png', x: i * 11, y: i * 17, width: 100, height: 100,
       rotation: 0, panelId: panel.id, opacity: 1,
     }));
-    const applied = applyPresetToPage(base, PANEL_PRESETS.find((p) => p.name === '上下2分割')!, createId);
+    const original = base.images.map(({ x, y, width, height }) => ({ x, y, width, height }));
+    const assignments = Object.fromEntries(order.map((_panel, i) => [`img-${i}`, i < 2 ? i : null]));
+    const applied = applyPresetToPage(base, PANEL_PRESETS.find((p) => p.name === '上下2分割')!, createId, assignments);
     expect(applied.images[0].panelId).not.toBeNull();
     expect(applied.images[1].panelId).not.toBeNull();
     expect(applied.images[2].panelId).toBeNull();
     expect(applied.images[3].panelId).toBeNull();
+    expect(applied.images.map(({ x, y, width, height }) => ({ x, y, width, height }))).toEqual(original);
+  });
+
+  it('does not silently reassign images when no assignments are supplied', () => {
+    counter = 0;
+    const base: PageData = {
+      id: 'page-1',
+      page: { width: 800, height: 1131, background: 'transparent' },
+      panels: presetPanels(PANEL_PRESETS.find((p) => p.name === '上下2分割')!, size, createId),
+      images: [],
+      bubbles: [],
+    };
+    base.topology = buildPanelTopology(base.panels, size).topology;
+    const panel = base.panels[0];
+    const original = { id: 'img-1', assetId: 'a', name: 'x.png', x: 31, y: 47, width: 120, height: 80, rotation: 0, panelId: panel.id, opacity: 1 };
+    base.images = [original];
+    const applied = applyPresetToPage(base, PANEL_PRESETS.find((p) => p.name === '上下2分割')!, createId);
+    expect(applied.images[0]).toEqual({ ...original, panelId: null });
   });
 });
