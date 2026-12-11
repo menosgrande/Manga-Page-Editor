@@ -42,6 +42,7 @@ export type Bubble = {
   panelId?: string | null;
   /** Clip the bubble body to its panel; text shifts inside to stay readable. */
   clipToPanel?: boolean;
+  textOffsetX?: number; textOffsetY?: number;
 };
 export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string };
 export type PageData = {
