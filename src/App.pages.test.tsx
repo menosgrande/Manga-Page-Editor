@@ -84,7 +84,7 @@ describe('multi-page management', () => {
     expect(crumb()).toContain('ページ 01 / 1');
 
     // Bubble on page 1.
-    await clickTool('吹き出し');
+    await clickTool('テキスト');
     await act(async () => {
       el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

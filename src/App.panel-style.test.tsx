@@ -167,7 +167,7 @@ describe('property pane', () => {
     expect(el.querySelector('button[aria-label="コマ間の色"]')).toBeNull();
     // Creating a bubble switches the pane to bubble properties.
     const svg = el.querySelector('svg.page-svg');
-    await clickTool('吹き出し');
+    await clickTool('テキスト');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

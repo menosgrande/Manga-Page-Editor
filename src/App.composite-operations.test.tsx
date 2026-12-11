@@ -229,6 +229,7 @@ describe('composite editing operations', () => {
     const svg = el.querySelector<SVGSVGElement>('svg.page-svg');
     expect(svg?.querySelectorAll('image')).toHaveLength(1);
 
+    await clickButton(el, (button) => button.getAttribute('aria-label') === 'タブ コマ割り', 'panel tab');
     await clickTool(el, 'コマ分割');
     await act(async () => svg?.dispatchEvent(pointer('pointerdown', 400, 100)));
     await act(async () => svg?.dispatchEvent(pointer('pointerup', 400, 1000)));
