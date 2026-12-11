@@ -224,3 +224,19 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .layers-add{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:2px 0 10px}
 .layers-add-main{grid-column:1/-1;background:#2f6fb4;border-color:#2f6fb4;color:#fff;font-weight:700}
 .layers-add-main:hover{background:#3a7fc4}
+
+/* Save-time export menu */
+.export-menu-wrap{position:relative;display:inline-flex}
+.export-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:60;width:210px;background:#232833;border:1px solid #3a414c;border-radius:9px;box-shadow:0 14px 36px rgba(0,0,0,.45);padding:10px;display:flex;flex-direction:column;gap:5px;animation:fade-in .12s ease-out}
+.export-menu-label{font-size:10px;color:#8d96a4;letter-spacing:.06em;margin-bottom:2px}
+.export-menu .export-size{display:flex;align-items:center;justify-content:space-between;height:30px;padding:0 10px;background:#252a32;border:1px solid #3a414c;border-radius:6px;color:#dce0e7;font-size:12px;cursor:pointer}
+.export-menu .export-size small{color:#8d96a4;font-size:10px}
+.export-menu .export-size.chosen{border-color:#3fa7ff;background:#2b3a4d}
+.export-menu .export-run{justify-content:center;margin-top:4px}
+
+/* Flow fixes: distinct active states, armed image mode */
+.left-rail .rail-tool.active{background:#3d4657;color:#fff;border-color:#7d8aa0;box-shadow:inset 3px 0 0 #e8b34b}
+.canvas-area{position:relative}
+.mode-banner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:20;background:#2f6fb4;color:#fff;font-size:12px;padding:7px 14px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,.4);animation:fade-in .15s ease-out;pointer-events:none;white-space:nowrap}
+.layers-add{grid-template-columns:1fr}
+.layers-add-main.armed{background:#e8b34b;border-color:#e8b34b;color:#232833}
