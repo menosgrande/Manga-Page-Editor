@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { ArrowDownToLine, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut, LayoutGrid, Files, X} from 'lucide-react';
+import { ArrowDownToLine, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, MousePointer2, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut, LayoutGrid, Files, X} from 'lucide-react';
 import { pointsToPath, snapSplitLine } from './core/geometry';
 import { buildPanelTopology, mergeTopologyEdge, moveTopologyBoundary, panelNeighbors, splitPanelTopology, topologyToPanels, validatePanelTopology } from './core/topology';
 import { bubbleDoubleFramePath, bubbleOutlinePath, defaultTailMetrics, effectiveTailLength, tailPointForLength, tailTip } from './core/bubbles';
@@ -728,7 +728,6 @@ export default function App() {
           <div className="rail-divider"/>
           <Tool active={tool==='select'} icon={<MousePointer2/>} label="選択" title="選択 (V)" onClick={()=>setTool('select')}/>
           <Tool active={tool==='bubble'} icon={<MessageCircle/>} label="吹き出し" title="吹き出し (B)" onClick={()=>{setTool('bubble');setNotice('クリックした位置に吹き出しを作成します');}}/>
-          <Tool active={tool==='text'} icon={<Type/>} label="テキスト" title="テキスト (T)" onClick={()=>{setTool('text');setNotice('クリックした位置にテキストを作成します');}}/>
           <div className="rail-spacer"/>
           <button className="rail-tool" onClick={()=>setZoom(z=>Math.min(1.2,z+.08))}><ZoomIn/><span>拡大</span></button>
           <button className="rail-tool" onClick={()=>setZoom(z=>Math.max(.28,z-.08))}><ZoomOut/><span>縮小</span></button>
