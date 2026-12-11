@@ -117,7 +117,7 @@ describe('panel appearance (gutters, fill, frame)', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 200, 500));
     });
-    const fillSelect = el.querySelector('select[aria-label="このコマの中の色"]') as HTMLSelectElement | null;
+    const fillSelect = el.querySelector('select[aria-label="このコマ内の背景色"]') as HTMLSelectElement | null;
     expect(fillSelect).toBeTruthy();
     await act(async () => {
       fillSelect!.value = '#000000';
