@@ -281,3 +281,8 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .preset-modal .preset-grid{grid-template-columns:repeat(6,1fr)}
 .preset-open{width:100%}
 .panel-settings .field-row label{white-space:nowrap;flex:none}
+@media (hover:none){
+  .layer-row .layer-btns{opacity:.45}
+  .layer-row.selected .layer-btns{opacity:1}
+}
+.preset-modal .preset-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}

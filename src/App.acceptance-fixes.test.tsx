@@ -89,7 +89,7 @@ describe('acceptance fixes 2026-12-11', () => {
     await clickButton('ページ設定');
     expect(el.querySelector('.property-pane')).toBeTruthy();
     await clickButton('タブ コマ割り');
-    const mat = el.querySelector('button[aria-label="仕切り線の色（余白）"]');
+    const mat = el.querySelector('button[aria-label="仕切り線・余白の色"]');
     const fill = el.querySelector('button[aria-label="コマの中の色（全コマ共通）"]');
     expect(mat).toBeTruthy();
     expect(fill).toBeTruthy();
