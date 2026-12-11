@@ -289,6 +289,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         locked: raw.locked as boolean | undefined,
         groupId: raw.groupId as string | undefined,
         panelId: typeof raw.panelId === 'string' && panelIds.has(raw.panelId) ? raw.panelId : null,
+        clipToPanel: typeof raw.clipToPanel === 'boolean' ? raw.clipToPanel : undefined,
       });
     });
 

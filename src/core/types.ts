@@ -40,6 +40,8 @@ export type Bubble = {
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
   /** Panel this bubble belongs to (layer grouping); null/undefined = loose. */
   panelId?: string | null;
+  /** Clip the bubble body to its panel; text shifts inside to stay readable. */
+  clipToPanel?: boolean;
 };
 export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string };
 export type PageData = {
