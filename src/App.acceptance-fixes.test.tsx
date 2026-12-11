@@ -100,7 +100,7 @@ describe('acceptance fixes 2026-12-11', () => {
     const description = el.querySelector('.split-popover .split-description')?.textContent ?? '';
     expect(description).toContain('画像の後ろ');
     expect(description).toContain('透明');
-    expect(el.querySelector('.split-popover button[aria-label="なし（透明）"]')?.textContent).toBe('☒');
+    expect(el.querySelector('.split-popover button[aria-label="なし（透明）"]')).toBeTruthy();
   });
 
   it('refits zoom when undoing a page-size change', async () => {

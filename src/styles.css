@@ -137,7 +137,7 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .context-control{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#c9d3e4;white-space:nowrap}
 .context-group{display:inline-flex;gap:4px}
 .split-button-wrap{position:relative;display:inline-flex}
-.split-swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #8a94a6;text-align:center;line-height:12px;font-size:10px;color:#ff8c8c;background:repeating-conic-gradient(#3a4050 0 25%,#2b303c 0 50%) 0 0/8px 8px}
+.split-swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #8a94a6;text-align:center;line-height:12px;font-size:10px;color:#ff8c8c;background:repeating-conic-gradient(#ffffff 0 25%,#c9ccd4 0 50%) 0 0/8px 8px}
 .split-caret{font-size:10px;color:#9fb4d8}
 .split-popover{position:absolute;top:calc(100% + 6px);left:0;z-index:60;display:flex;flex-direction:column;gap:6px;background:#262b36;border:1px solid #454e61;border-radius:8px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .split-none{align-self:stretch;justify-content:center}
@@ -291,4 +291,18 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .panel-settings .unit{font-size:11px;color:#8b95a7}
 .panel-settings .toggle-on{background:#2b3a52;color:#dbe7f5;border-color:#3fa7ff}
 .panel-settings .field-row input[type=number]{width:64px}
-.split-none-swatch{background:#fff;color:#c0392b;font-size:15px;line-height:1;display:flex;align-items:center;justify-content:center}
+.split-none-swatch{background:repeating-conic-gradient(#ffffff 0 25%,#c9ccd4 0 50%) 0 0/10px 10px}
+
+.setting-row{display:flex;gap:8px;align-items:flex-start}
+.setting-row>*:first-child{flex:1;min-width:0}
+.setting-row .split-button-wrap{display:block;width:100%}
+.setting-row .split-button{width:100%;justify-content:flex-start}
+.size-field{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:3px 4px}
+.size-field label{width:100%}
+.size-field .unit{font-size:11px;color:#9aa3b2}
+.size-field label{font-size:11px;color:#9aa3b2}
+.size-field input{width:64px}
+
+.split-circle{width:34px!important;height:34px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center}
+.split-circle{flex:none}.split-circle .split-swatch{flex:none;width:24px;height:24px;border-radius:50%}
+.setting-row .split-circle{width:34px!important}

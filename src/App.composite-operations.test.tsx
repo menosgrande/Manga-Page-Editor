@@ -163,8 +163,14 @@ describe('composite editing operations', () => {
 
     // Shared-edge rendering (panel-edge lines) applies with no gutter.
     await clickButton(el, (button) => button.getAttribute('aria-label') === 'タブ コマ割り', 'panel tab');
-    const noneButtons = [...el.querySelectorAll('.panel-settings button')].filter((b) => b.textContent === 'なし');
-    await act(async () => { (noneButtons[0] as HTMLButtonElement).click(); });
+    const gutterInput = el.querySelector('input[aria-label="コマ間の幅"]') as HTMLInputElement;
+    await act(async () => { gutterInput.focus(); });
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(gutterInput, '0');
+      gutterInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      gutterInput.blur();
+    });
     await clickTool(el, 'コマ分割');
     await act(async () => svg?.dispatchEvent(pointer('pointerdown', 400, 100)));
     await act(async () => svg?.dispatchEvent(pointer('pointerup', 400, 1000)));
