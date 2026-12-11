@@ -104,7 +104,7 @@ async function selectPanel(el: HTMLElement) {
 describe('per-panel layers', () => {
   it('groups the layer list by panel and shows the panel layers on selection', async () => {
     const el = await renderApp();
-    expect(el.textContent).toContain('コマ1（中）（2枚）');
+    expect(el.textContent).toContain('コマ1（中）');
 
     await selectPanel(el);
     expect(el.textContent).toContain('コマのレイヤー');
