@@ -64,7 +64,7 @@ async function renderApp() {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<App />);
+    root?.render(<App startBlank />);
   });
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -173,7 +173,7 @@ describe('property pane', () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
     expect(el.querySelector('.property-pane')?.textContent).toContain('文字');
-    expect(el.querySelector('select[aria-label="フォント"]')).toBeTruthy();
+    expect(el.querySelector('button[aria-label="フォント 源暎アンチック"]')).toBeTruthy();
     // Escape deselects and the pane disappears again.
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

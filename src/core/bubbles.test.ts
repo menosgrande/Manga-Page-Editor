@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleDoubleFramePath, bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, clampTailPoint, thoughtTailCircles, shoutRadii } from './bubbles';
+import { bubbleDoubleFramePath, bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, clampTailPoint, thoughtTailCircles, shoutRadii, maxTailLength, preserveTailLengths } from './bubbles';
 import type { Bubble } from './types';
 
 const bubble: Bubble = {
@@ -93,19 +93,72 @@ describe('speech bubble outline', () => {
   it('responds to editable tail width and length', () => {
     const base = bubbleOutlinePath(bubble);
     expect(bubbleOutlinePath({ ...bubble, tailWidth: 8 })).not.toBe(base);
-    expect(bubbleOutlinePath({ ...bubble, tailLength: 140 })).not.toBe(base);
+    expect(bubbleOutlinePath({ ...bubble, tailLength: 20 })).not.toBe(base);
   });
 
   it('keeps the handle tip in sync with an explicit tail length', () => {
-    const longer = { ...bubble, tailLength: 140 };
+    const longer = { ...bubble, tailLength: 30 };
     const tip = tailTip(longer);
     // Center is (210,155); the tail points straight down with ry=55.
     expect(tip.x).toBeCloseTo(210);
-    expect(tip.y).toBeCloseTo(155 + 55 + 140);
+    expect(tip.y).toBeCloseTo(155 + 55 + 30);
     expect(bubbleOutlinePath(longer)).toContain(`L ${tip.x} ${tip.y}`);
-    expect(effectiveTailLength(longer)).toBe(140);
-    const moved = tailPointForLength(bubble, 90);
-    expect(moved.y).toBeCloseTo(155 + 55 + 90);
+    expect(effectiveTailLength(longer)).toBe(30);
+    const moved = tailPointForLength(bubble, 30);
+    expect(moved.y).toBeCloseTo(155 + 55 + 30);
+  });
+
+  it('caps a far-away tip at a short manga tail length, keeping direction', () => {
+    // Tall bubble, stored tip far above at the speaker's mouth: the
+    // drawn tail must stop short instead of becoming a needle.
+    const tall: Bubble = { ...bubble, x: 312, y: 452, width: 146, height: 172, tailX: 355, tailY: 245, tailWidth: 26 };
+    expect(effectiveTailLength(tall)).toBeCloseTo(maxTailLength(tall));
+    expect(maxTailLength(tall)).toBeLessThanOrEqual(48);
+    const tip = tailTip(tall);
+    const center = { x: 385, y: 538 };
+    // Same direction as the stored tip, much closer to the body.
+    expect(tip.x).toBeLessThan(center.x);
+    expect(tip.y).toBeGreaterThan(245 + 100);
+    expect(bubbleOutlinePath(tall)).toContain(`L ${tip.x} ${tip.y}`);
+    // An explicit over-long length and extra tails cap the same way.
+    expect(effectiveTailLength({ ...bubble, tailLength: 400 })).toBeCloseTo(maxTailLength(bubble));
+    const extra = tailTip(bubble, { x: 210, y: -500 }, false);
+    expect(extra.y).toBeGreaterThan(155 - 55 - maxTailLength(bubble) - 1);
+    // Thought-bubble circle trails may run longer.
+    expect(maxTailLength({ ...bubble, width: 215, height: 200, thoughtTail: true })).toBeGreaterThan(90);
+  });
+
+  it('keeps the physical base width on a tall bubble', () => {
+    const tall: Bubble = { ...bubble, x: 312, y: 452, width: 146, height: 172, tailX: 372, tailY: 407, tailWidth: 26 };
+    const tip = tailTip(tall);
+    const points = [...bubbleOutlinePath(tall).matchAll(/([ML]) (-?[\d.]+) (-?[\d.]+)/g)]
+      .map((m) => [Number(m[2]), Number(m[3])] as const);
+    const tipIndex = points.findIndex(([x, y]) => x === tip.x && y === tip.y);
+    expect(tipIndex).toBeGreaterThan(0);
+    const [ax, ay] = points[tipIndex - 1];
+    const [bx, by] = points[tipIndex + 1];
+    // Base chord stays near the requested 26px instead of pinching shut.
+    expect(Math.hypot(bx - ax, by - ay)).toBeGreaterThan(20);
+  });
+
+  it('does not fold over when the base slides sideways', () => {
+    const segmentsCross = (p1: number[], p2: number[], p3: number[], p4: number[]) => {
+      const d = (a: number[], b: number[], c: number[]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      return d(p1, p2, p3) * d(p1, p2, p4) < 0 && d(p3, p4, p1) * d(p3, p4, p2) < 0;
+    };
+    for (const tailBaseAngle of [-0.7, -0.45, 0.45, 0.7]) {
+      const shifted: Bubble = { ...bubble, width: 156, height: 242, tailX: 210, tailY: 40, tailWidth: 26, tailBaseAngle };
+      const points = [...bubbleOutlinePath(shifted).matchAll(/([ML]) (-?[\d.]+) (-?[\d.]+)/g)]
+        .map((m) => [Number(m[2]), Number(m[3])]);
+      let crossings = 0;
+      for (let i = 0; i < points.length; i++) {
+        for (let j = i + 2; j < points.length; j++) {
+          if (i === 0 && j === points.length - 1) continue;
+          if (segmentsCross(points[i], points[(i + 1) % points.length], points[j], points[(j + 1) % points.length])) crossings++;
+        }
+      }
+      expect(crossings).toBe(0);
+    }
   });
 
   it('draws multiple tails in one closed outline', () => {
@@ -171,6 +224,49 @@ describe('speech bubble outline', () => {
     expect(baseSpan).toBeLessThan(48);
   });
 
+  it('bluntness fills out the body and widens the tail base', () => {
+    const diag = (b: Bubble) => {
+      const points = [...bubbleOutlinePath({ ...b, tailHidden: true }).matchAll(/([ML]) (-?[\d.]+) (-?[\d.]+)/g)]
+        .map((m) => [Number(m[2]), Number(m[3])] as const);
+      // Farthest point in the lower-right diagonal direction.
+      return Math.max(...points.map(([x, y]) => (x - 210) / 110 + (y - 155) / 55));
+    };
+    expect(diag({ ...bubble, bluntness: 1 })).toBeGreaterThan(diag({ ...bubble, bluntness: 0 }) + 0.1);
+    const baseChord = (b: Bubble) => {
+      const tip = tailTip(b);
+      const points = [...bubbleOutlinePath(b).matchAll(/([ML]) (-?[\d.]+) (-?[\d.]+)/g)]
+        .map((m) => [Number(m[2]), Number(m[3])] as const);
+      const i = points.findIndex(([x, y]) => x === tip.x && y === tip.y);
+      return Math.hypot(points[i + 1][0] - points[i - 1][0], points[i + 1][1] - points[i - 1][1]);
+    };
+    expect(baseChord({ ...bubble, tailBluntness: 1 }))
+      .toBeGreaterThan(baseChord({ ...bubble, tailBluntness: 0 }) * 1.4);
+    // Rect corners round off and hex points soften with bluntness.
+    expect(bubbleOutlinePath({ ...bubble, kind: 'rect', bluntness: 1 }))
+      .not.toBe(bubbleOutlinePath({ ...bubble, kind: 'rect', bluntness: 0 }));
+    expect(bubbleOutlinePath({ ...bubble, kind: 'hex', bluntness: 1 }))
+      .not.toBe(bubbleOutlinePath({ ...bubble, kind: 'hex', bluntness: 0 }));
+  });
+
+  it('preserves tail length when the body shrinks or moves', () => {
+    const before: Bubble = { ...bubble, width: 220, height: 220, tailX: 210, tailY: 345 };
+    const lengthBefore = effectiveTailLength(before);
+    // Body shrinks around its center, tip left where it was: without
+    // preservation the tail would stretch to its maximum.
+    const shrunk = preserveTailLengths(before, { ...before, x: 160, y: 110, width: 100, height: 130 });
+    expect(effectiveTailLength(shrunk)).toBeCloseTo(Math.min(lengthBefore, maxTailLength(shrunk)), 0);
+    expect(effectiveTailLength(shrunk)).toBeLessThan(maxTailLength(shrunk));
+    // Long move: tip re-aims at the original spot at the original length.
+    const moved = preserveTailLengths(before, { ...before, x: 500, y: 500 });
+    expect(effectiveTailLength(moved)).toBeCloseTo(lengthBefore, 0);
+    expect(moved.tailX).toBeLessThan(500 + 110);
+    expect(moved.tailY).toBeLessThan(500 + 110);
+    // A fixed tip is left exactly in place.
+    const fixed = preserveTailLengths({ ...before, tailFixed: true }, { ...before, x: 500, y: 500 });
+    expect(fixed.tailX).toBe(before.tailX);
+    expect(fixed.tailY).toBe(before.tailY);
+  });
+
   it('stops the double frame where the tail exits', () => {
     expect(bubbleDoubleFramePath(bubble)).not.toContain('Z');
     expect(bubbleDoubleFramePath({ ...bubble, tailHidden: true })).toContain('Z');
@@ -196,7 +292,39 @@ describe('clampTailPoint', () => {
     expect(center.y).toBeGreaterThan(210);
     const crossed = clampTailPoint(bubble, { x: 210, y: 40 }, { x: 210, y: 250 });
     expect(crossed.y).toBeGreaterThan(210);
+    // Dragging far away stops at the maximum tail length.
     const far = clampTailPoint(bubble, { x: 210, y: 400 });
-    expect(far).toEqual({ x: 210, y: 400 });
+    expect(far.x).toBeCloseTo(210);
+    expect(far.y).toBeCloseTo(155 + 55 + maxTailLength(bubble));
+  });
+});
+
+describe('tail base offset (つけ根)', () => {
+  it('slides the base along the outline while the tip stays put', () => {
+    const centered = tailBasePoint(bubble);
+    const shifted = tailBasePoint({ ...bubble, tailBaseAngle: 0.9 });
+    // Tip points straight down from the center; a positive offset moves
+    // the base toward the left side of the bubble.
+    expect(centered.x).toBeCloseTo(210, 0);
+    expect(shifted.x).toBeLessThan(centered.x - 40);
+    expect(tailTip({ ...bubble, tailBaseAngle: 0.9 })).toEqual(tailTip(bubble));
+    const path = bubbleOutlinePath({ ...bubble, tailBaseAngle: 0.9 });
+    expect(path.endsWith('Z')).toBe(true);
+    expect(path).toContain(`L ${tailTip(bubble).x} ${tailTip(bubble).y}`);
+  });
+
+  it('round-trips a dragged base point back to an offset', () => {
+    const target = tailBasePoint({ ...bubble, tailBaseAngle: -0.7 });
+    expect(tailBaseOffsetForPoint(bubble, target)).toBeCloseTo(-0.7, 1);
+    // Dragging past the limit clamps instead of wrapping around.
+    expect(tailBaseOffsetForPoint(bubble, { x: 210, y: 40 })).toBeLessThanOrEqual(0.7);
+    expect(tailBaseOffsetForPoint(bubble, { x: 210, y: 40 })).toBeGreaterThanOrEqual(-0.7);
+  });
+
+  it('applies per-tail offsets to extra tails', () => {
+    const withExtra: Bubble = { ...bubble, extraTails: [{ x: 60, y: 250, baseAngle: 0.8 }] };
+    const plain: Bubble = { ...bubble, extraTails: [{ x: 60, y: 250 }] };
+    expect(tailBasePoint(withExtra, 0).x).not.toBeCloseTo(tailBasePoint(plain, 0).x, 0);
+    expect(bubbleOutlinePath(withExtra).endsWith('Z')).toBe(true);
   });
 });

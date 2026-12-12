@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# Bundled fonts are committed as base64 text (src/assets/*.woff2.b64) and
+# restored to .woff2 by scripts/restore-fonts.mjs before dev/test/build.
+src/assets/*.woff2
 .vite/
 *.tsbuildinfo
 .DS_Store

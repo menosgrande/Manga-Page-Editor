@@ -33,9 +33,22 @@ const POLYGON_VERTICES: Partial<Record<Bubble['kind'], [number, number][]>> = {
   tag: [[1, 0.72], [0.72, 1], [-0.72, 1], [-1, 0.72], [-1, -0.72], [-0.72, -1], [0.72, -1], [1, -0.72]],
 };
 
+/** Default bluntness for bubbles that do not carry one: a little
+ * blunter than the original pointy outlines, for body and tail alike. */
+export const DEFAULT_BLUNTNESS = 0.35;
+
+export function bubbleBluntness(bubble: Bubble): number {
+  return Math.max(0, Math.min(1, bubble.bluntness ?? DEFAULT_BLUNTNESS));
+}
+
+export function tailBluntness(bubble: Bubble): number {
+  return Math.max(0, Math.min(1, bubble.tailBluntness ?? DEFAULT_BLUNTNESS));
+}
+
 function polygonPoint(
   cx: number, cy: number, rx: number, ry: number,
   angle: number, vertices: [number, number][], wobble: number, seed: number,
+  bluntness = DEFAULT_BLUNTNESS,
 ): { x: number; y: number } {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
@@ -52,7 +65,17 @@ function polygonPoint(
     if (t > 0 && s >= -1e-9 && s <= 1 + 1e-9 && t < best) best = t;
   }
   const scale = (Number.isFinite(best) ? best : 1) * wobbleScale(angle, wobble, seed);
-  return { x: cx + rx * dx * scale, y: cy + ry * dy * scale };
+  const px = cx + rx * dx * scale;
+  const py = cy + ry * dy * scale;
+  // Bluntness pulls the polygon toward the ellipse, rounding its corners
+  // (the hex/tag points) instead of leaving them sharp.
+  const blend = bluntness * 0.55;
+  if (blend <= 0) return { x: px, y: py };
+  const wob = wobbleScale(angle, wobble, seed);
+  return {
+    x: px + (cx + rx * dx * wob - px) * blend,
+    y: py + (cy + ry * dy * wob - py) * blend,
+  };
 }
 
 // Shout spike radii, as ratios of the bubble body: outer (凸) is where
@@ -80,13 +103,16 @@ function shapePoint(
   shoutInner = 0.7,
   wobble = 0,
   seed = 0,
+  bluntness = DEFAULT_BLUNTNESS,
 ): { x: number; y: number } {
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
   const vertices = POLYGON_VERTICES[kind];
-  if (vertices) return polygonPoint(cx, cy, rx, ry, angle, vertices, wobble, seed);
+  if (vertices) return polygonPoint(cx, cy, rx, ry, angle, vertices, wobble, seed, bluntness);
   if (kind === 'rounded' || kind === 'rect') {
-    const exponent = kind === 'rounded' ? 4 : 12;
+    // Bluntness lowers the superellipse exponent: corners round off
+    // instead of meeting at a sharp angle.
+    const exponent = kind === 'rounded' ? 4 - 1.2 * bluntness : 12 - 7 * bluntness;
     const scale = wobbleScale(angle, wobble, seed);
     return {
       x: cx + rx * scale * Math.sign(cosine) * Math.pow(Math.abs(cosine), 2 / exponent),
@@ -103,7 +129,7 @@ function shapePoint(
     const tri = 1 - Math.abs(2 * frac - 1);
     const hash = Math.sin(index * 127.1 + 311.7) * 43758.5453;
     const vary = 0.86 + 0.3 * (hash - Math.floor(hash));
-    scale *= shoutInner + (shoutOuter - shoutInner) * Math.pow(tri, 1.35) * vary;
+    scale *= shoutInner + (shoutOuter - shoutInner) * Math.pow(tri, 1.35 - 0.55 * bluntness) * vary;
   }
   if (kind === 'cloud') {
     // Round lobes (semicircle profile) with inward cusps, so many bumps
@@ -111,14 +137,40 @@ function shapePoint(
     const phase = (angle * bumps) / (Math.PI * 2);
     const frac = phase - Math.floor(phase);
     const lobe = Math.sqrt(Math.max(0, 1 - Math.pow(2 * frac - 1, 2)));
-    const amp = Math.min(0.14, 1.25 / bumps);
+    const amp = Math.min(0.14, 1.25 / bumps) * (1 - 0.45 * bluntness);
     scale *= 1 - amp + amp * lobe;
   }
-  return { x: cx + rx * cosine * scale, y: cy + ry * sine * scale };
+  // Bluntness raises the superellipse exponent above the ellipse's 2:
+  // the sides fill out and the poles stop coming to a point.
+  const exponent = 2 + 1.3 * bluntness;
+  const px = Math.sign(cosine) * Math.pow(Math.abs(cosine), 2 / exponent);
+  const py = Math.sign(sine) * Math.pow(Math.abs(sine), 2 / exponent);
+  return { x: cx + rx * px * scale, y: cy + ry * py * scale };
 }
 
 function ellipseRadiusAt(rx: number, ry: number, ux: number, uy: number): number {
   return 1 / Math.sqrt((ux * ux) / (rx * rx) + (uy * uy) / (ry * ry));
+}
+
+/**
+ * Longest a tail (トゲ) may get, relative to the bubble body. A manga
+ * tail is a short triangle that only indicates the speaker's direction;
+ * letting it reach all the way to the speaker's mouth turns it into a
+ * long needle across the panel (the stored tip can sit far away when
+ * three people stand in a row, or after the bubble is moved). The drawn
+ * tip therefore stops at this length while keeping its direction, so
+ * no stored data, drag, or numeric input can stretch it further.
+ * Thought-bubble circle trails read fine longer, so they get more room.
+ */
+export function maxTailLength(bubble: Bubble): number {
+  const minSide = Math.min(bubble.width, bubble.height);
+  return bubble.thoughtTail
+    ? Math.max(40, Math.min(130, minSide * 0.7))
+    : Math.max(24, Math.min(48, minSide * 0.32));
+}
+
+function clampTailLength(bubble: Bubble, length: number): number {
+  return Math.max(4, Math.min(maxTailLength(bubble), length));
 }
 
 export function defaultTailMetrics(bubble: Bubble): { tailWidth: number; tailLength: number } {
@@ -133,8 +185,8 @@ export function defaultTailMetrics(bubble: Bubble): { tailWidth: number; tailLen
   const uy = distance > 1e-4 ? dy / distance : 1;
   const radius = ellipseRadiusAt(rx, ry, ux, uy);
   return {
-    tailWidth: Math.max(16, Math.min(40, Math.min(rx, ry) * 0.44)),
-    tailLength: Math.max(18, distance - radius),
+    tailWidth: Math.max(18, Math.min(44, Math.min(rx, ry) * 0.5)),
+    tailLength: clampTailLength(bubble, Math.max(18, distance - radius)),
   };
 }
 
@@ -159,9 +211,9 @@ export function tailTip(bubble: Bubble, tail: TailPoint = { x: bubble.tailX, y: 
   const ux = dx / distance;
   const uy = dy / distance;
   const radius = ellipseRadiusAt(rx, ry, ux, uy);
-  const length = useStoredLength && bubble.tailLength !== undefined
-    ? Math.max(4, bubble.tailLength)
-    : Math.max(4, distance - radius);
+  const length = clampTailLength(bubble, useStoredLength && bubble.tailLength !== undefined
+    ? bubble.tailLength
+    : distance - radius);
   const tipDistance = radius + length;
   return { x: cx + ux * tipDistance, y: cy + uy * tipDistance };
 }
@@ -177,7 +229,7 @@ export function effectiveTailLength(bubble: Bubble): number {
   const ux = distance > 1e-4 ? dx / distance : 0;
   const uy = distance > 1e-4 ? dy / distance : 1;
   const radius = ellipseRadiusAt(rx, ry, ux, uy);
-  return bubble.tailLength !== undefined ? Math.max(4, bubble.tailLength) : Math.max(4, distance - radius);
+  return clampTailLength(bubble, bubble.tailLength !== undefined ? bubble.tailLength : distance - radius);
 }
 
 // Tail point that yields the requested length along the current direction.
@@ -197,11 +249,78 @@ export function tailPointForLength(bubble: Bubble, length: number): TailPoint {
   const ux = dx / distance;
   const uy = dy / distance;
   const radius = ellipseRadiusAt(rx, ry, ux, uy);
-  const tipDistance = radius + Math.max(4, length);
+  const tipDistance = radius + clampTailLength(bubble, length);
   return { x: cx + ux * tipDistance, y: cy + uy * tipDistance };
 }
 
-type Wedge = { angle: number; delta: number; tip: TailPoint; ux: number; uy: number; length: number };
+/** Re-aim a bubble's tails after its body moved or resized, keeping each
+ * tail's drawn length (and, via the stored tip in `after`, its direction)
+ * instead of letting the length stretch or shrink with the body: typing
+ * shorter dialogue used to shrink the body around a fixed tip and leave
+ * a long needle, and a long drag back toward the speaker maxed the tail
+ * out. A fixed tip (tailFixed) stays exactly where it was. */
+export function preserveTailLengths(before: Bubble, after: Bubble): Bubble {
+  if (before.tailFixed || after.tailHidden) return after;
+  const lengthOf = (bubble: Bubble, tail: TailPoint, primary: boolean) => {
+    const rx = Math.max(1, bubble.width / 2);
+    const ry = Math.max(1, bubble.height / 2);
+    const dx = tail.x - (bubble.x + rx);
+    const dy = tail.y - (bubble.y + ry);
+    const distance = Math.hypot(dx, dy);
+    const radius = distance > 1e-4
+      ? ellipseRadiusAt(rx, ry, dx / distance, dy / distance)
+      : Math.min(rx, ry);
+    return clampTailLength(bubble, primary && bubble.tailLength !== undefined
+      ? bubble.tailLength
+      : distance - radius);
+  };
+  const place = (tail: TailPoint, length: number): TailPoint => {
+    const rx = Math.max(1, after.width / 2);
+    const ry = Math.max(1, after.height / 2);
+    const cx = after.x + rx;
+    const cy = after.y + ry;
+    let dx = tail.x - cx;
+    let dy = tail.y - cy;
+    let distance = Math.hypot(dx, dy);
+    if (distance < 1e-4) { dx = 0; dy = 1; distance = 1; }
+    const ux = dx / distance;
+    const uy = dy / distance;
+    const tipDistance = ellipseRadiusAt(rx, ry, ux, uy) + clampTailLength(after, length);
+    return { x: cx + ux * tipDistance, y: cy + uy * tipDistance };
+  };
+  const tip = place(
+    { x: after.tailX, y: after.tailY },
+    lengthOf(before, { x: before.tailX, y: before.tailY }, true),
+  );
+  const extraTails = after.extraTails?.map((tail, index) => {
+    const origin = before.extraTails?.[index];
+    if (!origin) return tail;
+    const placed = place(tail, lengthOf(before, origin, false));
+    return { ...tail, ...placed };
+  });
+  return { ...after, tailX: tip.x, tailY: tip.y, tailLength: undefined, extraTails };
+}
+
+type Wedge = {
+  /** Base (つけ根) center angle, including the user's base offset. */
+  angle: number;
+  /** Tail axis angle (where the tip direction exits the body). */
+  baseAngle0: number;
+  delta: number;
+  /** Outline junction angles where the tail sides meet the body. The
+   * arc between them is replaced by the two tail sides, so it must
+   * always contain the tail axis: if the base slides sideways and the
+   * removed arc no longer straddles the axis, the kept outline bulges
+   * into the tail and the shape folds over into a self-intersecting
+   * π-like outline. Shifting the base therefore widens the removed
+   * arc on the shifted side instead of moving both junctions. */
+  startAngle: number;
+  endAngle: number;
+  tip: TailPoint; ux: number; uy: number; length: number; tailIndex: number;
+};
+
+/** How far the tail base may slide along the outline from the tail axis. */
+export const TAIL_BASE_MAX = 0.7;
 
 function tailWedges(bubble: Bubble): Wedge[] {
   const rx = Math.max(1, bubble.width / 2);
@@ -209,13 +328,15 @@ function tailWedges(bubble: Bubble): Wedge[] {
   const cx = bubble.x + rx;
   const cy = bubble.y + ry;
   const defaults = defaultTailMetrics(bubble);
-  const halfWidth = Math.max(4, Math.min(40, (bubble.tailWidth ?? defaults.tailWidth) / 2));
+  // Tail bluntness widens the base, opening the tip angle; the legacy
+  // sharpness setting still narrows it from there.
+  const halfWidth = Math.min(54, Math.max(4, Math.min(40, (bubble.tailWidth ?? defaults.tailWidth) / 2)) * (1 + 0.9 * tailBluntness(bubble)));
   const sharpness = Math.max(0, Math.min(1, bubble.tailSharpness ?? 0));
-  const tails: { point: TailPoint; primary: boolean }[] = [
-    { point: { x: bubble.tailX, y: bubble.tailY }, primary: true },
-    ...(bubble.extraTails ?? []).map((point) => ({ point, primary: false })),
+  const tails: { point: TailPoint; primary: boolean; tailIndex: number; baseOffset: number }[] = [
+    { point: { x: bubble.tailX, y: bubble.tailY }, primary: true, tailIndex: -1, baseOffset: bubble.tailBaseAngle ?? 0 },
+    ...(bubble.extraTails ?? []).map((point, index) => ({ point, primary: false, tailIndex: index, baseOffset: point.baseAngle ?? 0 })),
   ];
-  const wedges = tails.map(({ point, primary }) => {
+  const wedges = tails.map(({ point, primary, tailIndex, baseOffset }) => {
     const tip = tailTip(bubble, point, primary);
     const dx = tip.x - cx;
     const dy = tip.y - cy;
@@ -223,7 +344,13 @@ function tailWedges(bubble: Bubble): Wedge[] {
     const ux = dx / distance;
     const uy = dy / distance;
     let angle = Math.atan2(uy / ry, ux / rx);
-    const baseDelta = Math.max(0.06, Math.min(0.34, Math.atan2(halfWidth, distance)));
+    // Base half-width in outline-angle terms: divide by how fast the
+    // outline point moves per radian at this angle, so the physical
+    // base width stays at tailWidth. (Dividing by the tip distance
+    // instead made the base shrink as the tail grew — a tall bubble
+    // with a long tail got a needle on a pinhead base.)
+    const tangentScale = Math.max(1, Math.hypot(rx * Math.sin(angle), ry * Math.cos(angle)));
+    const baseDelta = Math.max(0.02, Math.min(0.42, halfWidth / tangentScale));
     let delta = baseDelta * (1 - 0.6 * sharpness);
     if (bubble.kind === 'rect' || bubble.kind === 'rounded') {
       // The superellipse parameter angle is not the direction angle: base
@@ -255,22 +382,66 @@ function tailWedges(bubble: Bubble): Wedge[] {
       // of the side. The converted angles already give the physical width.
       delta = Math.max(1e-6, Math.min(0.6, Math.abs(a2 - a1) / 2));
     }
-    return { angle, delta, tip, ux, uy, length: distance - ellipseRadiusAt(rx, ry, ux, uy) };
+    const offset = Math.max(-TAIL_BASE_MAX, Math.min(TAIL_BASE_MAX, baseOffset));
+    return {
+      angle: angle + offset,
+      baseAngle0: angle,
+      delta,
+      startAngle: angle - delta + Math.min(0, offset),
+      endAngle: angle + delta + Math.max(0, offset),
+      tip, ux, uy, length: distance - ellipseRadiusAt(rx, ry, ux, uy), tailIndex,
+    };
   });
-  wedges.sort((a, b) => a.angle - b.angle);
-  // Keep wedges from overlapping: shrink deltas toward their centers.
+  wedges.sort((a, b) => a.startAngle - b.startAngle);
+  // Keep wedges from overlapping: shrink the removed arcs toward the
+  // tail axis (never past it, or the outline folds over again).
   for (let index = 0; index < wedges.length; index++) {
     const current = wedges[index];
     const next = wedges[(index + 1) % wedges.length];
-    const gap = (index + 1 < wedges.length ? next.angle : next.angle + Math.PI * 2) - current.angle;
-    const total = current.delta + next.delta;
-    if (total > gap * 0.9 && total > 0) {
-      const scale = (gap * 0.9) / total;
-      current.delta *= scale;
-      next.delta *= scale;
+    const nextStart = index + 1 < wedges.length ? next.startAngle : next.startAngle + Math.PI * 2;
+    if (current.endAngle > nextStart - 0.04) {
+      const limit = nextStart - 0.04;
+      current.endAngle = Math.max(current.baseAngle0 + 0.01, Math.min(current.endAngle, limit));
+      if (index + 1 < wedges.length) {
+        next.startAngle = Math.min(next.baseAngle0 - 0.01, Math.max(next.startAngle, current.endAngle + 0.04));
+      }
     }
   }
   return wedges;
+}
+
+function bodyPointAt(bubble: Bubble): (angle: number) => TailPoint {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  const bumps = bubble.kind === 'cloud' ? (bubble.cloudBumps ?? 9) : (bubble.shoutSpikes ?? 16);
+  const { wobble, seed } = bubbleWobble(bubble);
+  const { outer: shoutOuter, inner: shoutInner } = shoutRadii(bubble);
+  return (angle) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble));
+}
+
+/** Center of a tail's base (つけ根) on the bubble outline: where the
+ * draggable base handle sits. tailIndex -1 is the primary tail. */
+export function tailBasePoint(bubble: Bubble, tailIndex = -1): TailPoint {
+  const wedge = tailWedges(bubble).find((w) => w.tailIndex === tailIndex) ?? tailWedges(bubble)[0];
+  return bodyPointAt(bubble)(wedge.angle);
+}
+
+/** Base offset that puts the tail base nearest the given point on the
+ * outline (for dragging the base handle around the bubble). */
+export function tailBaseOffsetForPoint(bubble: Bubble, point: TailPoint, tailIndex = -1): number {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  const wedge = tailWedges(bubble).find((w) => w.tailIndex === tailIndex);
+  if (!wedge) return 0;
+  const paramAngle = Math.atan2((point.y - cy) / ry, (point.x - cx) / rx);
+  let offset = paramAngle - wedge.baseAngle0;
+  while (offset > Math.PI) offset -= Math.PI * 2;
+  while (offset < -Math.PI) offset += Math.PI * 2;
+  return Math.max(-TAIL_BASE_MAX, Math.min(TAIL_BASE_MAX, offset));
 }
 
 // Outer line of a double frame (like 「 vs 『): the bubble body shape grown
@@ -285,7 +456,7 @@ export function bubbleDoubleFramePath(bubble: Bubble, gap = 10): string {
   const bumps = bubble.kind==='cloud' ? (bubble.cloudBumps??9) : (bubble.shoutSpikes??16);
   const { wobble, seed } = bubbleWobble(bubble);
   const { outer: shoutOuter, inner: shoutInner } = shoutRadii(bubble);
-  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed);
+  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble));
   const arc = (from: number, to: number, close: boolean) => {
     const steps = Math.max(2, Math.ceil(Math.abs(to - from) / (Math.PI * 2) * (bubble.kind==='shout'||bubble.kind==='cloud' ? 384 : 128)));
     const points: string[] = [];
@@ -297,10 +468,7 @@ export function bubbleDoubleFramePath(bubble: Bubble, gap = 10): string {
   };
   if (bubble.tailHidden || bubble.thoughtTail) return arc(0, Math.PI * 2, true);
   const spans = tailWedges(bubble)
-    .map((wedge) => {
-      const margin = wedge.delta * 1.15 + 0.02;
-      return { start: wedge.angle - margin, end: wedge.angle + margin };
-    })
+    .map((wedge) => ({ start: wedge.startAngle - 0.03, end: wedge.endAngle + 0.03 }))
     .sort((a, b) => a.start - b.start);
   const segments: string[] = [];
   for (let i = 0; i < spans.length; i++) {
@@ -352,7 +520,7 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   const bumps = bubble.kind==='cloud' ? (bubble.cloudBumps??9) : (bubble.shoutSpikes??16);
   const { wobble, seed } = bubbleWobble(bubble);
   const { outer: shoutOuter, inner: shoutInner } = shoutRadii(bubble);
-  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed);
+  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble));
   const commands: (string | number)[] = [];
 
   const sideTo = (from: TailPoint, wedge: Wedge, toTip: boolean) => {
@@ -364,7 +532,9 @@ export function bubbleOutlinePath(bubble: Bubble): string {
     const source = toTip ? from : wedge.tip;
     const midX = (source.x + target.x) / 2;
     const midY = (source.y + target.y) / 2;
-    const bend = curve * Math.max(8, wedge.length) * 0.45 * (toTip ? 1 : -1);
+    // Cap the bow: proportional to length alone, a long tail with full
+    // curve bent so far the sides crossed the body.
+    const bend = curve * Math.min(22, Math.max(6, wedge.length) * 0.35) * (toTip ? 1 : -1);
     commands.push('Q', midX - wedge.uy * bend, midY + wedge.ux * bend, target.x, target.y);
   };
 
@@ -386,24 +556,26 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   }
 
   const first = wedges[0];
-  const start = pointAt(first.angle - first.delta);
+  const start = pointAt(first.startAngle);
   commands.push('M', start.x, start.y);
   wedges.forEach((wedge, index) => {
-    const baseStart = pointAt(wedge.angle - wedge.delta);
-    const baseEnd = pointAt(wedge.angle + wedge.delta);
+    const baseStart = pointAt(wedge.startAngle);
+    const baseEnd = pointAt(wedge.endAngle);
     if (index > 0) commands.push('L', baseStart.x, baseStart.y);
     sideTo(baseStart, wedge, true);
     sideTo(baseEnd, wedge, false);
     const next = wedges[(index + 1) % wedges.length];
-    const nextStart = (index + 1 < wedges.length ? next.angle : next.angle + Math.PI * 2) - next.delta;
-    arcTo(wedge.angle + wedge.delta, nextStart);
+    const nextStart = index + 1 < wedges.length ? next.startAngle : next.startAngle + Math.PI * 2;
+    arcTo(wedge.endAngle, nextStart);
   });
   commands.push('Z');
   return commands.join(' ');
 }
 
 // Keep a dragged tail tip on the side it started from: crossing the
-// center cannot flip the tail to the opposite side.
+// center cannot flip the tail to the opposite side, and dragging far
+// away stops at the maximum tail length instead of stretching a needle
+// across the panel.
 export function clampTailPoint(bubble: Bubble, point: TailPoint, origin?: TailPoint): TailPoint {
   const rx = Math.max(1, bubble.width / 2);
   const ry = Math.max(1, bubble.height / 2);
@@ -432,7 +604,10 @@ export function clampTailPoint(bubble: Bubble, point: TailPoint, origin?: TailPo
   if (distance < 1e-4) return { x: cx, y: cy + ry + 12 };
   const ux = dx / distance;
   const uy = dy / distance;
-  const minDistance = ellipseRadiusAt(rx, ry, ux, uy) + 8;
-  if (distance >= minDistance) return { x: px, y: py };
-  return { x: cx + ux * minDistance, y: cy + uy * minDistance };
+  const radius = ellipseRadiusAt(rx, ry, ux, uy);
+  const minDistance = radius + 8;
+  const maxDistance = radius + maxTailLength(bubble);
+  const clamped = Math.max(minDistance, Math.min(maxDistance, distance));
+  if (clamped === distance) return { x: px, y: py };
+  return { x: cx + ux * clamped, y: cy + uy * clamped };
 }

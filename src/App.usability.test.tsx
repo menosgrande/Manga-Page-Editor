@@ -65,7 +65,7 @@ async function renderApp() {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<App />);
+    root?.render(<App startBlank />);
   });
   return container;
 }
@@ -119,13 +119,14 @@ describe('usability fixes', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
-    // Catalog 丸 is created at x=305,y=380 (190x240, vertical) with its
-    // tail tip near (296,659) and stays selected. Grab near the tip and
+    // Catalog 丸 is created at x=354,y=438 (92x123 fitted to the
+    // placeholder text at 22px, vertical) with its tail tip near
+    // (352,573) and stays selected. Grab near the tip and
     // drag: the tail must move, the body must not.
     const bubbleGroup = el.querySelector('svg.page-svg g > path[fill="#fff"]')?.parentElement;
     expect(bubbleGroup).toBeTruthy();
     await act(async () => {
-      bubbleGroup?.dispatchEvent(pointer('pointerdown', 296, 650));
+      bubbleGroup?.dispatchEvent(pointer('pointerdown', 352, 573));
     });
     await act(async () => {
       svg?.dispatchEvent(pointer('pointermove', 470, 760));
@@ -135,7 +136,7 @@ describe('usability fixes', () => {
     });
     const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
     const xInput = inputs[0];
-    expect(xInput?.value).toBe('305');
+    expect(xInput?.value).toBe('354');
     const tailHandle = el.querySelector('circle.tail-handle');
     expect(Number(tailHandle?.getAttribute('cx'))).toBeGreaterThan(400);
   });
@@ -148,7 +149,7 @@ describe('usability fixes', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
-    // Catalog 丸 at x=305,y=380; tail tip near (296,659). Short move
+    // Catalog 丸 at x=354,y=438; tail tip near (356,567). Short move
     // (+30,+10): the tail follows the bubble.
     const bubbleGroup = el.querySelector('svg.page-svg g > path[fill="#fff"]')?.parentElement;
     await act(async () => {
@@ -161,10 +162,12 @@ describe('usability fixes', () => {
       svg?.dispatchEvent(pointer('pointerup', 430, 510));
     });
     let handle = el.querySelector('circle.tail-handle');
-    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(326, 0);
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(669, 0);
+    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(386, 0);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(577, 0);
 
-    // Long move (+200,+150): on drop the tail returns to its page spot.
+    // Long move (+200,+150): on drop the tail re-aims at its original
+    // page spot, keeping its original length instead of stretching
+    // all the way back to it or maxing out.
     await act(async () => {
       bubbleGroup?.dispatchEvent(pointer('pointerdown', 430, 510));
     });
@@ -175,10 +178,10 @@ describe('usability fixes', () => {
       svg?.dispatchEvent(pointer('pointerup', 630, 660));
     });
     handle = el.querySelector('circle.tail-handle');
-    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(326, 0);
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(669, 0);
+    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(563, 0);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(637, 0);
     const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('535');
+    expect(inputs[0]?.value).toBe('584');
   });
 
   it('does not clamp number input mid-typing', async () => {
@@ -212,8 +215,10 @@ describe('usability fixes', () => {
       input.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
     });
     const handle = el.querySelector('circle.tail-handle');
-    // Center (400,500), tail toward lower-left, length 150 -> tip y≈718.
-    expect(Math.abs(Number(handle?.getAttribute('cy')) - 718)).toBeLessThan(6);
+    // Center (400,500), tail toward lower-left; 150 exceeds the
+    // maximum tail length for this bubble, so it caps at 29 and the
+    // tip stays near y≈573 instead of stretching away.
+    expect(Math.abs(Number(handle?.getAttribute('cy')) - 573)).toBeLessThan(6);
   });
 
   it('clears the selection with Escape', async () => {

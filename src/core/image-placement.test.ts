@@ -23,7 +23,8 @@ describe('image placement', () => {
     const fit = coverFit(0.5, bounds);
     expect(fit.width).toBe(400);
     expect(fit.height).toBe(800);
-    expect(fit.y).toBe(-150);
+    // Top-biased focal point: the crop keeps the head, cuts the bottom.
+    expect(fit.y).toBeCloseTo(50 - 400 * 0.22);
   });
 
   it('contain-fits inside the bounds', () => {

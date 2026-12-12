@@ -58,7 +58,7 @@ async function renderApp() {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<App />);
+    root?.render(<App startBlank />);
   });
   return container;
 }
@@ -75,10 +75,23 @@ async function clickButton(label: string) {
 }
 
 describe('acceptance fixes 2026-12-11', () => {
-  it('draws an editor-only halo under the white default frame', async () => {
+  it('starts with a white divider band and black frame edges', async () => {
     const el = await renderApp();
+    const frames = [...el.querySelectorAll('svg.page-svg .panel-frame, svg.page-svg .panel-edge')];
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.every((node) => node.getAttribute('stroke') === '#111111')).toBe(true);
+    const mat = el.querySelector('svg.page-svg rect[fill="#ffffff"]');
+    expect(mat).toBeTruthy();
     expect(el.querySelectorAll('svg.page-svg .panel-frame-halo').length).toBe(0);
+  });
+
+  it('draws an editor-only halo when the frame is switched to white', async () => {
+    const el = await renderApp();
     await clickButton('コマ割り');
+    const frameButton = el.querySelector('button[aria-label="枠線の色（全コマ共通）"]') as HTMLButtonElement;
+    await act(async () => { frameButton.click(); });
+    const white = el.querySelector('.split-popover button[aria-label="白"]') as HTMLButtonElement;
+    await act(async () => { white.click(); });
     const box = [...el.querySelectorAll('input[type=checkbox]')].find(i => i.closest('label')?.textContent?.includes('下地')) as HTMLInputElement;
     await act(async () => { box.click(); });
     const halos = el.querySelectorAll('svg.page-svg .panel-frame-halo.editor-only');
@@ -92,7 +105,7 @@ describe('acceptance fixes 2026-12-11', () => {
     expect(el.querySelector('.property-pane')).toBeNull();
     await clickButton('タブ ページ');
     expect(el.querySelector('.property-pane')).toBeNull();
-    expect(el.querySelector('select[aria-label="ページサイズ"]')).toBeTruthy();
+    expect(el.querySelector('button[aria-label="ページサイズ A4 縦"]')).toBeTruthy();
     await clickButton('タブ コマ割り');
     const mat = el.querySelector('button[aria-label="コマ間の色"]');
     const fill = el.querySelector('button[aria-label="コマ内の背景色（全コマ共通）"]');
@@ -111,11 +124,8 @@ describe('acceptance fixes 2026-12-11', () => {
     const el = await renderApp();
     const zoomText = () => el.querySelector('[aria-label="ズーム倍率"]')?.textContent ?? '';
     await clickButton('タブ ページ');
-    const sizeSelect = el.querySelector('select[aria-label="ページサイズ"]') as HTMLSelectElement;
-    await act(async () => {
-      sizeSelect.value = '1131x800';
-      sizeSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
-    });
+    const sizeChip = el.querySelector('button[aria-label="ページサイズ A4 横"]') as HTMLButtonElement;
+    await act(async () => { sizeChip.click(); });
     // Landscape fit in a 1000x900 viewport: min(952/1131, 852/800) = 84%.
     expect(zoomText()).toContain('84%');
     const undoButton = [...el.querySelectorAll('button')].find((b) => b.getAttribute('title') === '元に戻す');
@@ -134,7 +144,8 @@ describe('acceptance fixes 2026-12-11', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
-    // Bubble at x=310,y=370 (180x260). Drag it far off the top-left.
+    // Bubble at x=354,y=438 (92x123 fitted to the placeholder at 22px).
+    // Drag it far off the top-left.
     const bubbleGroup = [...(svg?.querySelectorAll('g') ?? [])].find((g) => g.textContent?.includes('文字を入力'));
     await act(async () => {
       bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 500));
@@ -151,10 +162,10 @@ describe('acceptance fixes 2026-12-11', () => {
       return (row?.querySelector('input') as HTMLInputElement | null)?.value;
     };
     // At least 48px of the bubble stays on the page on each axis.
-    expect(fieldValue('X位置')).toBe('-142');
-    expect(fieldValue('Y位置')).toBe('-192');
-    // Line spacing displays as 1.55, never 1.5499999…
-    expect(fieldValue('行間')).toBe('1.55');
+    expect(fieldValue('X位置')).toBe('-44');
+    expect(fieldValue('Y位置')).toBe('-75');
+    // Line spacing displays as 1.35, never 1.3499999…
+    expect(fieldValue('行間')).toBe('1.35');
   });
 
   it('opens the file picker when clicking a panel with the image tool', async () => {
