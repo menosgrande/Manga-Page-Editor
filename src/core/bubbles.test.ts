@@ -102,6 +102,8 @@ describe('clampTailPoint', () => {
     expect(inside.y).toBeGreaterThan(210);
     const center = clampTailPoint(bubble, { x: 210, y: 155 });
     expect(center.y).toBeGreaterThan(210);
+    const crossed = clampTailPoint(bubble, { x: 210, y: 40 }, { x: 210, y: 250 });
+    expect(crossed.y).toBeGreaterThan(210);
     const far = clampTailPoint(bubble, { x: 210, y: 400 });
     expect(far).toEqual({ x: 210, y: 400 });
   });

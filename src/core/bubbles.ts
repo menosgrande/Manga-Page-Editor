@@ -222,20 +222,37 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   return commands.join(' ');
 }
 
-// Keep a dragged tail tip outside the bubble body so crossing the center
-// cannot flip the tail to the opposite side.
-export function clampTailPoint(bubble: Bubble, point: TailPoint): TailPoint {
+// Keep a dragged tail tip on the side it started from: crossing the
+// center cannot flip the tail to the opposite side.
+export function clampTailPoint(bubble: Bubble, point: TailPoint, origin?: TailPoint): TailPoint {
   const rx = Math.max(1, bubble.width / 2);
   const ry = Math.max(1, bubble.height / 2);
   const cx = bubble.x + rx;
   const cy = bubble.y + ry;
-  const dx = point.x - cx;
-  const dy = point.y - cy;
+  let px = point.x;
+  let py = point.y;
+  if (origin) {
+    const ox = origin.x - cx;
+    const oy = origin.y - cy;
+    const od = Math.hypot(ox, oy);
+    if (od > 1e-4) {
+      const ux = ox / od;
+      const uy = oy / od;
+      const minProj = ellipseRadiusAt(rx, ry, ux, uy) + 8;
+      const proj = (px - cx) * ux + (py - cy) * uy;
+      if (proj < minProj) {
+        px += (minProj - proj) * ux;
+        py += (minProj - proj) * uy;
+      }
+    }
+  }
+  const dx = px - cx;
+  const dy = py - cy;
   const distance = Math.hypot(dx, dy);
   if (distance < 1e-4) return { x: cx, y: cy + ry + 12 };
   const ux = dx / distance;
   const uy = dy / distance;
   const minDistance = ellipseRadiusAt(rx, ry, ux, uy) + 8;
-  if (distance >= minDistance) return point;
+  if (distance >= minDistance) return { x: px, y: py };
   return { x: cx + ux * minDistance, y: cy + uy * minDistance };
 }

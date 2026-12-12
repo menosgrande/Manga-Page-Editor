@@ -115,22 +115,20 @@ describe('basic operations (real-material verification)', () => {
       preset?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
 
-    const spots: Array<[number, number, string]> = [
-      [400, 280, 'コマ1（上）'],
-      [200, 850, 'コマ3（下左）'],
-      [600, 850, 'コマ2（下右）'],
-    ];
-    for (const [index, [x, y, label]] of spots.entries()) {
-      await clickSvg(el, x, y);
-      expect(el.querySelector('.inspector-head strong')?.textContent).toBe(label);
-      await clickButtonByText(el, '画像を追加');
+    const labels = ['コマ1（上）', 'コマ3（下左）', 'コマ2（下右）'];
+    for (const [index, label] of labels.entries()) {
+      const add = [...el.querySelectorAll('.layer-add')].find(
+        (b) => b.getAttribute('aria-label') === `${label}に画像を追加`,
+      ) as HTMLButtonElement | undefined;
+      expect(add, `plus for ${label}`).toBeTruthy();
+      await act(async () => { add?.click(); });
       await addImageThroughPicker(el, `img${index}.png`);
     }
 
-    const layers = el.querySelector('.left-panel')?.textContent ?? '';
-    expect(layers).toContain('コマ1（上）');
-    expect(layers).toContain('コマ2（下右）');
-    expect(layers).toContain('コマ3（下左）');
+    const groups = [...el.querySelectorAll('.layer-group')].map((g) => g.textContent ?? '');
+    expect(groups.find((g) => g.includes('コマ1（上）'))).toContain('画像1（コマ1（上））');
+    expect(groups.find((g) => g.includes('コマ3（下左）'))).toContain('画像2（コマ3（下左））');
+    expect(groups.find((g) => g.includes('コマ2（下右）'))).toContain('画像3（コマ2（下右））');
   });
 
   it('keeps two bubbles independent when editing the second', async () => {

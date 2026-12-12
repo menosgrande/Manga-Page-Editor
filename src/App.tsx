@@ -387,7 +387,7 @@ export default function App() {
       return;
     }
     const tailDrag=tailDragRef.current;
-    if(tailDrag){const dx=p.x-tailDrag.start.x,dy=p.y-tailDrag.start.y;setBubbles(v=>v.map(b=>{if(b.id!==tailDrag.id)return b;const clamped=clampTailPoint(b,{x:tailDrag.tailX+dx,y:tailDrag.tailY+dy});if(tailDrag.tailIndex<0)return {...b,tailX:clamped.x,tailY:clamped.y,tailLength:undefined};const extras=[...(b.extraTails??[])];extras[tailDrag.tailIndex]=clamped;return {...b,extraTails:extras};}));return;}
+    if(tailDrag){const dx=p.x-tailDrag.start.x,dy=p.y-tailDrag.start.y;setBubbles(v=>v.map(b=>{if(b.id!==tailDrag.id)return b;const clamped=clampTailPoint(b,{x:tailDrag.tailX+dx,y:tailDrag.tailY+dy},{x:tailDrag.tailX,y:tailDrag.tailY});if(tailDrag.tailIndex<0)return {...b,tailX:clamped.x,tailY:clamped.y,tailLength:undefined};const extras=[...(b.extraTails??[])];extras[tailDrag.tailIndex]=clamped;return {...b,extraTails:extras};}));return;}
     const boundaryDrag=boundaryDragRef.current;
     if(boundaryDrag){
       const boundary=boundaryDrag.before.boundaries.find(item=>item.id===boundaryDrag.id);
@@ -720,12 +720,12 @@ export default function App() {
         <button onClick={()=>{createBubbleAt({x:contextMenu.pageX,y:contextMenu.pageY},false);setContextMenu(null);}}>吹き出しを追加</button>
         <button onClick={()=>{createBubbleAt({x:contextMenu.pageX,y:contextMenu.pageY},true);setContextMenu(null);}}>テキストを追加</button>
         {clipboardRef.current&&<button onClick={()=>{pasteElement({x:contextMenu.pageX,y:contextMenu.pageY});setContextMenu(null);}}>ここに貼り付け (Ctrl+V)</button>}
-        <button onClick={()=>{setPresetModalOpen(true);setContextMenu(null);}}>コマ割りプリセット</button>
+        <button onClick={()=>{setLeftTab('presets');setContextMenu(null);}}>コマ割りプリセット</button>
       </>:<>
         <button onClick={()=>{createBubbleAt({x:contextMenu.pageX,y:contextMenu.pageY},false);setContextMenu(null);}}>吹き出しを追加</button>
         <button onClick={()=>{createBubbleAt({x:contextMenu.pageX,y:contextMenu.pageY},true);setContextMenu(null);}}>テキストを追加</button>
         {clipboardRef.current&&<button onClick={()=>{pasteElement({x:contextMenu.pageX,y:contextMenu.pageY});setContextMenu(null);}}>ここに貼り付け (Ctrl+V)</button>}
-        <button onClick={()=>{setPresetModalOpen(true);setContextMenu(null);}}>コマ割りプリセット</button>
+        <button onClick={()=>{setLeftTab('presets');setContextMenu(null);}}>コマ割りプリセット</button>
       </>}
     </div>}
       {recoveryRecord&&(recoveryCorrupted?<div className="recovery-banner" role="alert"><span>自動保存データが破損しているため復元できません。</span><button onClick={discardRecovery}>破棄して新規作成</button></div>:<div className="recovery-banner" role="alert"><span>前回の自動保存データがあります。作業を続けますか？</span><button className="primary" onClick={restoreRecovery}>復元する</button><button onClick={discardRecovery}>破棄して新規作成</button></div>)}
