@@ -77,7 +77,7 @@ async function renderApp(): Promise<HTMLElement> {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<App />);
+    root?.render(<App startBlank />);
   });
   for (let i = 0; i < 3; i++) {
     await act(async () => {
@@ -307,14 +307,11 @@ describe('composite editing operations', () => {
     const el = await renderApp();
     const svg = el.querySelector<SVGSVGElement>('svg.page-svg');
     await clickButton(el, (button) => button.getAttribute('aria-label') === 'タブ ページ', 'open pages tab');
-    const sizeSelect = el.querySelector<HTMLSelectElement>('select[aria-label="ページサイズ"]');
+    const sizeChip = el.querySelector<HTMLButtonElement>('button[aria-label="ページサイズ A4 横"]');
     expect(svg?.getAttribute('viewBox')).toBe('0 0 800 1131');
-    expect(sizeSelect?.value).toBe('800x1131');
+    expect(el.querySelector('button[aria-label="ページサイズ A4 縦"]')?.getAttribute('aria-pressed')).toBe('true');
 
-    await act(async () => {
-      sizeSelect!.value = '1131x800';
-      sizeSelect!.dispatchEvent(new window.Event('change', { bubbles: true }));
-    });
+    await act(async () => { sizeChip!.click(); });
     expect(svg?.getAttribute('viewBox')).toBe('0 0 1131 800');
     expect(el.querySelector('.statusbar')?.textContent).toContain('ページサイズを変更しました');
 

@@ -117,7 +117,7 @@ function wrapText(text: string, maxExtent: number, fontSize: number, vertical: b
   return lines;
 }
 
-export type BubbleTextBoxInput = { x: number; y: number; width: number; height: number; kind?: string };
+export type BubbleTextBoxInput = { x: number; y: number; width: number; height: number; kind?: string; fill?: string; strokeWidth?: number };
 
 /**
  * The rectangle text may occupy inside a bubble. Curved shapes narrow
@@ -127,9 +127,12 @@ export type BubbleTextBoxInput = { x: number; y: number; width: number; height: 
 export function bubbleTextBox(bubble: BubbleTextBoxInput): { x: number; y: number; width: number; height: number } {
   const curved = bubble.kind === 'oval' || bubble.kind === 'cloud' || bubble.kind === 'shout';
   const rounded = bubble.kind === 'rounded' || bubble.kind === 'tag';
+  // Frameless text (枠なし縦書き) has no outline to stay inside, so it
+  // uses the full rectangle instead of the curved-shape insets.
+  const frameless = bubble.fill === 'none' && !bubble.strokeWidth;
   // Hexagon points at the sides, so text needs more side room than top/bottom.
-  const padX = bubble.kind === 'hex' ? bubble.width * 0.15 : curved ? bubble.width * 0.11 : rounded ? bubble.width * 0.06 : 12;
-  const padY = bubble.kind === 'hex' ? bubble.height * 0.09 : curved ? bubble.height * 0.13 : rounded ? bubble.height * 0.07 : 10;
+  const padX = frameless ? 9 : bubble.kind === 'hex' ? bubble.width * 0.12 : curved ? bubble.width * 0.08 : rounded ? bubble.width * 0.045 : 9;
+  const padY = frameless ? 8 : bubble.kind === 'hex' ? bubble.height * 0.07 : curved ? bubble.height * 0.09 : rounded ? bubble.height * 0.05 : 8;
   return {
     x: bubble.x + padX,
     y: bubble.y + padY,
@@ -148,9 +151,10 @@ export function layoutBubbleText(input: {
   vertical: boolean;
   lineSpacing?: number;
   letterSpacing?: number;
+  align?: 'start' | 'center' | 'end';
 }): TextGlyph[] {
   const fontSize = Math.max(8, Math.min(96, input.fontSize));
-  const padding = Math.max(8, fontSize * 0.35);
+  const padding = Math.max(6, fontSize * 0.22);
   const innerWidth = Math.max(fontSize, input.width - padding * 2);
   const innerHeight = Math.max(fontSize, input.height - padding * 2);
   const lineSpacing = Math.max(0.8, Math.min(2.4, input.lineSpacing ?? 1.4));
@@ -171,7 +175,11 @@ export function layoutBubbleText(input: {
     const rightmostX = input.x + input.width / 2 + blockWidth / 2 - columnSpacing / 2;
     return lines.flatMap((column, columnIndex) => {
       const blockHeight = column.length * rowSpacing;
-      const firstY = input.y + (input.height - blockHeight) / 2 + fontSize * 0.58;
+      const align = input.align ?? 'center';
+      const top = align === 'start' ? input.y + padding
+        : align === 'end' ? input.y + input.height - padding - blockHeight
+        : input.y + (input.height - blockHeight) / 2;
+      const firstY = top + fontSize * 0.58;
       const x = rightmostX - columnIndex * columnSpacing;
       return column.map((unit, rowIndex) => ({
         text: unit.text,
@@ -189,7 +197,10 @@ export function layoutBubbleText(input: {
   return lines.flatMap((line, lineIndex) => {
     const widths = line.map((unit) => advanceFor(unit, fontSize, false, letterSpacing));
     const lineWidth = widths.reduce((sum, width) => sum + width, 0);
-    let cursor = input.x + (input.width - lineWidth) / 2;
+    const align = input.align ?? 'center';
+    let cursor = align === 'start' ? input.x + padding
+      : align === 'end' ? input.x + input.width - padding - lineWidth
+      : input.x + (input.width - lineWidth) / 2;
     return line.map((unit, characterIndex) => {
       const width = widths[characterIndex];
       const glyph = {
@@ -223,8 +234,10 @@ export function requiredBubbleExtent(input: {
   width: number;
   height: number;
   kind?: string;
+  fill?: string;
+  strokeWidth?: number;
 }): number {
-  const box = bubbleTextBox({ x: 0, y: 0, width: input.width, height: input.height, kind: input.kind });
+  const box = bubbleTextBox({ x: 0, y: 0, width: input.width, height: input.height, kind: input.kind, fill: input.fill, strokeWidth: input.strokeWidth });
   const glyphs = layoutBubbleText({
     text: input.text, ...box, fontSize: input.fontSize, vertical: input.vertical,
     lineSpacing: input.lineSpacing, letterSpacing: input.letterSpacing,
@@ -234,11 +247,11 @@ export function requiredBubbleExtent(input: {
   if (!input.vertical) {
     const lines = new Set(glyphs.map((glyph) => Math.round(glyph.y))).size;
     const ratio = box.height / input.height;
-    return Math.ceil(((lines * lineHeight) / ratio) * 1.06);
+    return Math.ceil(((lines * lineHeight) / ratio) * 1.02);
   }
   const columns = new Set(glyphs.map((glyph) => Math.round(glyph.x))).size;
   const ratio = box.width / input.width;
-  return Math.ceil(((columns * lineHeight) / ratio) * 1.06);
+  return Math.ceil(((columns * lineHeight) / ratio) * 1.02);
 }
 
 export function fitBubbleToText(input: {
@@ -250,6 +263,8 @@ export function fitBubbleToText(input: {
   currentWidth: number;
   currentHeight: number;
   kind?: string;
+  fill?: string;
+  strokeWidth?: number;
 }): { width: number; height: number } {
   const lineHeight = input.fontSize * (input.lineSpacing ?? 1.4);
   const countLines = (width: number, height: number): number => {
@@ -274,27 +289,27 @@ export function fitBubbleToText(input: {
   if (!input.vertical) {
     for (let inner = 40; inner <= 620; inner += 10) {
       const lines = countLines(inner, 100000);
-      const width = inner + 24;
-      const height = Math.ceil(lines * lineHeight) + 16;
+      const width = inner + 16;
+      const height = Math.ceil(lines * lineHeight) + 10;
       const score = scoreOf(width, height);
       if (!best || score < best.score) best = { width, height, score };
     }
   } else {
     for (let inner = 40; inner <= 620; inner += 10) {
       const lines = countLines(100000, inner);
-      const height = inner + 16;
-      const width = Math.ceil(lines * lineHeight) + 24;
+      const height = inner + 10;
+      const width = Math.ceil(lines * lineHeight) + 16;
       const score = scoreOf(width, height);
       if (!best || score < best.score) best = { width, height, score };
     }
   }
   // Grow past the tight minimum so the text sits with breathing room,
   // and compensate for the shape insets the text box will apply.
-  const probe = bubbleTextBox({ x: 0, y: 0, width: best!.width, height: best!.height, kind: input.kind });
+  const probe = bubbleTextBox({ x: 0, y: 0, width: best!.width, height: best!.height, kind: input.kind, fill: input.fill, strokeWidth: input.strokeWidth });
   const insetX = best!.width - probe.width;
   const insetY = best!.height - probe.height;
   return {
-    width: Math.max(48, Math.ceil((best!.width + insetX) * 1.1)),
-    height: Math.max(36, Math.ceil((best!.height + insetY) * 1.1)),
+    width: Math.max(44, Math.ceil((best!.width + insetX) * 1.04)),
+    height: Math.max(34, Math.ceil((best!.height + insetY) * 1.04)),
   };
 }

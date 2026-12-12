@@ -162,3 +162,25 @@ describe('widow control', () => {
     expect(counts[counts.length - 1]).toBeGreaterThan(1);
   });
 });
+
+describe('text alignment', () => {
+  const box = { x: 0, y: 0, width: 200, height: 200, fontSize: 20 };
+  it('aligns horizontal lines left / center / right', () => {
+    const left = layoutBubbleText({ ...box, text: 'あい\nあいうえお', vertical: false, align: 'start' });
+    const center = layoutBubbleText({ ...box, text: 'あい\nあいうえお', vertical: false });
+    const right = layoutBubbleText({ ...box, text: 'あい\nあいうえお', vertical: false, align: 'end' });
+    // Short first line: left edge fixed, center centered, right edge fixed.
+    expect(left[0].x).toBeLessThan(center[0].x);
+    expect(center[0].x).toBeLessThan(right[0].x);
+    expect(left[0].x).toBeCloseTo(left[2].x, 0);
+    expect(right[1].x).toBeCloseTo(right[6].x, 0);
+  });
+  it('aligns vertical columns top / center / bottom', () => {
+    const top = layoutBubbleText({ ...box, text: 'あい\nあいうえお', vertical: true, align: 'start' });
+    const center = layoutBubbleText({ ...box, text: 'あい\nあいうえお', vertical: true });
+    const bottom = layoutBubbleText({ ...box, text: 'あい\nあいうえお', vertical: true, align: 'end' });
+    expect(top[0].y).toBeLessThan(center[0].y);
+    expect(center[0].y).toBeLessThan(bottom[0].y);
+    expect(top[0].y).toBeCloseTo(top[2].y, 0);
+  });
+});

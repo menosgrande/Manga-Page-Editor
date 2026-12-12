@@ -22,10 +22,13 @@ export function panelBounds(points: Point[]): Bounds {
 // Smallest placement with the given aspect (width / height) that covers the
 // bounds, centered. Covering the bounding box also covers any panel polygon
 // inside it, including diagonal panels.
-export function coverFit(aspect: number, bounds: Bounds): Placement {
+export function coverFit(aspect: number, bounds: Bounds, focalY = 0.22): Placement {
   const width = Math.max(bounds.width, bounds.height * aspect);
   const height = width / aspect;
-  return { x: bounds.left + (bounds.width - width) / 2, y: bounds.top + (bounds.height - height) / 2, width, height };
+  // Faces sit near the top of manga art, so a tall image cropped by a
+  // shorter panel keeps the top and sacrifices the bottom instead of
+  // centering (which decapitated the subject on first placement).
+  return { x: bounds.left + (bounds.width - width) / 2, y: bounds.top + (bounds.height - height) * focalY, width, height };
 }
 
 // Largest placement with the given aspect that fits entirely in the bounds.
