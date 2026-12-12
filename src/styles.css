@@ -369,5 +369,5 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .bubble-choice.selected{outline:2px solid #5b8cff;outline-offset:-2px}
 .bubble-preview{width:72px;height:50px}
 
-.bubble-choice .bubble-preview{width:100%;height:auto}
+.bubble-choice .bubble-preview{width:88px;height:62px;flex:none}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
