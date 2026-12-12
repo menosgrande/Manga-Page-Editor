@@ -89,25 +89,12 @@ describe('panel presets', () => {
     const el = await renderApp();
     expect(panelCount()).toBe(1);
     await clickButton('タブ コマ割り');
-    await clickButton('プリセットから作り直す');
     expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
     expect(el.querySelector('.statusbar')?.textContent).toContain('プリセット「2×2」を適用しました');
     // The drawer closes once the preset is applied.
-    expect(el.querySelector('.preset-drawer')).toBeNull();
-  });
-
-  it('closes the drawer with Escape without applying', async () => {
-    const el = await renderApp();
-    await clickButton('タブ コマ割り');
-    await clickButton('プリセットから作り直す');
-    expect(el.querySelector('.preset-drawer')).toBeTruthy();
-    await act(async () => {
-      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-    expect(el.querySelector('.preset-drawer')).toBeNull();
-    expect(panelCount()).toBe(1);
+    expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
   });
 
   it('confirms before replacing a layout with content, keeps bubbles, and undoes', async () => {
@@ -123,7 +110,6 @@ describe('panel presets', () => {
     expect(el.querySelector('.layer-list')?.textContent).toContain('セリフを入力');
 
     await clickButton('タブ コマ割り');
-    await clickButton('プリセットから作り直す');
     await clickButton('プリセット 上下3分割');
     // Confirmation is required because the page has a bubble.
     expect(panelCount()).toBe(1);
@@ -142,7 +128,6 @@ describe('panel presets', () => {
   it('merges a panel with a neighbor from the inspector', async () => {
     const el = await renderApp();
     await clickButton('タブ コマ割り');
-    await clickButton('プリセットから作り直す');
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
 
@@ -192,7 +177,6 @@ describe('panel presets', () => {
     await loadProjectFile(el, JSON.stringify(project));
 
     await clickButton('タブ コマ割り');
-    await clickButton('プリセットから作り直す');
     await clickButton('プリセット 上下2分割');
     const leftSelect = el.querySelector<HTMLSelectElement>('select[aria-label="left.pngの移動先"]');
     const rightSelect = el.querySelector<HTMLSelectElement>('select[aria-label="right.pngの移動先"]');

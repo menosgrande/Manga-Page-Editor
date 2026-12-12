@@ -7,6 +7,7 @@ function shapePoint(
   ry: number,
   angle: number,
   kind: Bubble['kind'],
+  bumps = 8,
 ): { x: number; y: number } {
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
@@ -18,8 +19,8 @@ function shapePoint(
     };
   }
   let scale = 1;
-  if (kind === 'shout') scale = Math.cos(angle * 20) >= 0 ? 1 : 0.88;
-  if (kind === 'cloud') scale = 1 + 0.055 * Math.cos(angle * 8);
+  if (kind === 'shout') scale = Math.cos(angle * bumps) >= 0 ? 1 : 0.88;
+  if (kind === 'cloud') scale = 1 + 0.055 * Math.cos(angle * bumps);
   return { x: cx + rx * cosine * scale, y: cy + ry * sine * scale };
 }
 
@@ -159,7 +160,7 @@ export function bubbleDoubleFramePath(bubble: Bubble, gap = 7): string {
   const steps = 96;
   const points: string[] = [];
   for (let i = 0; i < steps; i++) {
-    const point = shapePoint(cx, cy, rx, ry, (i / steps) * Math.PI * 2, bubble.kind);
+    const point = shapePoint(cx, cy, rx, ry, (i / steps) * Math.PI * 2, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
     points.push(`${i === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`);
   }
   return points.join(' ') + ' Z';
@@ -191,13 +192,13 @@ export function bubbleOutlinePath(bubble: Bubble): string {
     const span = toAngle - fromAngle;
     const steps = Math.max(2, Math.ceil(Math.abs(span) / (Math.PI * 2) * 96));
     for (let index = 1; index <= steps; index++) {
-      const point = shapePoint(cx, cy, rx, ry, fromAngle + span * index / steps, bubble.kind);
+      const point = shapePoint(cx, cy, rx, ry, fromAngle + span * index / steps, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
       commands.push('L', point.x, point.y);
     }
   };
 
   if (bubble.tailHidden) {
-    const start = shapePoint(cx, cy, rx, ry, 0, bubble.kind);
+    const start = shapePoint(cx, cy, rx, ry, 0, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
     commands.push('M', start.x, start.y);
     arcTo(0, Math.PI * 2);
     commands.push('Z');
@@ -205,11 +206,11 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   }
 
   const first = wedges[0];
-  const start = shapePoint(cx, cy, rx, ry, first.angle - first.delta, bubble.kind);
+  const start = shapePoint(cx, cy, rx, ry, first.angle - first.delta, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
   commands.push('M', start.x, start.y);
   wedges.forEach((wedge, index) => {
-    const baseStart = shapePoint(cx, cy, rx, ry, wedge.angle - wedge.delta, bubble.kind);
-    const baseEnd = shapePoint(cx, cy, rx, ry, wedge.angle + wedge.delta, bubble.kind);
+    const baseStart = shapePoint(cx, cy, rx, ry, wedge.angle - wedge.delta, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
+    const baseEnd = shapePoint(cx, cy, rx, ry, wedge.angle + wedge.delta, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
     if (index > 0) commands.push('L', baseStart.x, baseStart.y);
     sideTo(baseStart, wedge, true);
     sideTo(baseEnd, wedge, false);
@@ -219,4 +220,39 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   });
   commands.push('Z');
   return commands.join(' ');
+}
+
+// Keep a dragged tail tip on the side it started from: crossing the
+// center cannot flip the tail to the opposite side.
+export function clampTailPoint(bubble: Bubble, point: TailPoint, origin?: TailPoint): TailPoint {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  let px = point.x;
+  let py = point.y;
+  if (origin) {
+    const ox = origin.x - cx;
+    const oy = origin.y - cy;
+    const od = Math.hypot(ox, oy);
+    if (od > 1e-4) {
+      const ux = ox / od;
+      const uy = oy / od;
+      const minProj = ellipseRadiusAt(rx, ry, ux, uy) + 8;
+      const proj = (px - cx) * ux + (py - cy) * uy;
+      if (proj < minProj) {
+        px += (minProj - proj) * ux;
+        py += (minProj - proj) * uy;
+      }
+    }
+  }
+  const dx = px - cx;
+  const dy = py - cy;
+  const distance = Math.hypot(dx, dy);
+  if (distance < 1e-4) return { x: cx, y: cy + ry + 12 };
+  const ux = dx / distance;
+  const uy = dy / distance;
+  const minDistance = ellipseRadiusAt(rx, ry, ux, uy) + 8;
+  if (distance >= minDistance) return { x: px, y: py };
+  return { x: cx + ux * minDistance, y: cy + uy * minDistance };
 }

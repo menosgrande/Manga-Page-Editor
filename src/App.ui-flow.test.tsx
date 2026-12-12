@@ -78,32 +78,29 @@ describe('ui navigation flow', () => {
     expect(railButtons.slice(0, 3)).toEqual(['タブ レイヤー', 'タブ コマ割り', 'タブ ページ']);
     // Layers is the home tab: panel open, image-add entry inside it.
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
-    expect(buttonByLabel(el, '画像を追加')).toBeTruthy();
+    expect(el.querySelector('.layer-add')).toBeTruthy();
     // No second rail, no context bar, no property pane without a selection.
     expect(el.querySelectorAll('.left-rail')).toHaveLength(1);
     expect(el.querySelector('.context-bar')).toBeNull();
     expect(el.querySelector('.property-pane')).toBeNull();
   });
 
-  it('shows the armed-mode banner when adding an image without a selected panel', async () => {
+  it('adds an image from the panel plus button', async () => {
     const el = await renderApp();
-    await click(buttonByLabel(el, '画像を追加'));
-    expect(el.querySelector('.mode-banner')?.textContent).toContain('画像を入れるコマをクリック');
-    expect(el.querySelector('.layers-add-main.armed')).toBeTruthy();
-    await act(async () => {
-      window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-    expect(el.querySelector('.mode-banner')).toBeNull();
+    const input = el.querySelector('input[type="file"][accept="image/*"]') as HTMLInputElement;
+    let clicked = false;
+    input.click = () => { clicked = true; };
+    await click(el.querySelector('.layer-add'));
+    expect(clicked).toBe(true);
   });
 
   it('lands on the layers tab after applying a preset', async () => {
     const el = await renderApp();
     await click(buttonByLabel(el, 'タブ コマ割り'));
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
-    await click(buttonByLabel(el, 'プリセットから作り直す'));
     await click(buttonByLabel(el, 'プリセット 上下3分割'));
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
-    expect(buttonByLabel(el, '画像を追加')).toBeTruthy();
+    expect(el.querySelector('.layer-add')).toBeTruthy();
   });
 
   it('opens the property pane for a selection and closes it on deselect', async () => {

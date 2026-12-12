@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip } from './bubbles';
+import { bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, clampTailPoint } from './bubbles';
 import type { Bubble } from './types';
 
 const bubble: Bubble = {
@@ -93,5 +93,18 @@ describe('speech bubble outline', () => {
       expect(path.startsWith('M')).toBe(true);
       expect(path.endsWith('Z')).toBe(true);
     }
+  });
+});
+
+describe('clampTailPoint', () => {
+  it('keeps the tip outside the body on the same side', () => {
+    const inside = clampTailPoint(bubble, { x: 210, y: 160 });
+    expect(inside.y).toBeGreaterThan(210);
+    const center = clampTailPoint(bubble, { x: 210, y: 155 });
+    expect(center.y).toBeGreaterThan(210);
+    const crossed = clampTailPoint(bubble, { x: 210, y: 40 }, { x: 210, y: 250 });
+    expect(crossed.y).toBeGreaterThan(210);
+    const far = clampTailPoint(bubble, { x: 210, y: 400 });
+    expect(far).toEqual({ x: 210, y: 400 });
   });
 });

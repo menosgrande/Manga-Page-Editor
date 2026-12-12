@@ -36,7 +36,7 @@ export type Bubble = {
   /** Draw a second frame line around the bubble body in the frame color. */
   doubleFrame?: boolean;
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; tailHidden?: boolean; lineSpacing?: number; letterSpacing?: number;
-  extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
+  extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number; cloudBumps?: number; shoutSpikes?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
   /** Panel this bubble belongs to (layer grouping); null/undefined = loose. */
   panelId?: string | null;

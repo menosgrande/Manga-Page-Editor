@@ -67,7 +67,7 @@ describe('left tab sidebar', () => {
     expect(el.querySelector('.page-list')).toBeTruthy();
     await clickLabel(el, 'タブ コマ割り');
     expect(el.querySelector('.panel-settings')?.textContent).toContain('コマ間');
-    expect(el.querySelectorAll('.preset-item').length).toBe(0);
+    expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
     await clickLabel(el, 'パネルを閉じる');
     expect(el.querySelector('.left-panel')).toBeNull();
   });
