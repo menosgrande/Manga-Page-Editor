@@ -100,14 +100,14 @@ describe('panel presets', () => {
   it('confirms before replacing a layout with content, keeps bubbles, and undoes', async () => {
     const el = await renderApp();
     await clickButton('テキスト');
-    const bubbleTool = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('楕円'));
+    const bubbleTool = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('丸'));
     await act(async () => {
       bubbleTool?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
     await act(async () => {
       el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
-    expect(el.querySelector('.layer-list')?.textContent).toContain('セリフを入力');
+    expect(el.querySelector('.layer-list')?.textContent).toContain('文字を入力');
 
     await clickButton('タブ コマ割り');
     await clickButton('プリセット 上下3分割');
@@ -116,7 +116,7 @@ describe('panel presets', () => {
     await clickButton('適用する');
     // Applying a preset lands on the layers tab, ready to add images.
     expect(panelCount()).toBe(3);
-    expect(el.querySelector('.layer-list')?.textContent).toContain('セリフを入力');
+    expect(el.querySelector('.layer-list')?.textContent).toContain('文字を入力');
 
     const undoButton = [...el.querySelectorAll('button')].find((b) => b.getAttribute('title') === '元に戻す');
     await act(async () => {

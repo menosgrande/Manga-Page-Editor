@@ -76,7 +76,7 @@ async function clickTool(label: string) {
 }
 
 const crumb = () => container?.querySelector('.crumb')?.textContent ?? '';
-const hasBubbleLayer = () => [...(container?.querySelectorAll('svg.page-svg text') ?? [])].some((t) => t.textContent?.includes('セ'));
+const hasBubbleLayer = () => [...(container?.querySelectorAll('svg.page-svg text') ?? [])].some((t) => t.textContent?.includes('文'));
 
 describe('multi-page management', () => {
   it('adds, switches, duplicates and deletes pages with undo support', async () => {
@@ -85,7 +85,7 @@ describe('multi-page management', () => {
 
     // Bubble on page 1.
     await clickTool('テキスト');
-    await clickTool('楕円');
+    await clickTool('丸');
     await act(async () => {
       el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

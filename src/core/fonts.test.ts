@@ -16,7 +16,7 @@ describe('glyphFontFamily', () => {
 
   it('offers a manga lineup in two groups', () => {
     expect(FONT_OPTIONS.length).toBeGreaterThanOrEqual(10);
-    expect(FONT_OPTIONS.some((option) => option.group === 'セリフ用')).toBe(true);
+    expect(FONT_OPTIONS.some((option) => option.group === '文字用')).toBe(true);
     expect(FONT_OPTIONS.some((option) => option.group === '描き文字用')).toBe(true);
   });
 });

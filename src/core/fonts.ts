@@ -4,18 +4,18 @@ export type FontOption = {
   label: string;
   /** CSS font-family used for rendering (per-glyph for the antique mix). */
   family: string;
-  group: 'セリフ用' | '描き文字用';
+  group: '文字用' | '描き文字用';
 };
 
 export const ANTIQUE_FONT = 'antique';
 
 export const FONT_OPTIONS: FontOption[] = [
-  { value: ANTIQUE_FONT, label: 'アンチック（漫画セリフ）', family: "'Noto Sans JP'", group: 'セリフ用' },
-  { value: 'Noto Sans JP', label: 'ゴシック', family: "'Noto Sans JP'", group: 'セリフ用' },
-  { value: 'Noto Serif JP', label: '明朝', family: "'Noto Serif JP'", group: 'セリフ用' },
-  { value: 'Shippori Mincho', label: 'しっぽり明朝', family: "'Shippori Mincho'", group: 'セリフ用' },
-  { value: 'M PLUS Rounded 1c', label: '丸ゴシック', family: "'M PLUS Rounded 1c'", group: 'セリフ用' },
-  { value: 'Kiwi Maru', label: 'キウイ丸', family: "'Kiwi Maru'", group: 'セリフ用' },
+  { value: ANTIQUE_FONT, label: 'アンチック（漫画文字）', family: "'Noto Sans JP'", group: '文字用' },
+  { value: 'Noto Sans JP', label: 'ゴシック', family: "'Noto Sans JP'", group: '文字用' },
+  { value: 'Noto Serif JP', label: '明朝', family: "'Noto Serif JP'", group: '文字用' },
+  { value: 'Shippori Mincho', label: 'しっぽり明朝', family: "'Shippori Mincho'", group: '文字用' },
+  { value: 'M PLUS Rounded 1c', label: '丸ゴシック', family: "'M PLUS Rounded 1c'", group: '文字用' },
+  { value: 'Kiwi Maru', label: 'キウイ丸', family: "'Kiwi Maru'", group: '文字用' },
   { value: 'Yusei Magic', label: 'ゆうせいマジック（手書き）', family: "'Yusei Magic'", group: '描き文字用' },
   { value: 'Yuji Syuku', label: '佑字 肅（筆文字）', family: "'Yuji Syuku'", group: '描き文字用' },
   { value: 'Mochiy Pop One', label: 'モッチーポップ', family: "'Mochiy Pop One'", group: '描き文字用' },

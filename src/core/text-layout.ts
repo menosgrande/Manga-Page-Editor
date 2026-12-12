@@ -126,9 +126,10 @@ export type BubbleTextBoxInput = { x: number; y: number; width: number; height: 
  */
 export function bubbleTextBox(bubble: BubbleTextBoxInput): { x: number; y: number; width: number; height: number } {
   const curved = bubble.kind === 'oval' || bubble.kind === 'cloud' || bubble.kind === 'shout';
-  const rounded = bubble.kind === 'rounded';
-  const padX = curved ? bubble.width * 0.11 : rounded ? bubble.width * 0.06 : 12;
-  const padY = curved ? bubble.height * 0.13 : rounded ? bubble.height * 0.07 : 10;
+  const rounded = bubble.kind === 'rounded' || bubble.kind === 'tag';
+  // Hexagon points at the sides, so text needs more side room than top/bottom.
+  const padX = bubble.kind === 'hex' ? bubble.width * 0.15 : curved ? bubble.width * 0.11 : rounded ? bubble.width * 0.06 : 12;
+  const padY = bubble.kind === 'hex' ? bubble.height * 0.09 : curved ? bubble.height * 0.13 : rounded ? bubble.height * 0.07 : 10;
   return {
     x: bubble.x + padX,
     y: bubble.y + padY,

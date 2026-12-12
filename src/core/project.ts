@@ -131,7 +131,7 @@ export interface NormalizeReport {
   repairs: string[];
 }
 
-const BUBBLE_KINDS = ['oval', 'shout', 'rounded', 'rect', 'cloud'];
+const BUBBLE_KINDS = ['oval', 'shout', 'rounded', 'rect', 'cloud', 'hex', 'tag'];
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -275,6 +275,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         textStroke2Width: optionalNumber(raw.textStroke2Width, 0, 20),
         haloColor: normalizeHexColor(raw.haloColor) ?? undefined,
         doubleFrame: raw.doubleFrame === true || raw.halo === true ? true : undefined,
+        thoughtTail: raw.thoughtTail === true ? true : undefined,
         tailWidth: optionalNumber(raw.tailWidth, 8, 80),
         tailLength: optionalNumber(raw.tailLength, 4, 450),
         tailFixed: typeof raw.tailFixed === 'boolean' ? raw.tailFixed : undefined,
@@ -284,8 +285,15 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         extraTails: extraTails.length ? extraTails : undefined,
         tailCurve: optionalNumber(raw.tailCurve, -1, 1),
         tailSharpness: optionalNumber(raw.tailSharpness, 0, 1),
+        wobble: optionalNumber(raw.wobble, 0, 1),
+        wobbleSeed: optionalNumber(raw.wobbleSeed, 0, 100),
         cloudBumps: optionalNumber(raw.cloudBumps, 4, 20),
-        shoutSpikes: optionalNumber(raw.shoutSpikes, 8, 40),
+        shoutSpikes: optionalNumber(raw.shoutSpikes, 6, 40),
+        shoutOuter: optionalNumber(raw.shoutOuter, 0.6, 1.5),
+        // Legacy files stored only the valley depth; convert it to the
+        // inner radius so the shape is unchanged.
+        shoutInner: optionalNumber(raw.shoutInner, 0.25, 0.95)
+          ?? (() => { const depth = optionalNumber(raw.shoutDepth, 0.1, 0.6); return depth === undefined ? undefined : 1 - depth; })(),
         zIndex: raw.zIndex as number | undefined,
         hidden: raw.hidden as boolean | undefined,
         locked: raw.locked as boolean | undefined,

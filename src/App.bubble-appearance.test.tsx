@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import App from './App';
+import { readFileSync } from 'node:fs';
 import { saveAutosave } from './core/autosave';
 import type { Project } from './core/types';
 
@@ -132,7 +133,7 @@ describe('bubble appearance', () => {
     const el = await renderApp();
     await selectBubble(el);
     await clickButton(el, '文字量に合わせる');
-    const widthInput = [...el.querySelectorAll('.field-row')].find((row) => row.textContent?.includes('幅'))?.querySelector('input');
+    const widthInput = [...el.querySelectorAll('.field-row')].find((row) => row.querySelector('label')?.textContent === '幅')?.querySelector('input');
     expect(Number(widthInput?.value)).toBeLessThan(400);
     expect(el.textContent).toContain('文字量に合わせて吹き出しの大きさを調整しました');
   });
@@ -162,14 +163,21 @@ describe('narration tail', () => {
 });
 
 describe('inspector density', () => {
-  it('shows all sections expanded for scrolling and grids numeric fields', async () => {
+  it('groups frequent controls in short open sections and folds the rest into 詳細', async () => {
     const el = await renderApp();
     await selectBubble(el);
-    expect(el.querySelectorAll('details.property-section').length).toBe(0);
-    const labels = [...el.querySelectorAll('.property-section > label')].map((node) => node.textContent);
-    expect(labels).toContain('セリフ');
-    expect(labels).toContain('形状・トゲ');
-    expect(labels).toContain('見た目');
+    const labels = [...el.querySelectorAll('.inspector .property-section > label')].map((node) => node.textContent);
+    expect(labels).toEqual(['文字', '形状', 'トゲ', '色']);
+    const details = el.querySelector('details.property-section') as HTMLDetailsElement;
+    expect(details).toBeTruthy();
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')?.textContent).toBe('詳細');
+    // Rarely touched numbers live in 詳細, not in the open sections.
+    expect(details.textContent).toContain('位置・サイズ');
+    expect(details.querySelector('input[aria-label="二重フチの太さ"]')).toBeTruthy();
+    // Tail toggles belong to トゲ, not to 文字.
+    const textSection = [...el.querySelectorAll('.inspector .property-section')][0];
+    expect(textSection.textContent).not.toContain('トゲを隠す');
     expect(el.querySelectorAll('.field-grid').length).toBeGreaterThanOrEqual(2);
   });
 });
@@ -203,7 +211,7 @@ describe('text outline', () => {
     const el = await renderApp();
     await selectBubble(el);
     expect(el.querySelector('input[aria-label="吹き出しのフチ色"]')).toBeNull();
-    const frameCheckbox = [...el.querySelectorAll('input[type="checkbox"]')].find((node) => node.closest('label')?.textContent?.includes('二重枠')) as HTMLInputElement;
+    const frameCheckbox = [...el.querySelectorAll('input[type="checkbox"]')].find((node) => node.closest('label')?.textContent?.includes('二重線')) as HTMLInputElement;
     expect(frameCheckbox).toBeTruthy();
     await act(async () => { frameCheckbox.click(); });
     const framePaths = [...el.querySelectorAll('svg.page-svg g > path')].filter((node) => node.getAttribute('stroke') === '#17191d');
@@ -220,7 +228,7 @@ describe('font lineup', () => {
     const select = el.querySelector('select[aria-label="フォント"]') as HTMLSelectElement;
     expect(select).toBeTruthy();
     const labels = [...select.querySelectorAll('option')].map((node) => node.textContent);
-    expect(labels).toContain('アンチック（漫画セリフ）');
+    expect(labels).toContain('アンチック（漫画文字）');
     expect(labels).toContain('佑字 肅（筆文字）');
     const textarea = el.querySelector('textarea') as HTMLTextAreaElement;
     await act(async () => {
@@ -278,9 +286,98 @@ describe('bubble auto-grow aspect', () => {
       textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
       textarea.dispatchEvent(new window.Event('change', { bubbles: true }));
     });
-    const width = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.textContent?.includes('幅'))?.querySelector('input') as HTMLInputElement).value);
+    const width = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.querySelector('label')?.textContent === '幅')?.querySelector('input') as HTMLInputElement).value);
     const height = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.textContent?.includes('高さ'))?.querySelector('input') as HTMLInputElement).value);
     expect(width).toBeGreaterThan(300);
     expect(width).toBeGreaterThan(height);
+  });
+});
+
+describe('bubble catalog', () => {
+  it('places a hex bubble from the catalog at its catalog size', async () => {
+    const el = await renderApp();
+    const clickAria = async (label: string) => {
+      const button = [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label);
+      expect(button, label).toBeTruthy();
+      await act(async () => { button?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    };
+    await clickAria('タブ テキスト');
+    // The catalog is frameless: no card items, shapes carry visible labels.
+    expect(el.querySelector('.bubble-catalog')).toBeTruthy();
+    expect(el.querySelector('.bubble-catalog .preset-item')).toBeNull();
+    await clickAria('六角');
+    const svg = el.querySelector('svg.page-svg') as unknown as SVGSVGElement;
+    await act(async () => { svg.dispatchEvent(pointer('pointerdown', 400, 500)); });
+    // Placed and selected: the property pane shows the catalog size and
+    // the hex shape choice selected.
+    const width = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.querySelector('label')?.textContent === '幅')?.querySelector('input') as HTMLInputElement).value);
+    expect(width).toBe(350);
+    const hexChoice = [...el.querySelectorAll('.inspector .bubble-choice')].find((b) => b.textContent?.includes('六角'));
+    expect(hexChoice?.className).toContain('selected');
+    expect(el.querySelector('input[aria-label="輪郭の揺れ"]')).toBeTruthy();
+  });
+
+  it('places text-only without a bubble frame', async () => {
+    const el = await renderApp();
+    const clickAria = async (label: string) => {
+      const button = [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label);
+      expect(button, label).toBeTruthy();
+      await act(async () => { button?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    };
+    await clickAria('タブ テキスト');
+    await clickAria('テキストのみ');
+    const svg = el.querySelector('svg.page-svg') as unknown as SVGSVGElement;
+    await act(async () => { svg.dispatchEvent(pointer('pointerdown', 400, 800)); });
+    const paths = [...el.querySelectorAll('svg.page-svg g > path')];
+    const frameless = paths.find((path) => path.getAttribute('fill') === 'none' && path.getAttribute('stroke-width') === '0');
+    expect(frameless).toBeTruthy();
+  });
+});
+
+describe('shout spike controls', () => {
+  it('adjusts a shout bubble by spike count, outer and inner radii', async () => {
+    const el = await renderApp();
+    await selectBubble(el);
+    await clickButton(el, '叫び');
+    const outer = el.querySelector('input[aria-label="外側（凸）"]') as HTMLInputElement;
+    const inner = el.querySelector('input[aria-label="内側（凹）"]') as HTMLInputElement;
+    expect(outer).toBeTruthy();
+    expect(inner).toBeTruthy();
+    expect(el.querySelector('input[aria-label="とげ数"]')).toBeTruthy();
+    expect(Number(outer.value)).toBeCloseTo(1);
+    expect(Number(inner.value)).toBeCloseTo(0.7);
+    const setValue = (input: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, value);
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    };
+    const before = bubblePath(el).getAttribute('d');
+    await act(async () => setValue(outer, '1.3'));
+    expect(bubblePath(el).getAttribute('d')).not.toBe(before);
+    expect(el.textContent).toContain('130%');
+    const grown = bubblePath(el).getAttribute('d');
+    await act(async () => setValue(inner, '0.4'));
+    expect(bubblePath(el).getAttribute('d')).not.toBe(grown);
+    expect(el.textContent).toContain('40%');
+  });
+});
+
+describe('left panel scrolling', () => {
+  it('wraps every tab in the single scrollable panel body', async () => {
+    const el = await renderApp();
+    const tab = el.querySelector('button[aria-label="タブ テキスト"]') as HTMLButtonElement;
+    expect(tab).toBeTruthy();
+    await act(async () => tab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+    const body = el.querySelector('.left-panel > .left-panel-body');
+    expect(body).toBeTruthy();
+    expect(body?.querySelector('.bubble-catalog')).toBeTruthy();
+    // The scroll region must be able to shrink inside the flex column
+    // (min-height:0) and scroll itself; without either, the catalog is
+    // clipped and cannot scroll.
+    const css = readFileSync('src/styles.css', 'utf8');
+    const rule = css.match(/\.left-panel-body\{([^}]*)\}/)?.[1] ?? '';
+    expect(rule).toContain('overflow-y:auto');
+    expect(rule).toContain('min-height:0');
   });
 });
