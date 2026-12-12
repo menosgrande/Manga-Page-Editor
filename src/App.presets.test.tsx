@@ -112,7 +112,8 @@ describe('panel presets', () => {
 
   it('confirms before replacing a layout with content, keeps bubbles, and undoes', async () => {
     const el = await renderApp();
-    const bubbleTool = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('テキスト'));
+    await clickButton('テキスト');
+    const bubbleTool = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('楕円'));
     await act(async () => {
       bubbleTool?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });

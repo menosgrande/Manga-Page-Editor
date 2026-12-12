@@ -112,7 +112,7 @@ describe('bubble appearance', () => {
     await clickButton(el, '黒フキ');
     const path = bubblePath(el);
     expect(path.getAttribute('fill')).toBe('#111111');
-    const text = el.querySelector('svg.page-svg text');
+    const text = el.querySelector('svg.page-svg text:not(.panel-number)');
     expect(text?.getAttribute('fill')).toBe('#ffffff');
   });
 
@@ -123,7 +123,7 @@ describe('bubble appearance', () => {
     const path = bubblePath(el);
     expect(path.getAttribute('fill')).toBe('none');
     expect(path.getAttribute('stroke-width')).toBe('0');
-    const text = el.querySelector('svg.page-svg text');
+    const text = el.querySelector('svg.page-svg text:not(.panel-number)');
     expect(text?.getAttribute('stroke')).toBe('#ffffff');
     expect(text?.getAttribute('paint-order')).toBe('stroke');
   });
@@ -190,7 +190,7 @@ describe('text outline', () => {
     };
     await act(async () => setValue(widthSlider, '4'));
     await act(async () => setValue(outerSlider, '3'));
-    const texts = [...el.querySelectorAll('svg.page-svg text')];
+    const texts = [...el.querySelectorAll('svg.page-svg text:not(.panel-number)')];
     expect(texts.length).toBe(2);
     const outer = texts.find((node) => node.getAttribute('stroke') === '#111111');
     expect(outer).toBeTruthy();
@@ -233,7 +233,7 @@ describe('font lineup', () => {
       select.value = 'antique';
       select.dispatchEvent(new window.Event('change', { bubbles: true }));
     });
-    const texts = [...el.querySelectorAll('svg.page-svg text')];
+    const texts = [...el.querySelectorAll('svg.page-svg text:not(.panel-number)')];
     const kanji = texts.find((node) => node.textContent === '漢');
     const kana = texts.find((node) => node.textContent === 'あ');
     expect(kanji?.getAttribute('font-family')).toContain('Noto Serif JP');
@@ -262,7 +262,7 @@ describe('bubble auto-grow', () => {
     });
     const after = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.textContent?.includes('高さ'))?.querySelector('input') as HTMLInputElement).value);
     expect(after).toBeGreaterThan(before);
-    const glyphs = [...el.querySelectorAll('svg.page-svg text')];
+    const glyphs = [...el.querySelectorAll('svg.page-svg text:not(.panel-number)')];
     expect(glyphs.length).toBeGreaterThan(10);
   });
 });

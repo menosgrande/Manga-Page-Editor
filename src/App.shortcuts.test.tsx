@@ -69,7 +69,7 @@ function bubbleCount(el: HTMLElement) {
   return el.querySelectorAll('svg.page-svg g > path[fill="#fff"]').length;
 }
 function xInputValue(el: HTMLElement) {
-  const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+  const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
   return inputs[0]?.value;
 }
 
@@ -116,7 +116,9 @@ describe('shortcuts and context menu', () => {
     const svg = el.querySelector('svg.page-svg');
     await act(async () => { window.dispatchEvent(key('b')); });
     await act(async () => { svg?.dispatchEvent(pointer('pointerdown', 400, 500)); });
-    await act(async () => { svg?.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 500 })); });
+    // Bubble is clamped inside its panel; right-click its actual center.
+    const pos = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置'].includes(r.querySelector('label')?.textContent??'')).map(r=>Number((r.querySelector('input') as HTMLInputElement).value));
+    await act(async () => { svg?.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, clientX: pos[0]+90, clientY: pos[1]+130 })); });
     const menu = el.querySelector('.context-menu');
     expect(menu).toBeTruthy();
     const duplicate = [...(menu?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.includes('複製'));

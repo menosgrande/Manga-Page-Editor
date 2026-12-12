@@ -66,6 +66,7 @@ async function clickTool(label: string) {
 
 async function createBubble(el: HTMLElement, x: number, y: number) {
   await clickTool('テキスト');
+    await clickTool('楕円');
   const svg = el.querySelector('svg.page-svg');
   await act(async () => {
     svg?.dispatchEvent(pointer('pointerdown', x, y));
@@ -123,7 +124,7 @@ describe('layers', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerup', 500, 560));
     });
-    const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+    const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
     expect(inputs[0]?.value).toBe('310');
     await click(rowButton(itemRows(el)[0], '解除'));
     await act(async () => {
@@ -135,7 +136,7 @@ describe('layers', () => {
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerup', 500, 560));
     });
-    const inputsAfter = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+    const inputsAfter = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
     expect(inputsAfter[0]?.value).toBe('410');
   });
 
@@ -164,7 +165,7 @@ describe('layers', () => {
     // Select the first bubble via its layer row and check its X moved too.
     const firstRow = itemRows(el)[1];
     await click(firstRow?.querySelector('.layer-name'));
-    const inputs = [...el.querySelectorAll('.inspector .field-row input')] as HTMLInputElement[];
+    const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
     expect(inputs[0]?.value).toBe('270');
   });
 });

@@ -168,6 +168,7 @@ describe('property pane', () => {
     // Creating a bubble switches the pane to bubble properties.
     const svg = el.querySelector('svg.page-svg');
     await clickTool('テキスト');
+    await clickTool('楕円');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });

@@ -38,6 +38,11 @@ export type Bubble = {
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; tailHidden?: boolean; lineSpacing?: number; letterSpacing?: number;
   extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
+  /** Panel this bubble belongs to (layer grouping); null/undefined = loose. */
+  panelId?: string | null;
+  /** Clip the bubble body to its panel; text shifts inside to stay readable. */
+  clipToPanel?: boolean;
+  textOffsetX?: number; textOffsetY?: number;
 };
 export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string };
 export type PageData = {
