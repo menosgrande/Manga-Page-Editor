@@ -94,7 +94,7 @@ async function addImageThroughPicker() {
 describe('usability fixes', () => {
   it('creates a bubble when clicking on top of an image with the bubble tool', async () => {
     const el = await renderApp();
-    await clickTool('画像を追加');
+    await act(async () => { (el.querySelector('.layer-add') as HTMLButtonElement)?.click(); });
     await addImageThroughPicker();
     expect(el.querySelector('.statusbar')?.textContent).toContain('test.png を追加しました');
     const imageEl = el.querySelector('svg.page-svg image');

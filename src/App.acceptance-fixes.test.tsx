@@ -77,6 +77,10 @@ async function clickButton(label: string) {
 describe('acceptance fixes 2026-12-11', () => {
   it('draws an editor-only halo under the white default frame', async () => {
     const el = await renderApp();
+    expect(el.querySelectorAll('svg.page-svg .panel-frame-halo').length).toBe(0);
+    await clickButton('コマ割り');
+    const box = [...el.querySelectorAll('input[type=checkbox]')].find(i => i.closest('label')?.textContent?.includes('下地')) as HTMLInputElement;
+    await act(async () => { box.click(); });
     const halos = el.querySelectorAll('svg.page-svg .panel-frame-halo.editor-only');
     expect(halos.length).toBeGreaterThan(0);
   });
@@ -157,10 +161,7 @@ describe('acceptance fixes 2026-12-11', () => {
     const el = await renderApp();
     const input = el.querySelector('input[type="file"][accept="image/*"]') as HTMLInputElement;
     const clickSpy = vi.spyOn(input, 'click').mockImplementation(() => {});
-    await clickButton('画像を追加');
-    await act(async () => {
-      el.querySelector('svg.page-svg')?.dispatchEvent(pointer('pointerdown', 400, 500));
-    });
+    await act(async () => { (el.querySelector('.layer-add') as HTMLButtonElement)?.click(); });
     expect(clickSpy).toHaveBeenCalled();
   });
 

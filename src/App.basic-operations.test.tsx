@@ -107,8 +107,7 @@ describe('basic operations (real-material verification)', () => {
     const el = await renderApp();
     // 上1・下2 preset: panels are コマ1（上）, コマ2（下右）, コマ3（下左）.
     await clickButtonByText(el, 'コマ割り');
-    await clickButtonByText(el, 'プリセットから作り直す');
-    const preset = [...el.querySelectorAll('.preset-modal button')].find(
+    const preset = [...el.querySelectorAll('.preset-drawer button')].find(
       (b) => b.textContent?.trim() === '上1・下2',
     );
     expect(preset).toBeTruthy();

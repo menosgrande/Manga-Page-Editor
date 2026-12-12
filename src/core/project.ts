@@ -284,6 +284,8 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         extraTails: extraTails.length ? extraTails : undefined,
         tailCurve: optionalNumber(raw.tailCurve, -1, 1),
         tailSharpness: optionalNumber(raw.tailSharpness, 0, 1),
+        cloudBumps: optionalNumber(raw.cloudBumps, 4, 20),
+        shoutSpikes: optionalNumber(raw.shoutSpikes, 8, 40),
         zIndex: raw.zIndex as number | undefined,
         hidden: raw.hidden as boolean | undefined,
         locked: raw.locked as boolean | undefined,
