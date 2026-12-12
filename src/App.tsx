@@ -33,6 +33,23 @@ function isLightColor(color:string){
   const lum=(0.2126*((n>>16)&255)+0.7152*((n>>8)&255)+0.0722*(n&255))/255;
   return lum>0.72;
 }
+
+const BUBBLE_CATALOG: {category:string;items:{name:string;kind:Bubble['kind'];narration?:boolean;preset?:Partial<Bubble>}[]}[] = [
+  {category:'通常',items:[
+    {name:'楕円',kind:'oval'},{name:'縦長',kind:'oval',preset:{width:150,height:320}},
+    {name:'横長',kind:'oval',preset:{width:300,height:170}},{name:'角丸',kind:'rounded'},
+    {name:'四角',kind:'rect'},{name:'二重枠',kind:'oval',preset:{doubleFrame:true}},
+    {name:'太枠',kind:'oval',preset:{strokeWidth:6}},{name:'しっぽなし',kind:'oval',preset:{tailHidden:true}},
+  ]},
+  {category:'叫び・思考',items:[
+    {name:'叫び',kind:'shout'},{name:'叫び・強',kind:'shout',preset:{shoutSpikes:32,strokeWidth:5}},
+    {name:'雲',kind:'cloud'},{name:'雲・多',kind:'cloud',preset:{cloudBumps:14}},
+    {name:'黒吹き出し',kind:'oval',preset:{fill:'#17191d',strokeColor:'#17191d',textColor:'#ffffff'}},
+  ]},
+  {category:'その他',items:[
+    {name:'ナレーション',kind:'rect',narration:true},
+  ]},
+];
 const BORDER_HALO='rgba(52,58,70,0.55)';
 function SplitButton({label,displayLabel,circle,description,value,noneValue,noneLabel,open,onToggle,onChange}:{label:string;displayLabel?:string;circle?:boolean;description?:string;value:string;noneValue?:string;noneLabel?:string;open:boolean;onToggle:()=>void;onChange:(value:string)=>void}){
   const isNone=noneValue!==undefined&&value===noneValue;
@@ -224,7 +241,7 @@ export default function App() {
     if(tool==='split'){setSplitStart(p);e.currentTarget.setPointerCapture(e.pointerId);return;}
     if(tool==='bubble'||tool==='text'){
       const isText=tool==='text';
-      const nar=!isText&&pendingBubble.narration;const b:Bubble={id:uid(),x:p.x-(isText?100:nar?160:90),y:p.y-(isText?35:nar?50:130),width:isText?200:nar?320:180,height:isText?70:nar?100:260,tailX:p.x,tailY:p.y+(isText?45:nar?0:150),text:isText?'テキスト':nar?'ナレーション':'セリフを入力',fontSize:isText?30:28,vertical:!isText&&!nar,kind:isText?'oval':pendingBubble.kind,tailHidden:nar||undefined,panelId:panels.find(panel=>pointInPanel(panel,p))?.id??null,fontFamily:'Noto Sans JP',lineSpacing:1.55};
+      const nar=!isText&&pendingBubble.narration;const b:Bubble={id:uid(),x:p.x-(isText?100:nar?160:90),y:p.y-(isText?35:nar?50:130),width:isText?200:nar?320:180,height:isText?70:nar?100:260,tailX:p.x,tailY:p.y+(isText?45:nar?0:150),text:isText?'テキスト':nar?'ナレーション':'セリフを入力',fontSize:isText?30:28,vertical:!isText&&!nar,kind:isText?'oval':pendingBubble.kind,tailHidden:nar||undefined,panelId:panels.find(panel=>pointInPanel(panel,p))?.id??null,fontFamily:'Noto Sans JP',lineSpacing:1.55};if(!isText&&pendingBubble.preset){const cx=b.x+b.width/2,cy=b.y+b.height/2;Object.assign(b,pendingBubble.preset);b.x=cx-b.width/2;b.y=cy-b.height/2;}
     if(bubbleInside&&b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
       commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setTool('select');setLeftTab('layers');setNotice('配置しました');return;
     }
@@ -512,7 +529,7 @@ export default function App() {
   useEffect(()=>{let cancelled=false;loadAutosave().then(record=>{if(cancelled)return;setAutosaveReady(true);if(!record){setRecoveryResolved(true);return;}setRecoveryRecord(record);let valid=false;try{valid=Number.isFinite(record.savedAt)&&typeof record.project==='object'&&record.project!==null;if(valid)normalizeProject(record.project);}catch{valid=false;}if(valid){setNotice('前回の自動保存データがあります');}else{setRecoveryCorrupted(true);setNotice('自動保存データが破損しています');}}).catch(()=>{if(!cancelled){setRecoveryResolved(true);setAutosaveReady(true);setNotice('自動保存データを読み取れませんでした');}});return()=>{cancelled=true;};},[]);
   useEffect(()=>{if(!autosaveReady||!recoveryResolved||!hasUserEdited)return;const timer=window.setTimeout(()=>{saveAutosave(project).then(()=>{if(autosaveFailedRef.current){autosaveFailedRef.current=false;setNotice('自動保存を再開しました');}}).catch((error:unknown)=>{if(autosaveFailedRef.current)return;autosaveFailedRef.current=true;const name=error instanceof Error?error.name:'';const quota=name==='QuotaExceededError'||(error instanceof Error&&/quota/i.test(error.message));setNotice(quota?'自動保存できません（ブラウザの保存容量不足）。「保存」でファイルにバックアップしてください':'自動保存に失敗しました。「保存」でファイルにバックアップしてください');});},900);return()=>window.clearTimeout(timer);},[project,autosaveReady,recoveryResolved,hasUserEdited]);
   const [leftTab,setLeftTab] = useState<'presets'|'pages'|'layers'|'text'|null>('layers');
-  const [pendingBubble,setPendingBubble] = useState<{kind:Bubble['kind'];narration?:boolean}>({kind:'oval'});
+  const [pendingBubble,setPendingBubble] = useState<{kind:Bubble['kind'];narration?:boolean;name?:string;preset?:Partial<Bubble>}>({kind:'oval'});
   const [preview,setPreview] = useState(false);
   const [editingBubbleId,setEditingBubbleId] = useState<string|null>(null);
   const [bubbleInside,setBubbleInside] = useState(true);
@@ -620,7 +637,7 @@ export default function App() {
     const src=clip.data as ImageItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:ImageItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,groupId:undefined,zIndex:maxZ+1};commitElements({images:[...images,copy],bubbles});setSelected(copy.id);setSelectedPanelId(null);
   };
   const createBubbleAt=(p:Point,isText:boolean)=>{
-    const nar=!isText&&pendingBubble.narration;const b:Bubble={id:uid(),x:p.x-(isText?100:nar?160:90),y:p.y-(isText?35:nar?50:130),width:isText?200:nar?320:180,height:isText?70:nar?100:260,tailX:p.x,tailY:p.y+(isText?45:nar?0:150),text:isText?'テキスト':nar?'ナレーション':'セリフを入力',fontSize:isText?30:28,vertical:!isText&&!nar,kind:isText?'oval':pendingBubble.kind,tailHidden:nar||undefined,panelId:panels.find(panel=>pointInPanel(panel,p))?.id??null,fontFamily:'Noto Sans JP',lineSpacing:1.55};
+    const nar=!isText&&pendingBubble.narration;const b:Bubble={id:uid(),x:p.x-(isText?100:nar?160:90),y:p.y-(isText?35:nar?50:130),width:isText?200:nar?320:180,height:isText?70:nar?100:260,tailX:p.x,tailY:p.y+(isText?45:nar?0:150),text:isText?'テキスト':nar?'ナレーション':'セリフを入力',fontSize:isText?30:28,vertical:!isText&&!nar,kind:isText?'oval':pendingBubble.kind,tailHidden:nar||undefined,panelId:panels.find(panel=>pointInPanel(panel,p))?.id??null,fontFamily:'Noto Sans JP',lineSpacing:1.55};if(!isText&&pendingBubble.preset){const cx=b.x+b.width/2,cy=b.y+b.height/2;Object.assign(b,pendingBubble.preset);b.x=cx-b.width/2;b.y=cy-b.height/2;}
     if(bubbleInside&&b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
     commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');setNotice('配置しました');
   };
@@ -740,10 +757,8 @@ export default function App() {
         {leftTab&&<aside key={leftTab} className="left-panel">
           <div className="left-panel-head"><span>{leftTab==='presets'?'コマ割り':leftTab==='pages'?'ページ':leftTab==='layers'?'レイヤー':leftTab==='text'?'テキスト':''}</span><button className="mini-button" aria-label="パネルを閉じる" onClick={()=>setLeftTab(null)}>×</button></div>
           {leftTab==='text'&&<div className="panel-settings">
-        <section className="property-section"><label>吹き出し</label><div className="button-grid">
-          {([['oval','楕円'],['shout','叫び'],['cloud','雲'],['rounded','角丸']] as const).map(([kind,label])=><button key={kind} className={tool==='bubble'&&pendingBubble.kind===kind&&!pendingBubble.narration?'action-button bubble-choice selected':'action-button bubble-choice'} onClick={()=>{setPendingBubble({kind});setTool('bubble');setNotice('クリックした位置に吹き出しを作成します');}}><svg className="bubble-preview" viewBox="0 0 100 70"><path d={bubbleOutlinePath({id:'preview',x:8,y:6,width:84,height:52,tailX:50,tailY:66,text:'',fontSize:20,vertical:false,kind})} fill="#fff" stroke="#17191d" strokeWidth="2"/></svg><span>{label}</span></button>)}
-        </div></section>
-        <section className="property-section"><label>その他</label><div className="button-grid"><button className={tool==='bubble'&&pendingBubble.narration?'action-button bubble-choice selected':'action-button bubble-choice'} onClick={()=>{setPendingBubble({kind:'rect',narration:true});setTool('bubble');setNotice('クリックした位置にナレーションを作成します');}}><svg className="bubble-preview" viewBox="0 0 100 70"><rect x="10" y="18" width="80" height="34" fill="#fff" stroke="#17191d" strokeWidth="2"/><text x="50" y="40" textAnchor="middle" fontSize="11" fill="#17191d">その日…</text></svg><span>ナレーション</span></button><button className={tool==='text'?'action-button bubble-choice selected':'action-button bubble-choice'} onClick={()=>{setTool('text');setNotice('クリックした位置にテキストを作成します');}}><svg className="bubble-preview" viewBox="0 0 100 70"><text x="50" y="42" textAnchor="middle" fontSize="20" fontWeight="700" fill="#e8ecf3">あっ！</text></svg><span>テキストのみ</span></button></div></section>
+        {BUBBLE_CATALOG.map(group=><section className="property-section" key={group.category}><label>{group.category}</label><div className="button-grid">{group.items.map(item=><button key={item.name} className={tool==='bubble'&&pendingBubble.name===item.name?'action-button bubble-choice selected':'action-button bubble-choice'} onClick={()=>{setPendingBubble({kind:item.kind,narration:item.narration,name:item.name,preset:item.preset});setTool('bubble');setNotice(`クリックした位置に「${item.name}」を作成します`);}}><svg className="bubble-preview" viewBox="0 0 100 70"><path d={bubbleOutlinePath({id:'preview',tailX:50,tailY:64,text:'',fontSize:20,vertical:false,kind:item.kind,tailHidden:item.narration||item.preset?.tailHidden,...item.preset,width:72,height:46,x:14,y:8})} fill={item.preset?.fill??'#fff'} stroke={item.preset?.strokeColor??'#17191d'} strokeWidth={item.preset?.strokeWidth??2}/></svg><span>{item.name}</span></button>)}</div></section>)}
+        <section className="property-section"><label>文字だけ</label><div className="button-grid"><button className={tool==='text'?'action-button bubble-choice selected':'action-button bubble-choice'} onClick={()=>{setTool('text');setNotice('クリックした位置にテキストを作成します');}}><svg className="bubble-preview" viewBox="0 0 100 70"><text x="50" y="42" textAnchor="middle" fontSize="20" fontWeight="700" fill="#e8ecf3">あっ！</text></svg><span>テキストのみ</span></button></div></section>
         <section className="property-section"><label>配置</label><div className="button-grid"><button className={bubbleInside?'action-button toggle-on':'action-button'} onClick={()=>setBubbleInside(true)}>コマ内に収める</button><button className={!bubbleInside?'action-button toggle-on':'action-button'} onClick={()=>setBubbleInside(false)}>はみ出し許可</button></div></section><p className="hint">Bキーで前回と同じ種類を続けて置けます</p>
         </div>}
         {leftTab==='presets'&&<div className="panel-settings">
