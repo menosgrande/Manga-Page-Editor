@@ -168,11 +168,11 @@ describe('property pane', () => {
     // Creating a bubble switches the pane to bubble properties.
     const svg = el.querySelector('svg.page-svg');
     await clickTool('テキスト');
-    await clickTool('楕円');
+    await clickTool('丸');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
-    expect(el.querySelector('.property-pane')?.textContent).toContain('セリフ');
+    expect(el.querySelector('.property-pane')?.textContent).toContain('文字');
     expect(el.querySelector('select[aria-label="フォント"]')).toBeTruthy();
     // Escape deselects and the pane disappears again.
     await act(async () => {

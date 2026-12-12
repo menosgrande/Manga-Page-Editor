@@ -368,3 +368,49 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .bubble-choice{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px}
 .bubble-choice.selected{outline:2px solid #5b8cff;outline-offset:-2px}
 .bubble-preview{width:72px;height:50px}
+.bubble-choice .bubble-preview{width:72px;height:50px;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* Bubble catalog: no cards, no paper — white hand-drawn bubbles laid out
+   large on the dark panel, like a material sheet. Wide shapes (hex and
+   the large cloud/shout) shrink into a single cell instead of spanning
+   both columns, so they don't eat catalog area. */
+.bubble-catalog-section{padding:10px 8px 6px}
+.bubble-catalog{display:grid;grid-template-columns:1fr 1fr;gap:4px 6px;align-items:start}
+.bubble-catalog .bubble-choice{background:none;border:1px solid transparent;border-radius:12px;padding:6px 2px 4px;cursor:pointer;color:#98a2b3;font:inherit;transition:background-color .12s ease,color .12s ease}
+.bubble-catalog .bubble-choice:hover{background:rgba(255,255,255,.045);color:#d7dee9}
+.bubble-catalog .bubble-choice.selected{background:rgba(91,140,255,.13);border-color:rgba(91,140,255,.55);outline:none;color:#eaf0ff}
+.bubble-catalog .bubble-preview{width:100%;height:92px;flex:none;filter:drop-shadow(0 3px 5px rgba(0,0,0,.4))}
+.bubble-catalog-label{font-size:10px;line-height:1.3;letter-spacing:.04em}
+
+/* Left panel scrolling — the one place that decides it.
+   The panel is a column flex box with overflow hidden; the head stays
+   put and .left-panel-body (which wraps every tab's content) is the
+   single scroll region. Tab content must never need its own overflow
+   rule: anything placed inside the body scrolls with it. min-height:0
+   lets the body shrink below its content height inside the flex
+   column — without it the content is clipped and cannot scroll. */
+.left-panel{display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.left-panel-head{flex:none}
+.left-panel-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;display:flex;flex-direction:column}
+.left-panel-body>*{flex:none}
+.property-pane{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+
+/* Slider value readout (shout outer/inner radii) */
+.range-value{font-size:10px;color:#8d96a4;min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+
+/* Property pane organization: frequent controls stay open in short
+   sections (文字 / 形状 / トゲ / 色), rarely touched numbers and text
+   outlines fold into 詳細. Toggles sit two-up instead of one tall
+   column of checkboxes. */
+.property-pane .property-section{padding:12px 14px}
+.property-pane .property-section>label{margin-bottom:8px}
+.toggle-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;margin-top:6px}
+.toggle-grid .check-row{margin-top:6px!important;font-size:11px;white-space:nowrap}
+.property-sublabel{display:block;color:#8d96a4;font-size:10px;font-weight:600;letter-spacing:.06em;margin:14px 0 2px}
+.property-sublabel:first-of-type{margin-top:4px}
+details.property-section>summary{font-size:11px;font-weight:600;letter-spacing:.06em;color:#8d96a4;padding:2px 0}
+details.property-section>summary:hover{color:#c6cdd8}
+.property-pane .shape-options{grid-template-columns:1fr 1fr}
+.property-pane .action-button{margin-top:8px}
+.property-pane .button-grid .action-button{margin-top:0}

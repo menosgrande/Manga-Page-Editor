@@ -130,12 +130,12 @@ describe('acceptance fixes 2026-12-11', () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await clickButton('テキスト');
-    await clickButton('楕円');
+    await clickButton('丸');
     await act(async () => {
       svg?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
     // Bubble at x=310,y=370 (180x260). Drag it far off the top-left.
-    const bubbleGroup = [...(svg?.querySelectorAll('g') ?? [])].find((g) => g.textContent?.includes('セリフを入力'));
+    const bubbleGroup = [...(svg?.querySelectorAll('g') ?? [])].find((g) => g.textContent?.includes('文字を入力'));
     await act(async () => {
       bubbleGroup?.dispatchEvent(pointer('pointerdown', 400, 500));
     });
@@ -151,8 +151,8 @@ describe('acceptance fixes 2026-12-11', () => {
       return (row?.querySelector('input') as HTMLInputElement | null)?.value;
     };
     // At least 48px of the bubble stays on the page on each axis.
-    expect(fieldValue('X位置')).toBe('-132');
-    expect(fieldValue('Y位置')).toBe('-212');
+    expect(fieldValue('X位置')).toBe('-142');
+    expect(fieldValue('Y位置')).toBe('-192');
     // Line spacing displays as 1.55, never 1.5499999…
     expect(fieldValue('行間')).toBe('1.55');
   });

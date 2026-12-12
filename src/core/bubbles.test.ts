@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, clampTailPoint } from './bubbles';
+import { bubbleDoubleFramePath, bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, clampTailPoint, thoughtTailCircles, shoutRadii } from './bubbles';
 import type { Bubble } from './types';
 
 const bubble: Bubble = {
@@ -29,6 +29,31 @@ describe('speech bubble outline', () => {
     expect((path.match(/ L /g) ?? []).length).toBeGreaterThan(30);
   });
 
+  it('adjusts shout spikes by count, outer (tips) and inner (valleys) radii', () => {
+    const shout: Bubble = { ...bubble, kind: 'shout', tailHidden: true, shoutSpikes: 16 };
+    const radii = (b: Bubble) => {
+      const points = [...bubbleOutlinePath(b).matchAll(/([ML]) (-?[\d.]+) (-?[\d.]+)/g)]
+        .map((m) => Math.hypot((Number(m[2]) - 210) / 110, (Number(m[3]) - 155) / 55));
+      return { min: Math.min(...points), max: Math.max(...points) };
+    };
+    // Defaults: tips at the body edge, valleys at 70% of it.
+    expect(shoutRadii(shout)).toEqual({ outer: 1, inner: 0.7 });
+    expect(radii(shout).min).toBeCloseTo(0.7, 1);
+    // Outer alone grows the tips; the valleys stay put.
+    const grown = radii({ ...shout, shoutOuter: 1.4 });
+    expect(grown.max).toBeGreaterThan(radii(shout).max + 0.25);
+    expect(grown.min).toBeCloseTo(0.7, 1);
+    // Inner alone deepens the valleys; the tips stay put.
+    const deepened = radii({ ...shout, shoutInner: 0.4 });
+    expect(deepened.min).toBeCloseTo(0.4, 1);
+    expect(Math.abs(deepened.max - radii(shout).max)).toBeLessThan(0.08);
+    // The valley can never reach past the tips.
+    expect(shoutRadii({ ...shout, shoutOuter: 0.8, shoutInner: 0.95 }).inner).toBeCloseTo(0.75);
+    // Legacy depth-only bubbles render exactly as before.
+    expect(bubbleOutlinePath({ ...shout, shoutDepth: 0.44 }))
+      .toBe(bubbleOutlinePath({ ...shout, shoutOuter: 1, shoutInner: 0.56 }));
+  });
+
   it('renders rounded, rectangular, and cloud outlines', () => {
     for (const kind of ['rounded', 'rect', 'cloud'] as const) {
       const path = bubbleOutlinePath({ ...bubble, kind });
@@ -36,6 +61,33 @@ describe('speech bubble outline', () => {
       expect(path.endsWith('Z')).toBe(true);
       expect((path.match(/ L /g) ?? []).length).toBeGreaterThan(50);
     }
+  });
+
+  it('renders angular hex and tag outlines with tails', () => {
+    for (const kind of ['hex', 'tag'] as const) {
+      const path = bubbleOutlinePath({ ...bubble, kind });
+      expect(path.startsWith('M')).toBe(true);
+      expect(path.endsWith('Z')).toBe(true);
+      const tip = tailTip({ ...bubble, kind });
+      expect(path).toContain(`L ${tip.x} ${tip.y}`);
+    }
+    // Hexagon points at the sides: the widest points sit at mid-height.
+    const hex = bubbleOutlinePath({ ...bubble, kind: 'hex', tailHidden: true });
+    const points = [...hex.matchAll(/([ML]) (-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[2]), Number(m[3])]);
+    const rightmost = points.reduce((best, point) => (point[0] > best[0] ? point : best));
+    expect(rightmost[0]).toBeCloseTo(bubble.x + bubble.width, 0);
+    expect(rightmost[1]).toBeCloseTo(bubble.y + bubble.height / 2, 0);
+  });
+
+  it('wobbles the outline deterministically when wobble is set', () => {
+    const clean = bubbleOutlinePath(bubble);
+    const wobbled = bubbleOutlinePath({ ...bubble, wobble: 0.9, wobbleSeed: 1.2 });
+    expect(wobbled).not.toBe(clean);
+    expect(bubbleOutlinePath({ ...bubble, wobble: 0.9, wobbleSeed: 1.2 })).toBe(wobbled);
+    expect(bubbleOutlinePath({ ...bubble, wobble: 0.9, wobbleSeed: 3.4 })).not.toBe(wobbled);
+    // The double frame follows the same wobble pattern.
+    expect(bubbleDoubleFramePath({ ...bubble, wobble: 0.9, wobbleSeed: 1.2 }))
+      .not.toBe(bubbleDoubleFramePath(bubble));
   });
 
   it('responds to editable tail width and length', () => {
@@ -93,6 +145,46 @@ describe('speech bubble outline', () => {
       expect(path.startsWith('M')).toBe(true);
       expect(path.endsWith('Z')).toBe(true);
     }
+  });
+
+  it('points a rectangular bubble tail toward its tip', () => {
+    // Catalog preview geometry: body centered (50,31), tip lower-left.
+    const rect: Bubble = { id: 'preview', x: 14, y: 8, width: 72, height: 46, tailX: 26, tailY: 64, text: '', fontSize: 20, vertical: false, kind: 'rect' };
+    const numbers = bubbleOutlinePath(rect).match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+    const [baseStartX, , tipX, , baseEndX] = numbers;
+    // Base sits on the bottom edge to the right of the tip, so the tail
+    // slants down-left instead of hooking back right.
+    expect((baseStartX + baseEndX) / 2).toBeGreaterThan(tipX);
+    expect(Math.abs(baseEndX - baseStartX)).toBeGreaterThan(8);
+  });
+
+  it('keeps a rectangular side tail base near the requested width', () => {
+    // Tail pointing right from a tall rectangle (catalog 四角 geometry).
+    const rect: Bubble = { id: 'preview', x: 0, y: 0, width: 180, height: 240, tailX: 230, tailY: 135, text: '', fontSize: 20, vertical: true, kind: 'rect', tailWidth: 24 };
+    const tip = tailTip(rect);
+    const points = [...bubbleOutlinePath(rect).matchAll(/([ML]) (-?[\d.]+) (-?[\d.]+)/g)]
+      .map((m) => [Number(m[2]), Number(m[3])] as const);
+    const tipIndex = points.findIndex(([x, y]) => x === tip.x && y === tip.y);
+    expect(tipIndex).toBeGreaterThan(0);
+    const baseSpan = Math.abs(points[tipIndex + 1][1] - points[tipIndex - 1][1]);
+    expect(baseSpan).toBeGreaterThan(10);
+    expect(baseSpan).toBeLessThan(48);
+  });
+
+  it('stops the double frame where the tail exits', () => {
+    expect(bubbleDoubleFramePath(bubble)).not.toContain('Z');
+    expect(bubbleDoubleFramePath({ ...bubble, tailHidden: true })).toContain('Z');
+  });
+
+  it('gives thought bubbles a shrinking circle trail instead of a wedge', () => {
+    const thought = { ...bubble, kind: 'cloud' as const, thoughtTail: true, tailY: 420 };
+    const circles = thoughtTailCircles(thought);
+    expect(circles).toHaveLength(3);
+    expect(circles[0].r).toBeGreaterThan(circles[1].r);
+    expect(circles[1].r).toBeGreaterThan(circles[2].r);
+    expect(circles[0].y).toBeGreaterThan(bubble.y + bubble.height);
+    const tip = tailTip(thought);
+    expect(bubbleOutlinePath(thought)).not.toContain(`L ${tip.x} ${tip.y}`);
   });
 });
 

@@ -147,12 +147,12 @@ describe('basic operations (real-material verification)', () => {
     };
 
     await clickButtonByText(el, 'テキスト');
-    await clickButtonByText(el, '楕円');
+    await clickButtonByText(el, '丸');
     await clickSvg(el, 620, 300);
     await setBubbleText('ひとつめ');
 
     await clickButtonByText(el, 'テキスト');
-    await clickButtonByText(el, '楕円');
+    await clickButtonByText(el, '丸');
     await clickSvg(el, 180, 800);
     await setBubbleText('ふたつめ');
 
@@ -164,7 +164,7 @@ describe('basic operations (real-material verification)', () => {
   it('clears selection and closes the property pane on outside click', async () => {
     const el = await renderApp();
     await clickButtonByText(el, 'テキスト');
-    await clickButtonByText(el, '楕円');
+    await clickButtonByText(el, '丸');
     await clickSvg(el, 400, 500);
     expect(el.querySelector('.property-pane')).not.toBeNull();
 

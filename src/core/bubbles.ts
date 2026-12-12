@@ -1,5 +1,73 @@
 import type { Bubble } from './types';
 
+// Hand-drawn wobble: a few low harmonics of the angle, fixed by seed so
+// the outline never shimmers between renders. Amplitude stays near 3% of
+// the radius — enough to break the perfect-ellipse look, not enough to
+// eat into the text area.
+function wobbleScale(angle: number, wobble: number, seed: number): number {
+  if (wobble <= 0) return 1;
+  const amount = Math.min(1, wobble);
+  return 1 + amount * (
+    0.017 * Math.sin(3 * angle + seed)
+    + 0.012 * Math.sin(5 * angle + seed * 1.7 + 1.3)
+    + 0.007 * Math.sin(8 * angle + seed * 2.3 + 4.1)
+  );
+}
+
+function bubbleWobble(bubble: Bubble): { wobble: number; seed: number } {
+  let seed = bubble.wobbleSeed;
+  if (seed === undefined) {
+    // Derive a stable per-bubble pattern from the id so two bubbles with
+    // the same wobble amount do not share an identical outline.
+    let hash = 0;
+    for (let i = 0; i < bubble.id.length; i++) hash = (hash * 31 + bubble.id.charCodeAt(i)) % 997;
+    seed = (hash / 997) * Math.PI * 2;
+  }
+  return { wobble: bubble.wobble ?? 0, seed };
+}
+
+// Angular material-sheet shapes, as unit polygons: 'hex' points left and
+// right like a tag, 'tag' is a rectangle with its corners cut off.
+const POLYGON_VERTICES: Partial<Record<Bubble['kind'], [number, number][]>> = {
+  hex: [[1, 0], [0.5, 0.866], [-0.5, 0.866], [-1, 0], [-0.5, -0.866], [0.5, -0.866]],
+  tag: [[1, 0.72], [0.72, 1], [-0.72, 1], [-1, 0.72], [-1, -0.72], [-0.72, -1], [0.72, -1], [1, -0.72]],
+};
+
+function polygonPoint(
+  cx: number, cy: number, rx: number, ry: number,
+  angle: number, vertices: [number, number][], wobble: number, seed: number,
+): { x: number; y: number } {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  let best = Infinity;
+  for (let i = 0; i < vertices.length; i++) {
+    const [ax, ay] = vertices[i];
+    const [bx, by] = vertices[(i + 1) % vertices.length];
+    const ex = bx - ax;
+    const ey = by - ay;
+    const denom = dx * ey - dy * ex;
+    if (Math.abs(denom) < 1e-9) continue;
+    const t = (ax * ey - ay * ex) / denom;
+    const s = (ax * dy - ay * dx) / denom;
+    if (t > 0 && s >= -1e-9 && s <= 1 + 1e-9 && t < best) best = t;
+  }
+  const scale = (Number.isFinite(best) ? best : 1) * wobbleScale(angle, wobble, seed);
+  return { x: cx + rx * dx * scale, y: cy + ry * dy * scale };
+}
+
+// Shout spike radii, as ratios of the bubble body: outer (凸) is where
+// the spike tips reach, inner (凹) is where the valleys sit. The two are
+// independent, so tips can grow without deepening the valleys and vice
+// versa. Legacy bubbles stored only the valley depth (inner = 1 - depth,
+// outer fixed at 1), which this reproduces exactly.
+export function shoutRadii(bubble: Bubble): { outer: number; inner: number } {
+  const outer = Math.max(0.6, Math.min(1.5, bubble.shoutOuter ?? 1));
+  const rawInner = bubble.shoutInner ?? (bubble.shoutDepth !== undefined ? 1 - bubble.shoutDepth : 0.7);
+  // Keep the valley inside the tips so the outline can never invert.
+  const inner = Math.max(0.25, Math.min(rawInner, outer - 0.05));
+  return { outer, inner };
+}
+
 function shapePoint(
   cx: number,
   cy: number,
@@ -8,19 +76,44 @@ function shapePoint(
   angle: number,
   kind: Bubble['kind'],
   bumps = 8,
+  shoutOuter = 1,
+  shoutInner = 0.7,
+  wobble = 0,
+  seed = 0,
 ): { x: number; y: number } {
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
+  const vertices = POLYGON_VERTICES[kind];
+  if (vertices) return polygonPoint(cx, cy, rx, ry, angle, vertices, wobble, seed);
   if (kind === 'rounded' || kind === 'rect') {
     const exponent = kind === 'rounded' ? 4 : 12;
+    const scale = wobbleScale(angle, wobble, seed);
     return {
-      x: cx + rx * Math.sign(cosine) * Math.pow(Math.abs(cosine), 2 / exponent),
-      y: cy + ry * Math.sign(sine) * Math.pow(Math.abs(sine), 2 / exponent),
+      x: cx + rx * scale * Math.sign(cosine) * Math.pow(Math.abs(cosine), 2 / exponent),
+      y: cy + ry * scale * Math.sign(sine) * Math.pow(Math.abs(sine), 2 / exponent),
     };
   }
-  let scale = 1;
-  if (kind === 'shout') scale = Math.cos(angle * bumps) >= 0 ? 1 : 0.88;
-  if (kind === 'cloud') scale = 1 + 0.055 * Math.cos(angle * bumps);
+  let scale = wobbleScale(angle, wobble, seed);
+  if (kind === 'shout') {
+    // Triangular spikes with per-spike length variation, like a drawn
+    // burst: sharp tips, deep valleys, no two spikes quite alike.
+    const phase = (angle * bumps) / (Math.PI * 2);
+    const index = Math.floor(phase);
+    const frac = phase - index;
+    const tri = 1 - Math.abs(2 * frac - 1);
+    const hash = Math.sin(index * 127.1 + 311.7) * 43758.5453;
+    const vary = 0.86 + 0.3 * (hash - Math.floor(hash));
+    scale *= shoutInner + (shoutOuter - shoutInner) * Math.pow(tri, 1.35) * vary;
+  }
+  if (kind === 'cloud') {
+    // Round lobes (semicircle profile) with inward cusps, so many bumps
+    // still read as soft cloud, never as spikes.
+    const phase = (angle * bumps) / (Math.PI * 2);
+    const frac = phase - Math.floor(phase);
+    const lobe = Math.sqrt(Math.max(0, 1 - Math.pow(2 * frac - 1, 2)));
+    const amp = Math.min(0.14, 1.25 / bumps);
+    scale *= 1 - amp + amp * lobe;
+  }
   return { x: cx + rx * cosine * scale, y: cy + ry * sine * scale };
 }
 
@@ -129,9 +222,40 @@ function tailWedges(bubble: Bubble): Wedge[] {
     const distance = Math.max(1e-4, Math.hypot(dx, dy));
     const ux = dx / distance;
     const uy = dy / distance;
-    const angle = Math.atan2(uy / ry, ux / rx);
+    let angle = Math.atan2(uy / ry, ux / rx);
     const baseDelta = Math.max(0.06, Math.min(0.34, Math.atan2(halfWidth, distance)));
-    return { angle, delta: baseDelta * (1 - 0.6 * sharpness), tip, ux, uy, length: distance - ellipseRadiusAt(rx, ry, ux, uy) };
+    let delta = baseDelta * (1 - 0.6 * sharpness);
+    if (bubble.kind === 'rect' || bubble.kind === 'rounded') {
+      // The superellipse parameter angle is not the direction angle: base
+      // points taken at angle±delta cluster near a corner, so the tail
+      // leans away from where it points. Place the base symmetrically
+      // around the point where the tail axis exits the body instead.
+      const exponent = bubble.kind === 'rounded' ? 4 : 12;
+      const project = (px: number, py: number) => {
+        const s = 1 / Math.pow(Math.pow(Math.abs(px) / rx, exponent) + Math.pow(Math.abs(py) / ry, exponent), 1 / exponent);
+        return { x: px * s, y: py * s };
+      };
+      const exit = project(ux, uy);
+      const offset = halfWidth * (1 - 0.6 * sharpness);
+      const toParam = (p: TailPoint) => Math.atan2(
+        Math.sign(p.y) * Math.pow(Math.abs(p.y) / ry, exponent / 2),
+        Math.sign(p.x) * Math.pow(Math.abs(p.x) / rx, exponent / 2),
+      );
+      const near = (a: number) => {
+        let v = a;
+        while (v < angle - Math.PI) v += Math.PI * 2;
+        while (v > angle + Math.PI) v -= Math.PI * 2;
+        return v;
+      };
+      const a1 = near(toParam(project(exit.x - uy * offset, exit.y + ux * offset)));
+      const a2 = near(toParam(project(exit.x + uy * offset, exit.y - ux * offset)));
+      angle = (a1 + a2) / 2;
+      // No minimum delta: near a side center the parameter angle moves
+      // very slowly, so even 0.0005 rad would spread the base over most
+      // of the side. The converted angles already give the physical width.
+      delta = Math.max(1e-6, Math.min(0.6, Math.abs(a2 - a1) / 2));
+    }
+    return { angle, delta, tip, ux, uy, length: distance - ellipseRadiusAt(rx, ry, ux, uy) };
   });
   wedges.sort((a, b) => a.angle - b.angle);
   // Keep wedges from overlapping: shrink deltas toward their centers.
@@ -151,19 +275,71 @@ function tailWedges(bubble: Bubble): Wedge[] {
 
 // Outer line of a double frame (like 「 vs 『): the bubble body shape grown
 // by a fixed gap, drawn in the same color as the frame. The tail is not
-// doubled.
-export function bubbleDoubleFramePath(bubble: Bubble, gap = 7): string {
+// doubled: the outer line stops where the tail exits instead of crossing
+// it, so the two lines read as one double frame.
+export function bubbleDoubleFramePath(bubble: Bubble, gap = 10): string {
   const rx = Math.max(1, bubble.width / 2) + gap;
   const ry = Math.max(1, bubble.height / 2) + gap;
   const cx = bubble.x + bubble.width / 2;
   const cy = bubble.y + bubble.height / 2;
-  const steps = 96;
-  const points: string[] = [];
-  for (let i = 0; i < steps; i++) {
-    const point = shapePoint(cx, cy, rx, ry, (i / steps) * Math.PI * 2, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
-    points.push(`${i === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`);
+  const bumps = bubble.kind==='cloud' ? (bubble.cloudBumps??9) : (bubble.shoutSpikes??16);
+  const { wobble, seed } = bubbleWobble(bubble);
+  const { outer: shoutOuter, inner: shoutInner } = shoutRadii(bubble);
+  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed);
+  const arc = (from: number, to: number, close: boolean) => {
+    const steps = Math.max(2, Math.ceil(Math.abs(to - from) / (Math.PI * 2) * (bubble.kind==='shout'||bubble.kind==='cloud' ? 384 : 128)));
+    const points: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const point = pointAt(from + (to - from) * i / steps);
+      points.push(`${i === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`);
+    }
+    return points.join(' ') + (close ? ' Z' : '');
+  };
+  if (bubble.tailHidden || bubble.thoughtTail) return arc(0, Math.PI * 2, true);
+  const spans = tailWedges(bubble)
+    .map((wedge) => {
+      const margin = wedge.delta * 1.15 + 0.02;
+      return { start: wedge.angle - margin, end: wedge.angle + margin };
+    })
+    .sort((a, b) => a.start - b.start);
+  const segments: string[] = [];
+  for (let i = 0; i < spans.length; i++) {
+    const from = spans[i].end;
+    const to = (i + 1 < spans.length ? spans[i + 1].start : spans[0].start + Math.PI * 2);
+    if (to - from > 0.01) segments.push(arc(from, to, false));
   }
-  return points.join(' ') + ' Z';
+  return segments.join(' ');
+}
+
+// Thought-bubble tail: a trail of shrinking circles from the body toward
+// the tail tip (the classic 心の声 / thought bubble).
+export function thoughtTailCircles(bubble: Bubble): { x: number; y: number; r: number }[] {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  const tip = tailTip(bubble);
+  const dx = tip.x - cx;
+  const dy = tip.y - cy;
+  const distance = Math.max(1e-4, Math.hypot(dx, dy));
+  const ux = dx / distance;
+  const uy = dy / distance;
+  const boundary = ellipseRadiusAt(rx, ry, ux, uy);
+  let base = Math.max(8, Math.min(26, Math.min(rx, ry) * 0.3));
+  // Shrink the trail to fit between the body and the tail tip when the
+  // tip is close (catalog preview, short dragged tail).
+  const natural = base * 0.55 + 2.24 * base * (1 + 0.66 + 0.44);
+  const available = Math.max(12, distance - boundary);
+  if (natural > available) base *= available / natural;
+  const circles: { x: number; y: number; r: number }[] = [];
+  let travelled = boundary + base * 0.55;
+  for (const scale of [1, 0.66, 0.44]) {
+    const r = base * scale;
+    travelled += r * 1.12;
+    circles.push({ x: cx + ux * travelled, y: cy + uy * travelled, r });
+    travelled += r * 1.12;
+  }
+  return circles;
 }
 
 export function bubbleOutlinePath(bubble: Bubble): string {
@@ -173,6 +349,10 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   const cy = bubble.y + ry;
   const curve = Math.max(-1, Math.min(1, bubble.tailCurve ?? 0));
   const wedges = tailWedges(bubble);
+  const bumps = bubble.kind==='cloud' ? (bubble.cloudBumps??9) : (bubble.shoutSpikes??16);
+  const { wobble, seed } = bubbleWobble(bubble);
+  const { outer: shoutOuter, inner: shoutInner } = shoutRadii(bubble);
+  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed);
   const commands: (string | number)[] = [];
 
   const sideTo = (from: TailPoint, wedge: Wedge, toTip: boolean) => {
@@ -190,15 +370,15 @@ export function bubbleOutlinePath(bubble: Bubble): string {
 
   const arcTo = (fromAngle: number, toAngle: number) => {
     const span = toAngle - fromAngle;
-    const steps = Math.max(2, Math.ceil(Math.abs(span) / (Math.PI * 2) * 96));
+    const steps = Math.max(2, Math.ceil(Math.abs(span) / (Math.PI * 2) * (bubble.kind==='shout'||bubble.kind==='cloud' ? 384 : 128)));
     for (let index = 1; index <= steps; index++) {
-      const point = shapePoint(cx, cy, rx, ry, fromAngle + span * index / steps, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
+      const point = pointAt(fromAngle + span * index / steps);
       commands.push('L', point.x, point.y);
     }
   };
 
-  if (bubble.tailHidden) {
-    const start = shapePoint(cx, cy, rx, ry, 0, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
+  if (bubble.tailHidden || bubble.thoughtTail) {
+    const start = pointAt(0);
     commands.push('M', start.x, start.y);
     arcTo(0, Math.PI * 2);
     commands.push('Z');
@@ -206,11 +386,11 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   }
 
   const first = wedges[0];
-  const start = shapePoint(cx, cy, rx, ry, first.angle - first.delta, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
+  const start = pointAt(first.angle - first.delta);
   commands.push('M', start.x, start.y);
   wedges.forEach((wedge, index) => {
-    const baseStart = shapePoint(cx, cy, rx, ry, wedge.angle - wedge.delta, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
-    const baseEnd = shapePoint(cx, cy, rx, ry, wedge.angle + wedge.delta, bubble.kind, bubble.kind==='cloud'?(bubble.cloudBumps??8):(bubble.shoutSpikes??20));
+    const baseStart = pointAt(wedge.angle - wedge.delta);
+    const baseEnd = pointAt(wedge.angle + wedge.delta);
     if (index > 0) commands.push('L', baseStart.x, baseStart.y);
     sideTo(baseStart, wedge, true);
     sideTo(baseEnd, wedge, false);

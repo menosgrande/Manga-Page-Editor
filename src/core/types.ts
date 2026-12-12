@@ -25,7 +25,9 @@ export type ImageItem = {
 export type Bubble = {
   id: string; x: number; y: number; width: number; height: number;
   tailX: number; tailY: number; text: string; fontSize: number;
-  vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud'; fontFamily?: string;
+  vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud' | 'hex' | 'tag'; fontFamily?: string;
+  /** Hand-drawn wobble of the outline, 0 (clean) to 1. Seed fixes the pattern. */
+  wobble?: number; wobbleSeed?: number;
   /** Bubble appearance. fill 'none' makes a frameless text bubble. */
   fill?: string; strokeColor?: string; strokeWidth?: number; halo?: boolean;
   textColor?: string; bold?: boolean; textStrokeColor?: string; textStrokeWidth?: number;
@@ -35,8 +37,15 @@ export type Bubble = {
   haloColor?: string;
   /** Draw a second frame line around the bubble body in the frame color. */
   doubleFrame?: boolean;
+  /** Thought bubble: no wedge tail, a trail of shrinking circles instead. */
+  thoughtTail?: boolean;
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; tailHidden?: boolean; lineSpacing?: number; letterSpacing?: number;
   extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number; cloudBumps?: number; shoutSpikes?: number;
+  /** Shout spikes: outer radius (凸, spike tips) and inner radius (凹,
+   * valleys), as ratios of the bubble body size. Default 1 / 0.7. */
+  shoutOuter?: number; shoutInner?: number;
+  /** Legacy valley depth (inner = 1 - depth); read-only fallback. */
+  shoutDepth?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
   /** Panel this bubble belongs to (layer grouping); null/undefined = loose. */
   panelId?: string | null;
