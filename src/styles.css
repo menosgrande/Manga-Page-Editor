@@ -371,6 +371,5 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 
 .bubble-choice .bubble-preview{width:72px;height:50px;flex:none}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.bubble-choice{background:#f4f1ea;border:1px solid #d8d2c4;border-radius:10px;padding:6px 2px}
-.bubble-choice:hover{background:#fffdf6}
-.bubble-choice.selected{outline:2px solid #5b8cff;background:#ffffff}
+.bubble-choice .bubble-preview{background:#f4f1ea;border-radius:4px;width:64px;height:44px}
+.bubble-choice.selected{border-color:#5b8cff;color:#fff}
