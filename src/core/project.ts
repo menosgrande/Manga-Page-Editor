@@ -3,7 +3,7 @@ import type { ImageAsset, ImageItem, PageData, Panel, PanelBorderSettings, Proje
 import { validatePanelTopology } from './topology';
 import { clampPan, containFit, coverFit, coversBounds, type Bounds, type Placement } from './image-placement';
 
-export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: '#ffffff', visible: true, width: 5, outerWidth: 5, gutter: 0, fill: 'none' };
+export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: '#111111', visible: true, width: 5, outerWidth: 5, gutter: 0, fill: 'none' };
 
 export const PANEL_BORDER_WIDTH_OPTIONS = [2, 3, 5, 8, 12, 16];
 export const PANEL_GUTTER_OPTIONS = [0, 4, 8, 12, 16, 24];
@@ -30,7 +30,7 @@ export function normalizePanelBorder(value: unknown): PanelBorderSettings {
     ? Math.min(64, Math.max(0, value.gutter)) : 0;
   let fill = 'none';
   if (value.fill !== undefined) {
-    const normalized = value.fill === 'none' ? 'none' : normalizeHexColor(value.fill);
+    const normalized = value.fill === 'none' || value.fill === 'tone' ? value.fill : normalizeHexColor(value.fill);
     if (!normalized) throw new Error('ページ設定が不正です');
     fill = normalized;
   }
@@ -211,7 +211,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
       else repair('コマ枠線幅を補正');
       const panel: Panel = { id, points, strokeWidth };
       if (raw.fill !== undefined) {
-        const fill = raw.fill === 'none' ? 'none' : normalizeHexColor(raw.fill);
+        const fill = raw.fill === 'none' || raw.fill === 'tone' ? raw.fill : normalizeHexColor(raw.fill);
         if (fill) panel.fill = fill; else repair('コマの見た目設定を補正');
       }
       if (raw.borderColor !== undefined) {
@@ -254,7 +254,11 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
       const extraTails = rawExtraTails
         .filter((tail) => isRecord(tail) && isFiniteNumber(tail.x) && isFiniteNumber(tail.y))
         .slice(0, 3)
-        .map((tail) => ({ x: (tail as { x: number }).x, y: (tail as { y: number }).y }));
+        .map((tail) => {
+          const t = tail as { x: number; y: number; baseAngle?: unknown };
+          const baseAngle = isFiniteNumber(t.baseAngle) ? clamp(t.baseAngle, -0.7, 0.7) : undefined;
+          return baseAngle === undefined ? { x: t.x, y: t.y } : { x: t.x, y: t.y, baseAngle };
+        });
       if (extraTails.length !== rawExtraTails.length) repair('不正なトゲを除去');
       return sanitizeLayer({
         id,
@@ -266,25 +270,31 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         fill: raw.fill === 'none' ? 'none' : normalizeHexColor(raw.fill) ?? undefined,
         strokeColor: normalizeHexColor(raw.strokeColor) ?? undefined,
         strokeWidth: optionalNumber(raw.strokeWidth, 0, 20),
+        strokeStyle: raw.strokeStyle === 'dotted' ? 'dotted' : undefined,
         halo: typeof raw.halo === 'boolean' ? raw.halo : undefined,
         textColor: normalizeHexColor(raw.textColor) ?? undefined,
         bold: typeof raw.bold === 'boolean' ? raw.bold : undefined,
+        italic: typeof raw.italic === 'boolean' ? raw.italic : undefined,
+        textAlign: raw.textAlign === 'start' || raw.textAlign === 'center' || raw.textAlign === 'end' ? raw.textAlign : undefined,
         textStrokeColor: normalizeHexColor(raw.textStrokeColor) ?? undefined,
-        textStrokeWidth: optionalNumber(raw.textStrokeWidth, 0, 12),
+        textStrokeWidth: optionalNumber(raw.textStrokeWidth, 0, 24),
         textStroke2Color: normalizeHexColor(raw.textStroke2Color) ?? undefined,
         textStroke2Width: optionalNumber(raw.textStroke2Width, 0, 20),
         haloColor: normalizeHexColor(raw.haloColor) ?? undefined,
         doubleFrame: raw.doubleFrame === true || raw.halo === true ? true : undefined,
         thoughtTail: raw.thoughtTail === true ? true : undefined,
         tailWidth: optionalNumber(raw.tailWidth, 8, 80),
-        tailLength: optionalNumber(raw.tailLength, 4, 450),
+        tailLength: optionalNumber(raw.tailLength, 4, 130),
         tailFixed: typeof raw.tailFixed === 'boolean' ? raw.tailFixed : undefined,
         tailHidden: typeof raw.tailHidden === 'boolean' ? raw.tailHidden : undefined,
         lineSpacing: optionalNumber(raw.lineSpacing, 0.8, 2.4),
         letterSpacing: optionalNumber(raw.letterSpacing, -2, 12),
         extraTails: extraTails.length ? extraTails : undefined,
         tailCurve: optionalNumber(raw.tailCurve, -1, 1),
+        tailBaseAngle: optionalNumber(raw.tailBaseAngle, -0.7, 0.7),
         tailSharpness: optionalNumber(raw.tailSharpness, 0, 1),
+        bluntness: optionalNumber(raw.bluntness, 0, 1),
+        tailBluntness: optionalNumber(raw.tailBluntness, 0, 1),
         wobble: optionalNumber(raw.wobble, 0, 1),
         wobbleSeed: optionalNumber(raw.wobbleSeed, 0, 100),
         cloudBumps: optionalNumber(raw.cloudBumps, 4, 20),
@@ -300,6 +310,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         groupId: raw.groupId as string | undefined,
         panelId: typeof raw.panelId === 'string' && panelIds.has(raw.panelId) ? raw.panelId : null,
         clipToPanel: typeof raw.clipToPanel === 'boolean' ? raw.clipToPanel : undefined,
+        manualSize: typeof raw.manualSize === 'boolean' ? raw.manualSize : undefined,
         textOffsetX: optionalNumber(raw.textOffsetX, -400, 400),
         textOffsetY: optionalNumber(raw.textOffsetY, -400, 400),
       });
@@ -342,6 +353,8 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         flipX: typeof raw.flipX === 'boolean' ? raw.flipX : undefined,
         coverMode: typeof raw.coverMode === 'boolean' ? raw.coverMode : undefined,
         backgroundFixed: typeof raw.backgroundFixed === 'boolean' ? raw.backgroundFixed : undefined,
+        grayscale: typeof raw.grayscale === 'boolean' ? raw.grayscale : undefined,
+        contrast: isFiniteNumber(raw.contrast) ? clamp(raw.contrast, 0.3, 2.5) : undefined,
         zIndex: raw.zIndex as number | undefined,
         hidden: raw.hidden as boolean | undefined,
         locked: raw.locked as boolean | undefined,
@@ -384,7 +397,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
     const id = fixedId ?? requireId(rawPage.id, `${prefix}ページ`);
     return {
       id,
-      page: { ...page, background: page.background === 'transparent' ? 'transparent' : normalizeHexColor(page.background)!, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId },
+      page: { width: page.width, height: page.height, background: page.background === 'transparent' ? 'transparent' : normalizeHexColor(page.background)!, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId, pageNumber: page.pageNumber === true ? true : undefined },
       panels,
       images,
       bubbles,

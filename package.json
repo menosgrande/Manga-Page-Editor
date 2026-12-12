@@ -4,10 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "fonts": "node scripts/restore-fonts.mjs",
+    "fonts:encode": "node scripts/restore-fonts.mjs --encode",
+    "predev": "npm run fonts",
     "dev": "vite --host 0.0.0.0",
+    "prebuild": "npm run fonts",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc -b --pretty",
+    "pretest": "npm run fonts",
     "test": "vitest run"
   },
   "dependencies": {

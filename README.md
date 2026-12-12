@@ -14,6 +14,8 @@ npm install
 npm run dev
 ```
 
+同梱フォント（12書体）はリポジトリにはbase64テキスト（`src/assets/*.woff2.b64`、大きい書体は `.b64.001`／`.002` の分割形式）として置いてあり、`npm run dev`／`npm test`／`npm run build` の前に `scripts/restore-fonts.mjs` が自動で `.woff2` へ復元します（手動では `npm run fonts`）。復元した `.woff2` はgitignore対象なのでコミットしません。フォントを追加・更新するときは `.woff2` を `src/assets` に置いて `npm run fonts:encode` で `.b64` を再生成し、ライセンス文と一緒にコミットしてください。
+
 ## 検証
 
 ```bash

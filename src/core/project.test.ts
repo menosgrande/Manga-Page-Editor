@@ -62,7 +62,7 @@ describe('project normalization', () => {
 
   it('defaults panel border settings for projects saved before they existed', () => {
     const result = normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [] });
-    expect(result.pages[0].page.panelBorder).toEqual({ color: '#ffffff', visible: true, width: 5, outerWidth: 5, gutter: 0, fill: 'none' });
+    expect(result.pages[0].page.panelBorder).toEqual({ color: '#111111', visible: true, width: 5, outerWidth: 5, gutter: 0, fill: 'none' });
   });
 
   it('preserves saved panel border settings', () => {

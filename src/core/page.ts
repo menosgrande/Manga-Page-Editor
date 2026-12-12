@@ -79,7 +79,7 @@ export function resizePageContents(
     height: bubble.height * scale,
     tailX: bubble.tailX * scale + offsetX,
     tailY: bubble.tailY * scale + offsetY,
-    extraTails: bubble.extraTails?.map((tail) => ({ x: tail.x * scale + offsetX, y: tail.y * scale + offsetY })),
+    extraTails: bubble.extraTails?.map((tail) => ({ ...tail, x: tail.x * scale + offsetX, y: tail.y * scale + offsetY })),
     fontSize: bubble.fontSize * scale,
     tailWidth: bubble.tailWidth === undefined ? undefined : bubble.tailWidth * scale,
     tailLength: bubble.tailLength === undefined ? undefined : bubble.tailLength * scale,

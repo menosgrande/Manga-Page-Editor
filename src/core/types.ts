@@ -17,6 +17,8 @@ export type ImageItem = {
   width: number; height: number; rotation: number; panelId: string | null; opacity: number; keepAspectRatio?: boolean; flipX?: boolean;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
   coverMode?: boolean;
+  /** Monochrome / contrast adjustment for print conversion. Contrast 1 = unchanged. */
+  grayscale?: boolean; contrast?: number;
   /** Panel background state: cover is maintained, the image sits at the
    * back of its panel, and it cannot be grabbed until selected. Panning
    * and zooming to adjust the framing stays available once selected. */
@@ -30,7 +32,13 @@ export type Bubble = {
   wobble?: number; wobbleSeed?: number;
   /** Bubble appearance. fill 'none' makes a frameless text bubble. */
   fill?: string; strokeColor?: string; strokeWidth?: number; halo?: boolean;
-  textColor?: string; bold?: boolean; textStrokeColor?: string; textStrokeWidth?: number;
+  /** Dotted outline for whispering voices (ささやき). Default solid. */
+  strokeStyle?: 'solid' | 'dotted';
+  textColor?: string; bold?: boolean; italic?: boolean;
+  /** Line alignment: start/center/end = left/center/right for horizontal
+   * text, top/center/bottom for vertical. Default center. */
+  textAlign?: 'start' | 'center' | 'end';
+  textStrokeColor?: string; textStrokeWidth?: number;
   /** Outer (second) text outline for the double-outline manga style. */
   textStroke2Color?: string; textStroke2Width?: number;
   /** Color of the bubble halo (white outline by default). */
@@ -40,7 +48,18 @@ export type Bubble = {
   /** Thought bubble: no wedge tail, a trail of shrinking circles instead. */
   thoughtTail?: boolean;
   tailWidth?: number; tailLength?: number; tailFixed?: boolean; tailHidden?: boolean; lineSpacing?: number; letterSpacing?: number;
-  extraTails?: { x: number; y: number }[]; tailCurve?: number; tailSharpness?: number; cloudBumps?: number; shoutSpikes?: number;
+  /** Bluntness of the body outline, 0 (pointy) to 1 (very blunt/round).
+   * Undefined renders at the default 0.35. */
+  bluntness?: number;
+  /** Bluntness of the tail tip, 0 (needle) to 1 (wide, blunt wedge):
+   * widens the tail base so the tip angle opens up. Default 0.35. */
+  tailBluntness?: number;
+  extraTails?: { x: number; y: number; baseAngle?: number }[]; tailCurve?: number; tailSharpness?: number; cloudBumps?: number; shoutSpikes?: number;
+  /** Tail base (つけ根) offset in radians from where the tail axis exits
+   * the body, along the outline. 0/undefined = base centered on the axis.
+   * Lets the base sit on the side of the bubble while the tip points at
+   * the speaker, instead of the whole tail stretching from the center. */
+  tailBaseAngle?: number;
   /** Shout spikes: outer radius (凸, spike tips) and inner radius (凹,
    * valleys), as ratios of the bubble body size. Default 1 / 0.7. */
   shoutOuter?: number; shoutInner?: number;
@@ -52,11 +71,13 @@ export type Bubble = {
   /** Clip the bubble body to its panel; text shifts inside to stay readable. */
   clipToPanel?: boolean;
   textOffsetX?: number; textOffsetY?: number;
+  /** Size was set by hand (handles / numeric): text edits no longer refit it. */
+  manualSize?: boolean;
 };
 export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string };
 export type PageData = {
   id: string;
-  page: { width: number; height: number; background: string; panelBorder?: PanelBorderSettings; backgroundAssetId?: string };
+  page: { width: number; height: number; background: string; panelBorder?: PanelBorderSettings; backgroundAssetId?: string; pageNumber?: boolean };
   panels: Panel[]; images: ImageItem[]; bubbles: Bubble[]; topology?: PanelTopology;
 };
 export type Project = {

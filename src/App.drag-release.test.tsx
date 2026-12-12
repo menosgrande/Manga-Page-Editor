@@ -54,7 +54,7 @@ describe('drag release', () => {
     document.body.appendChild(container);
     root = createRoot(container);
     await act(async () => {
-      root?.render(<App />);
+      root?.render(<App startBlank />);
     });
 
     const svg = container.querySelector('svg.page-svg');
