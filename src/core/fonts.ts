@@ -63,7 +63,8 @@ export type FontOption = {
  * ラノベPOP = M+ FONTS LICENSE.
  *
  * In the repository the faces are stored as base64 text
- * (src/assets/*.woff2.b64); scripts/restore-fonts.mjs restores the
+ * (src/assets/*.woff2.b64, split into .b64.001/.002 parts when large);
+ * scripts/restore-fonts.mjs restores the
  * .woff2 files before dev/test/build, and the restored binaries are
  * gitignored. Update a face with `npm run fonts:encode`, never by
  * editing a .b64 by hand.

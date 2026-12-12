@@ -1,7 +1,8 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@400;500;600;700&family=Shippori+Antique&family=Shippori+Antique+B1&family=Zen+Antique&family=Shippori+Mincho:wght@400;700&family=Zen+Old+Mincho:wght@400;700;900&family=M+PLUS+Rounded+1c:wght@400;500;700;800&family=Kiwi+Maru:wght@400;500&family=Dela+Gothic+One&family=Reggae+One&family=RocknRoll+One&family=Mochiy+Pop+One&family=Hachi+Maru+Pop&family=Yusei+Magic&family=Yuji+Syuku&family=Yuji+Boku&family=Kaisei+Decol:wght@400;700&family=DotGothic16&display=swap');
 /* Bundled manga faces (WOFF2 conversions, glyphs unchanged; license texts
    beside the files in src/assets). The .woff2 files are restored from the
-   committed .woff2.b64 base64 text by scripts/restore-fonts.mjs before
+   committed .woff2.b64 base64 text (split into .b64.001/.002 parts
+   when large) by scripts/restore-fonts.mjs before
    dev/test/build. Single weights: faux bold via font-synthesis keeps the
    太字 toggle readable. */
 @font-face{font-family:'GenEi Antique v6';src:url('./assets/GenEiAntiqueNv6-M.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
