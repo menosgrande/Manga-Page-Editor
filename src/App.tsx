@@ -46,9 +46,6 @@ const BUBBLE_CATALOG: {category:string;items:{name:string;kind:Bubble['kind'];na
     {name:'雲',kind:'cloud'},{name:'雲・多',kind:'cloud',preset:{cloudBumps:14}},
     {name:'黒吹き出し',kind:'oval',preset:{fill:'#17191d',strokeColor:'#17191d',textColor:'#ffffff'}},
   ]},
-  {category:'その他',items:[
-    {name:'ナレーション',kind:'rect',narration:true},
-  ]},
 ];
 const BORDER_HALO='rgba(52,58,70,0.55)';
 function SplitButton({label,displayLabel,circle,description,value,noneValue,noneLabel,open,onToggle,onChange}:{label:string;displayLabel?:string;circle?:boolean;description?:string;value:string;noneValue?:string;noneLabel?:string;open:boolean;onToggle:()=>void;onChange:(value:string)=>void}){
