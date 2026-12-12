@@ -116,10 +116,11 @@ function textOnlyBubble(p:Point,panelId:string|null):Bubble{
   };
 }
 
-// The finished three-page sample (page1-project.json) opens loaded on
+// The three-page sample (page1-project.json) opens loaded on
 // page 3 (the newest page) so it is visible immediately, and can be edited
-// and exported as-is: frameless vertical white-halo dialogue
-// mixed with normal bubbles on every page. Placement is authored at final
+// and exported as-is. It carries no artwork — panels, bubbles and
+// frameless vertical white-halo dialogue only — so no sample images ship
+// with the editor. Placement is authored at final
 // sizes, so nothing is refit here; the sample JSON carries no topology, so
 // it is rebuilt from the panel rectangles.
 function prepareBundledProject():Project{
