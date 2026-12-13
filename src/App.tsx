@@ -15,7 +15,6 @@ import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type
 import { createBlankPage, duplicatePage } from './core/pages';
 import { createZip, type ZipEntry } from './core/zip';
 import { applyPresetToPage, PANEL_PRESETS, presetPanels, readingOrderPanels, suggestPresetImageAssignments, type PanelPreset } from './core/presets';
-import bundledProjectJson from './page1-project.json';
 
 const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0},{x:PAGE_W,y:PAGE_H},{x:0,y:PAGE_H}], strokeWidth: 5 };
 type Tool = 'select'|'split'|'image'|'bubble'|'text';
@@ -116,25 +115,6 @@ function textOnlyBubble(p:Point,panelId:string|null):Bubble{
   };
 }
 
-// The three-page sample (page1-project.json) opens loaded on
-// page 3 (the newest page) so it is visible immediately, and can be edited
-// and exported as-is. It carries no artwork — panels, bubbles and
-// frameless vertical white-halo dialogue only — so no sample images ship
-// with the editor. Placement is authored at final
-// sizes, so nothing is refit here; the sample JSON carries no topology, so
-// it is rebuilt from the panel rectangles.
-function prepareBundledProject():Project{
-  const project=normalizeProject(bundledProjectJson);
-  const pages=project.pages.map(pg=>{
-    const topology=pg.topology??buildPanelTopology(pg.panels,{width:pg.page.width,height:pg.page.height}).topology;
-    const panels=pg.topology?topologyToPanels(pg.topology,5,pg.panels):pg.panels;
-    // Start state: white divider band (page background) with black frame edges.
-    return {...pg,panels,topology,page:{...pg.page,background:'#ffffff',panelBorder:{...(pg.page.panelBorder??DEFAULT_PANEL_BORDER),color:'#111111',visible:true}}};
-  });
-  return {...project,pages};
-}
-const BUNDLED_PROJECT=prepareBundledProject();
-
 // Preview geometry for one catalog item: the placed shape scaled to fit
 // its cell, with a viewBox that also covers the tail and frame overflow.
 function catalogPreview(item:BubbleCatalogItem):{bubble:Bubble;viewBox:string;textSize:number}{
@@ -168,11 +148,10 @@ function SplitButton({label,displayLabel,circle,description,value,noneValue,none
   </span>;
 }
 
-export default function App({startBlank=false}:{startBlank?:boolean}={}) {
-  const initialProject=startBlank?null:BUNDLED_PROJECT;
+export default function App() {
   const [tool,setTool] = useState<Tool>('select');
-  const [pages,setPages] = useState<PageData[]>(()=>initialProject?initialProject.pages:[initialPage]);
-  const [currentPageId,setCurrentPageId] = useState(()=>initialProject?initialProject.pages[Math.min(2,initialProject.pages.length-1)].id:initialPage.id);
+  const [pages,setPages] = useState<PageData[]>([initialPage]);
+  const [currentPageId,setCurrentPageId] = useState(initialPage.id);
   const currentPage = pages.find(p=>p.id===currentPageId) ?? pages[0];
   const currentPageIndex = Math.max(0,pages.findIndex(p=>p.id===currentPage.id));
   const panels = currentPage.panels;
@@ -190,9 +169,9 @@ export default function App({startBlank=false}:{startBlank?:boolean}={}) {
   const setPageSize = (v:{width:number;height:number}) => updateCurrentPage(p=>({page:{...p.page,width:v.width,height:v.height}}));
   const setBackground = (v:string|((prev:string)=>string)) => updateCurrentPage(p=>({page:{...p.page,background:typeof v==='function'?(v as (prev:string)=>string)(p.page.background):v}}));
   const setPanelBorder = (v:PanelBorderSettings|((prev:PanelBorderSettings)=>PanelBorderSettings)) => updateCurrentPage(p=>({page:{...p.page,panelBorder:typeof v==='function'?(v as (prev:PanelBorderSettings)=>PanelBorderSettings)(p.page.panelBorder??DEFAULT_PANEL_BORDER):v}}));
-  const [customSize,setCustomSize] = useState(()=>initialProject?{width:initialProject.pages[Math.min(2,initialProject.pages.length-1)].page.width,height:initialProject.pages[Math.min(2,initialProject.pages.length-1)].page.height}:{width:PAGE_W,height:PAGE_H});
+  const [customSize,setCustomSize] = useState({width:PAGE_W,height:PAGE_H});
   const canvasScrollRef = useRef<HTMLDivElement|null>(null);
-  const [assets,setAssets] = useState<ImageAsset[]>(()=>initialProject?initialProject.assets:[]);
+  const [assets,setAssets] = useState<ImageAsset[]>([]);
 
   const [selected,setSelected] = useState<string|null>(null);
   const [panningId,setPanningId] = useState<string|null>(null);
@@ -215,7 +194,7 @@ export default function App({startBlank=false}:{startBlank?:boolean}={}) {
   const [future,setFuture] = useState<HistoryEntry[]>([]);
   const [splitStart,setSplitStart] = useState<Point|null>(null);
   const [splitEnd,setSplitEnd] = useState<Point|null>(null);
-  const [notice,setNotice] = useState(initialProject?'作成済み3ページを読み込みました。3ページ目を表示しています':'準備完了');
+  const [notice,setNotice] = useState('準備完了');
   const svgRef = useRef<SVGSVGElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const replaceModeRef = useRef<'frame'|'keepRect'>('frame');
@@ -899,14 +878,22 @@ export default function App({startBlank=false}:{startBlank?:boolean}={}) {
   // loop (switching pages between exports) cannot capture stale state:
   // the viewBox carries the page size, and a white background is already
   // a rect inside the SVG (the transparent checker is editor-only).
+  // Font faces that failed to embed during the current export, collected
+  // across every render the export makes (ORA renders each layer plus a
+  // merged image, 全ページ renders every page) so the final notice can warn
+  // once, with every failed face named, instead of the success message
+  // overwriting a warning raised mid-export.
+  const fontEmbedFailuresRef=useRef<Set<string>>(new Set());
+  const takeFontEmbedWarning=():string=>{const labels=[...fontEmbedFailuresRef.current];fontEmbedFailuresRef.current.clear();return labels.length?`フォントを埋め込めませんでした（${labels.join('、')}）。代替フォントで出力しました`:'';};
   const renderSvgPng=async(mutate?:(clone:SVGSVGElement)=>void):Promise<Blob|null>=>{return new Promise(async resolve=>{if(!svgRef.current){resolve(null);return;}const viewBox=(svgRef.current.getAttribute('viewBox')??'').split(/\s+/).map(Number);const width=viewBox[2],height=viewBox[3];if(!width||!height){resolve(null);return;}const clone=svgRef.current.cloneNode(true) as SVGSVGElement;clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width',String(width));clone.setAttribute('height',String(height));clone.querySelectorAll('.editor-only').forEach(n=>n.remove());
     if(exportWhiteBg&&background==='transparent'){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');rect.setAttribute('width',String(width));rect.setAttribute('height',String(height));rect.setAttribute('fill','#ffffff');clone.insertBefore(rect,clone.firstChild?.nextSibling??null);}
-    if(mutate)mutate(clone);const fontCss=await fontFaceCssForSvg(clone).catch(()=> '');if(fontCss){const style=document.createElementNS('http://www.w3.org/2000/svg','style');style.textContent=fontCss;clone.insertBefore(style,clone.firstChild);}clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=width*exportScale;c.height=height*exportScale;const ctx=c.getContext('2d');if(!ctx){URL.revokeObjectURL(url);resolve(null);return;}ctx.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{URL.revokeObjectURL(url);resolve(b);},'image/png');};img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};img.src=url;});};
+    if(mutate)mutate(clone);const fontCss=await fontFaceCssForSvg(clone,labels=>labels.forEach(label=>fontEmbedFailuresRef.current.add(label))).catch(()=>{fontEmbedFailuresRef.current.add('不明なフォント');return '';});if(fontCss){const style=document.createElementNS('http://www.w3.org/2000/svg','style');style.textContent=fontCss;clone.insertBefore(style,clone.firstChild);}clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=width*exportScale;c.height=height*exportScale;const ctx=c.getContext('2d');if(!ctx){URL.revokeObjectURL(url);resolve(null);return;}ctx.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{URL.revokeObjectURL(url);resolve(b);},'image/png');};img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};img.src=url;});};
   const renderCurrentPng=()=>renderSvgPng();
   const exportCurrentPng=async(filename:string):Promise<boolean>=>{const blob=await renderCurrentPng();if(!blob)return false;download(blob,filename);return true;};
   // Layered ORA (OpenRaster) for post-editing in Krita: base art, bubble
   // bodies, and dialogue text as separate transparent layers.
   const exportOra=async()=>{
+    fontEmbedFailuresRef.current.clear();
     const layers:{name:string;mutate:(clone:SVGSVGElement)=>void}[]=[
       {name:'文字',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble"]').forEach(g=>{g.querySelectorAll(':scope > :not([data-layer="bubble-text"])').forEach(n=>n.remove());});clone.querySelectorAll(':scope > :not(defs):not([data-layer="bubble"])').forEach(n=>n.remove());}},
       {name:'吹き出し',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble-text"]').forEach(n=>n.remove());clone.querySelectorAll(':scope > :not(defs):not([data-layer="bubble"])').forEach(n=>n.remove());}},
@@ -925,11 +912,12 @@ export default function App({startBlank=false}:{startBlank?:boolean}={}) {
     const stack=`<?xml version="1.0" encoding="UTF-8"?><image version="0.0.1" w="${pageSize.width*exportScale}" h="${pageSize.height*exportScale}"><stack>${stackLayers.join('')}</stack></image>`;
     entries.push({name:'stack.xml',data:new TextEncoder().encode(stack)});
     download(createZip(entries),'manga-page.ora');
-    setNotice('ORA（レイヤー付き）を出力しました');
+    const fontWarning=takeFontEmbedWarning();
+    setNotice(fontWarning?`ORA（レイヤー付き）を出力しました。${fontWarning}`:'ORA（レイヤー付き）を出力しました');
   };
-  const exportPng=()=>{exportCurrentPng('manga-page.png').then(ok=>{if(!ok)setNotice('PNG出力に失敗しました');});};
+  const exportPng=()=>{fontEmbedFailuresRef.current.clear();exportCurrentPng('manga-page.png').then(ok=>{if(!ok){fontEmbedFailuresRef.current.clear();setNotice('PNG出力に失敗しました');return;}const fontWarning=takeFontEmbedWarning();if(fontWarning)setNotice(fontWarning);});};
   const [exportingAll,setExportingAll] = useState(false);
-  const exportAllPng=async()=>{if(exportingAll||pages.length<2)return;setExportingAll(true);const originalId=currentPageId;const entries:ZipEntry[]=[];let failures=0;for(let i=0;i<pages.length;i++){setCurrentPageId(pages[i].id);setSelected(null);setSelectedPanelId(null);await new Promise(r=>window.setTimeout(r,180));const blob=await renderCurrentPng();if(blob)entries.push({name:`manga-page-${String(i+1).padStart(2,'0')}.png`,data:new Uint8Array(await blob.arrayBuffer())});else failures++;}setCurrentPageId(originalId);setExportingAll(false);if(entries.length)download(createZip(entries),'manga-pages.zip');setNotice(failures?`全ページPNG出力：${failures}ページ失敗しました`:'全ページのPNGをZIPで出力しました');};
+  const exportAllPng=async()=>{if(exportingAll||pages.length<2)return;fontEmbedFailuresRef.current.clear();setExportingAll(true);const originalId=currentPageId;const entries:ZipEntry[]=[];let failures=0;for(let i=0;i<pages.length;i++){setCurrentPageId(pages[i].id);setSelected(null);setSelectedPanelId(null);await new Promise(r=>window.setTimeout(r,180));const blob=await renderCurrentPng();if(blob)entries.push({name:`manga-page-${String(i+1).padStart(2,'0')}.png`,data:new Uint8Array(await blob.arrayBuffer())});else failures++;}setCurrentPageId(originalId);setExportingAll(false);if(entries.length)download(createZip(entries),'manga-pages.zip');const fontWarning=takeFontEmbedWarning();const baseNotice=failures?`全ページPNG出力：${failures}ページ失敗しました`:'全ページのPNGをZIPで出力しました';setNotice(fontWarning?`${baseNotice}。${fontWarning}`:baseNotice);};
   const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected);
   const bubbleTail=bubble?defaultTailMetrics(bubble):null;
   const shout=bubble?shoutRadii(bubble):null;

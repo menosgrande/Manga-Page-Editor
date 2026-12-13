@@ -142,7 +142,11 @@ describe('fontFaceCssForSvg', () => {
       'fetch',
       vi.fn(async () => ({ ok: false, status: 503, text: async () => '', arrayBuffer: async () => new ArrayBuffer(0) })),
     );
-    const css = await fontFaceCssForSvg(svgWithText("'Reggae One',sans-serif", 500, 'ギャー'));
+    const failed: string[][] = [];
+    const css = await fontFaceCssForSvg(svgWithText("'Reggae One',sans-serif", 500, 'ギャー'), (labels) =>
+      failed.push(labels),
+    );
     expect(css).toBe('text{font-synthesis:weight}');
+    expect(failed).toEqual([['レゲエOne']]);
   });
 });

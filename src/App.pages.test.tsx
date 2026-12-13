@@ -50,7 +50,7 @@ async function renderApp() {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<App startBlank />);
+    root?.render(<App />);
   });
   const pagesTab = [...container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'タブ ページ');
   await act(async () => {

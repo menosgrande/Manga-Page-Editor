@@ -44,7 +44,7 @@ async function renderApp() {
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => { root?.render(<App startBlank />); });
+  await act(async () => { root?.render(<App />); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
   const restore = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('復元する'));
   await act(async () => { restore?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
