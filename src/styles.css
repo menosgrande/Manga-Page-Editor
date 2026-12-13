@@ -468,7 +468,7 @@ details.property-section>summary:hover{color:#c6cdd8}
   .topbar{padding:5px 8px}
 }
 @media (max-width:860px){
-  .export-menu{left:0;right:auto;width:min(230px,calc(100vw - 16px))}
+  .export-menu{right:0;left:auto;width:min(230px,calc(100vw - 16px))}
 }
 
 /* Stock 5 (2026-12-12): size handles, page-dimension chips, layer arrow
@@ -612,8 +612,11 @@ details.property-section[open]>summary{margin-bottom:4px}
    whole page fits without scrolling. Panels, when opened, cap at a
    height that still leaves the page visible underneath. */
 @media (max-width:860px){
-  .topbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:4px 8px;gap:6px;scrollbar-width:none}
-  .topbar::-webkit-scrollbar{display:none}
+  /* No horizontal scrolling here: it pushed the PNG button off-screen
+     (with the scrollbar hidden, invisibly) and clipped the export menu
+     below the bar. The bar fits one row instead — see the phone block
+     below for the narrowest widths. */
+  .topbar{flex-wrap:nowrap;padding:4px 8px;gap:6px}
   .brand{flex:none}
   .brand strong,.brand small{display:none}
   .top-actions{flex-wrap:nowrap;flex:none;margin-left:auto}
@@ -630,4 +633,16 @@ details.property-section[open]>summary{margin-bottom:4px}
   .zoom-float button{padding:7px 9px;font-size:13px}
   .layer-btn{min-height:30px}
   .field-row input[type="range"]{min-height:28px}
+}
+
+/* Phone widths: the whole top bar must fit one row so PNG出力 is never
+   pushed off-screen. The brand mark goes, 開く/保存 become icon-only
+   (title/aria-label keep their names), and プレビュー/PNG出力 keep
+   their labels. Fits down to 320px. */
+@media (max-width:560px){
+  .topbar{padding:4px 6px;gap:5px}
+  .brand{display:none}
+  .top-actions{gap:5px;margin-left:auto}
+  .top-actions button{padding:0 7px;gap:5px}
+  .top-btn-label{display:none}
 }
