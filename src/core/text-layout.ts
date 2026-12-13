@@ -128,8 +128,11 @@ export function bubbleTextBox(bubble: BubbleTextBoxInput): { x: number; y: numbe
   const curved = bubble.kind === 'oval' || bubble.kind === 'cloud' || bubble.kind === 'shout';
   const rounded = bubble.kind === 'rounded' || bubble.kind === 'tag';
   // Frameless text (枠なし縦書き) has no outline to stay inside, so it
-  // uses the full rectangle instead of the curved-shape insets.
-  const frameless = bubble.fill === 'none' && !bubble.strokeWidth;
+  // uses the full rectangle instead of the curved-shape insets. Only an
+  // explicit strokeWidth of 0 is frameless: an unset width renders at
+  // the default 3px outline, so a transparent fill alone still has a
+  // frame the text must stay inside.
+  const frameless = bubble.fill === 'none' && !(bubble.strokeWidth ?? 3);
   // Hexagon points at the sides, so text needs more side room than top/bottom.
   const padX = frameless ? 9 : bubble.kind === 'hex' ? bubble.width * 0.12 : curved ? bubble.width * 0.08 : rounded ? bubble.width * 0.045 : 9;
   const padY = frameless ? 8 : bubble.kind === 'hex' ? bubble.height * 0.07 : curved ? bubble.height * 0.09 : rounded ? bubble.height * 0.05 : 8;

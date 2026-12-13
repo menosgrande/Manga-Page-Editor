@@ -344,7 +344,7 @@ export default function App() {
     const bounds=panel?displayBoundsOf(panel):null;
     const maxWidth=Math.max(60,bounds?bounds.width-16:pageSize.width*0.85);
     const maxHeight=Math.max(48,bounds?bounds.height-16:pageSize.height*0.7);
-    const frameless=merged.fill==='none'&&!merged.strokeWidth;
+    const frameless=merged.fill==='none'&&!(merged.strokeWidth??3);
     if(frameless){
       // Frameless text never wraps a line just because the box is short:
       // explicit line breaks are the columns (rows when horizontal), and
@@ -1011,7 +1011,7 @@ export default function App() {
   const groupWith=(aId:string,bId:string)=>{const groupId=[...images,...bubbles].find(i=>i.id===bId)?.groupId??uid();const apply=<T extends {id:string;groupId?:string}>(items:T[]):T[]=>items.map(i=>i.id===aId||i.id===bId?{...i,groupId}:i);commitElements({images:apply(images),bubbles:apply(bubbles)});setNotice('グループ化しました');};
   const ungroup=(id:string)=>{const groupId=[...images,...bubbles].find(i=>i.id===id)?.groupId;if(!groupId)return;const clearAll=[...images,...bubbles].filter(i=>i.groupId===groupId).length<=2;const apply=<T extends {id:string;groupId?:string}>(items:T[]):T[]=>items.map(i=>i.id===id||(clearAll&&i.groupId===groupId)?{...i,groupId:undefined}:i);commitElements({images:apply(images),bubbles:apply(bubbles)});setNotice('グループを解除しました');};
   const bubbleTextShift=(b:Bubble)=>{if(!b.clipToPanel||!b.panelId)return {x:0,y:0};const panel=panels.find(item=>item.id===b.panelId);if(!panel)return {x:0,y:0};const bd=displayBoundsOf(panel);const box=bubbleTextBox(b);const m=12;const dx=Math.max(bd.left+m-box.x,Math.min(bd.right-m-(box.x+box.width),0));const dy=Math.max(bd.top+m-box.y,Math.min(bd.bottom-m-(box.y+box.height),0));return {x:dx,y:dy};};
-  const isFramelessText=(b:Bubble)=>b.fill==='none'&&!b.strokeWidth;
+  const isFramelessText=(b:Bubble)=>b.fill==='none'&&!(b.strokeWidth??3);
   const bubbleGlyphs=(b:Bubble)=>layoutBubbleText({text:b.text,...bubbleTextBox(b),fontSize:b.fontSize,vertical:b.vertical,lineSpacing:b.lineSpacing,letterSpacing:b.letterSpacing,align:b.textAlign});
   const glyphProps=(b:Bubble,glyph:ReturnType<typeof layoutBubbleText>[number])=>({x:glyph.x,y:glyph.y,textAnchor:'middle' as const,dominantBaseline:'middle' as const,fontSize:b.fontSize*(glyph.scale??1),fontFamily:glyphFontFamily(b.fontFamily,glyph.text),fontWeight:b.bold?700:500,transform:b.italic?`translate(${glyph.x} ${glyph.y}) skewX(-12) translate(${-glyph.x} ${-glyph.y})`:undefined,paintOrder:'stroke' as const,strokeLinejoin:'round' as const,style:glyph.vertical?{writingMode:'vertical-rl' as const,textOrientation:'upright' as const,fontFeatureSettings:'"vert" 1, "vrt2" 1'}:undefined});
   // Outlines render as their own passes behind every glyph fill, so a
