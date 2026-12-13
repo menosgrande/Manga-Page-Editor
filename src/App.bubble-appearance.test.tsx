@@ -393,7 +393,8 @@ describe('bubble catalog', () => {
     // the placeholder text (smaller than the 350px catalog aspect) and
     // the hex shape choice selected.
     const width = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.querySelector('label')?.textContent === '幅')?.querySelector('input') as HTMLInputElement).value);
-    expect(width).toBe(189);
+    // Diamond composition + uniform margin fit for the placeholder.
+    expect(width).toBe(210);
     const hexChoice = [...el.querySelectorAll('.inspector .bubble-choice')].find((b) => b.textContent?.includes('六角'));
     expect(hexChoice?.className).toContain('selected');
     expect(el.querySelector('input[aria-label="輪郭の揺れ"]')).toBeTruthy();
@@ -427,7 +428,7 @@ describe('shout spike controls', () => {
     expect(inner).toBeTruthy();
     expect(el.querySelector('input[aria-label="とげ数"]')).toBeTruthy();
     expect(Number(outer.value)).toBeCloseTo(1);
-    expect(Number(inner.value)).toBeCloseTo(0.7);
+    expect(Number(inner.value)).toBeCloseTo(0.75);
     const setValue = (input: HTMLInputElement, value: string) => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
       setter?.call(input, value);

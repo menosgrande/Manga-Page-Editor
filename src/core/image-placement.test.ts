@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampPan, containFit, coverFit, coversBounds, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, scaleFromHandle, zoomAtPoint } from './image-placement';
+import { clampPan, containFit, coverFit, coversBounds, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, placementForAsset, pointInPlacement, scaleFromHandle, zoomAtPoint } from './image-placement';
 import { buildPanelTopology, splitPanelTopology } from './topology';
 import type { Panel } from './types';
 
@@ -146,5 +146,75 @@ describe('panel display polygon (gutters)', () => {
     const thinTopology = buildPanelTopology(thin, page).topology;
     const polygon = panelDisplayPolygon(thinTopology, 'thin', 64);
     expect(panelBounds(polygon).width).toBe(30);
+  });
+});
+
+describe('placementForAsset (shared initial-fit rule)', () => {
+  const pageSize = { width: 800, height: 1131 };
+  const opaque = { width: 400, height: 400, hasAlpha: false };
+  const cutout = { width: 200, height: 400, hasAlpha: true };
+
+  it('covers an empty panel regardless of transparency', () => {
+    for (const asset of [opaque, cutout]) {
+      const placed = placementForAsset(asset, { bounds, panelImageCount: 0, pageSize });
+      expect(placed.kind).toBe('cover');
+      expect(placed.coverMode).toBe(true);
+      expect(coversBounds(placed, bounds)).toBe(true);
+    }
+  });
+
+  it('grounds a transparent cutout in front inside an occupied panel', () => {
+    const placed = placementForAsset(cutout, { bounds, panelImageCount: 1, pageSize });
+    expect(placed.kind).toBe('front');
+    expect(placed.coverMode).toBeUndefined();
+    expect(placed.y + placed.height).toBe(bounds.bottom);
+    expect(placed.height).toBeCloseTo(bounds.height * 0.85);
+  });
+
+  it('makes an opaque image the background of an occupied panel', () => {
+    const placed = placementForAsset(opaque, { bounds, panelImageCount: 2, pageSize });
+    expect(placed.kind).toBe('background');
+    expect(placed.coverMode).toBe(true);
+    expect(placed.backgroundFixed).toBe(true);
+    expect(coversBounds(placed, bounds)).toBe(true);
+  });
+
+  it('stands a transparent cutout on the page bottom without a panel', () => {
+    const placed = placementForAsset(cutout, { pageSize });
+    expect(placed.kind).toBe('loose');
+    expect(placed.y + placed.height).toBe(pageSize.height);
+    expect(placed.x + placed.width / 2).toBe(pageSize.width / 2);
+  });
+
+  it('contains an opaque image at the page center without a panel', () => {
+    const placed = placementForAsset({ width: 1600, height: 800, hasAlpha: false }, { pageSize });
+    expect(placed.kind).toBe('loose');
+    expect(placed.width).toBe(420);
+    expect(placed.height).toBe(210);
+    expect(placed.x + placed.width / 2).toBe(pageSize.width / 2);
+    expect(placed.y + placed.height / 2).toBe(pageSize.height / 2);
+  });
+
+  it('centers a loose drop on the drop point', () => {
+    const placed = placementForAsset(opaque, { pageSize, dropPoint: { x: 200, y: 300 } });
+    expect(placed.kind).toBe('loose');
+    expect(placed.x + placed.width / 2).toBe(200);
+    expect(placed.y + placed.height / 2).toBe(300);
+  });
+
+  it('centers a dropped cutout on the drop point and snaps its feet to the page bottom', () => {
+    const placed = placementForAsset(cutout, { pageSize, dropPoint: { x: 200, y: 300 } });
+    expect(placed.x + placed.width / 2).toBe(200);
+    expect(placed.y + placed.height / 2).toBe(300);
+    // Drop so the feet land within the snap band of the page bottom.
+    const height = pageSize.height * 0.85;
+    const snapped = placementForAsset(cutout, { pageSize, dropPoint: { x: 200, y: pageSize.height - height / 2 - 20 } });
+    expect(snapped.y + snapped.height).toBe(pageSize.height);
+  });
+
+  it('ignores the drop point for panel fits so cover stays predictable', () => {
+    const withPoint = placementForAsset(opaque, { bounds, panelImageCount: 0, pageSize, dropPoint: { x: 120, y: 80 } });
+    const without = placementForAsset(opaque, { bounds, panelImageCount: 0, pageSize });
+    expect(withPoint).toEqual(without);
   });
 });

@@ -83,7 +83,7 @@ function rowButton(row: HTMLElement | undefined, label: string): HTMLButtonEleme
 }
 
 function bubbleGroups(el: HTMLElement): SVGGElement[] {
-  return [...el.querySelectorAll<SVGGElement>('svg.page-svg > g')].filter((g) => g.querySelector('path[fill="#fff"]'));
+  return [...el.querySelectorAll<SVGGElement>('svg.page-svg > g')].filter((g) => g.querySelector('path[fill="#ffffff"]'));
 }
 
 describe('layers', () => {
@@ -125,7 +125,7 @@ describe('layers', () => {
       svg?.dispatchEvent(pointer('pointerup', 500, 560));
     });
     const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('354');
+    expect(inputs[0]?.value).toBe('358');
     await click(rowButton(itemRows(el)[0], '解除'));
     await act(async () => {
       bubbleGroups(el)[0].dispatchEvent(pointer('pointerdown', 400, 500));
@@ -137,7 +137,7 @@ describe('layers', () => {
       svg?.dispatchEvent(pointer('pointerup', 500, 560));
     });
     const inputsAfter = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
-    expect(inputsAfter[0]?.value).toBe('454');
+    expect(inputsAfter[0]?.value).toBe('458');
   });
 
   it('moves grouped bubbles together', async () => {
@@ -166,6 +166,6 @@ describe('layers', () => {
     const firstRow = itemRows(el)[1];
     await click(firstRow?.querySelector('.layer-name'));
     const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('314');
+    expect(inputs[0]?.value).toBe('318');
   });
 });

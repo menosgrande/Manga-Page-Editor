@@ -1,9 +1,9 @@
-import type { Bubble, ImageItem } from './types';
+import type { Bubble, EffectItem, ImageItem } from './types';
 
 /** Panel borders sit between images and bubbles by default. */
 export const BORDERS_Z = 5000;
 
-export type LayerKind = 'image' | 'bubble' | 'borders';
+export type LayerKind = 'image' | 'bubble' | 'effect' | 'borders';
 
 export interface LayerEntry {
   id: string;
@@ -11,16 +11,18 @@ export interface LayerEntry {
   z: number;
 }
 
-export function effectiveZ(kind: 'image' | 'bubble', index: number, zIndex?: number): number {
+export function effectiveZ(kind: 'image' | 'bubble' | 'effect', index: number, zIndex?: number): number {
   if (typeof zIndex === 'number' && Number.isFinite(zIndex)) return zIndex;
-  return kind === 'bubble' ? 10000 + index : index;
+  // Effects sit above the panel frame but below bubbles by default.
+  return kind === 'bubble' ? 10000 + index : kind === 'effect' ? 6000 + index : index;
 }
 
 /** All layers sorted back-to-front, including the panel borders layer. */
-export function layerEntries(images: ImageItem[], bubbles: Bubble[]): LayerEntry[] {
+export function layerEntries(images: ImageItem[], bubbles: Bubble[], effects: EffectItem[] = []): LayerEntry[] {
   const entries: LayerEntry[] = [
     ...images.map((image, index) => ({ id: image.id, kind: 'image' as const, z: effectiveZ('image', index, image.zIndex) })),
     { id: 'borders', kind: 'borders' as const, z: BORDERS_Z },
+    ...effects.map((effect, index) => ({ id: effect.id, kind: 'effect' as const, z: effectiveZ('effect', index, effect.zIndex) })),
     ...bubbles.map((bubble, index) => ({ id: bubble.id, kind: 'bubble' as const, z: effectiveZ('bubble', index, bubble.zIndex) })),
   ];
   return entries.sort((a, b) => a.z - b.z);
@@ -53,13 +55,17 @@ export function movedZ(entries: LayerEntry[], id: string, direction: 'up' | 'dow
  * exactly that neighbour. Stepping through other panels' layers (the old
  * page-wide behaviour) changed nothing visible in the bubble's own panel.
  */
-export function groupLayerEntries(images: ImageItem[], bubbles: Bubble[], panelId: string | null): LayerEntry[] {
+export function groupLayerEntries(images: ImageItem[], bubbles: Bubble[], panelId: string | null, effects: EffectItem[] = []): LayerEntry[] {
   const entries: LayerEntry[] = [
     ...images
       .map((image, index) => ({ image, z: effectiveZ('image', index, image.zIndex) }))
       .filter(({ image }) => (image.panelId ?? null) === panelId)
       .map(({ image, z }) => ({ id: image.id, kind: 'image' as const, z })),
     { id: 'borders', kind: 'borders' as const, z: BORDERS_Z },
+    ...effects
+      .map((effect, index) => ({ effect, z: effectiveZ('effect', index, effect.zIndex) }))
+      .filter(({ effect }) => (effect.panelId ?? null) === panelId)
+      .map(({ effect, z }) => ({ id: effect.id, kind: 'effect' as const, z })),
     ...bubbles
       .map((bubble, index) => ({ bubble, z: effectiveZ('bubble', index, bubble.zIndex) }))
       .filter(({ bubble }) => (bubble.panelId ?? null) === panelId)
@@ -69,8 +75,8 @@ export function groupLayerEntries(images: ImageItem[], bubbles: Bubble[], panelI
 }
 
 /** Which panel stack an item belongs to; undefined when the id is unknown. */
-export function layerPanelId(images: ImageItem[], bubbles: Bubble[], id: string): string | null | undefined {
-  const item = [...images, ...bubbles].find((entry) => entry.id === id);
+export function layerPanelId(images: ImageItem[], bubbles: Bubble[], id: string, effects: EffectItem[] = []): string | null | undefined {
+  const item = [...images, ...bubbles, ...effects].find((entry) => entry.id === id);
   return item ? (item.panelId ?? null) : undefined;
 }
 
@@ -80,10 +86,11 @@ export function canMoveInGroup(
   bubbles: Bubble[],
   id: string,
   direction: 'up' | 'down',
+  effects: EffectItem[] = [],
 ): boolean {
-  const panelId = layerPanelId(images, bubbles, id);
+  const panelId = layerPanelId(images, bubbles, id, effects);
   if (panelId === undefined) return false;
-  const stack = groupLayerEntries(images, bubbles, panelId);
+  const stack = groupLayerEntries(images, bubbles, panelId, effects);
   const index = stack.findIndex((entry) => entry.id === id);
   if (index < 0) return false;
   const neighbor = stack[index + (direction === 'up' ? 1 : -1)];
@@ -105,10 +112,11 @@ export function movedZInGroup(
   bubbles: Bubble[],
   id: string,
   direction: 'up' | 'down',
+  effects: EffectItem[] = [],
 ): number | null {
-  const panelId = layerPanelId(images, bubbles, id);
+  const panelId = layerPanelId(images, bubbles, id, effects);
   if (panelId === undefined) return null;
-  const stack = groupLayerEntries(images, bubbles, panelId);
+  const stack = groupLayerEntries(images, bubbles, panelId, effects);
   const index = stack.findIndex((entry) => entry.id === id);
   if (index < 0) return null;
   const step = direction === 'up' ? 1 : -1;
@@ -133,11 +141,12 @@ export function reorderedZInGroup(
   draggedId: string,
   targetId: string,
   before: boolean,
+  effects: EffectItem[] = [],
 ): number | null {
-  const panelId = layerPanelId(images, bubbles, draggedId);
+  const panelId = layerPanelId(images, bubbles, draggedId, effects);
   if (panelId === undefined || draggedId === targetId) return null;
-  if (targetId !== 'borders' && layerPanelId(images, bubbles, targetId) !== panelId) return null;
-  const stack = groupLayerEntries(images, bubbles, panelId);
+  if (targetId !== 'borders' && layerPanelId(images, bubbles, targetId, effects) !== panelId) return null;
+  const stack = groupLayerEntries(images, bubbles, panelId, effects);
   const from = stack.findIndex((entry) => entry.id === draggedId);
   if (from < 0) return null;
   const rest = stack.filter((entry) => entry.id !== draggedId);

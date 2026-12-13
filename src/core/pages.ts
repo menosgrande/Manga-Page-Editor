@@ -105,6 +105,12 @@ export function duplicatePage(page: PageData, createId: () => string): PageData 
       ...bubble,
       id: createId(),
       extraTails: bubble.extraTails?.map((tail) => ({ ...tail })),
+      panelId: bubble.panelId ? (panelIdMap.get(bubble.panelId) ?? null) : bubble.panelId,
+    })),
+    effects: (page.effects ?? []).map((effect) => ({
+      ...effect,
+      id: createId(),
+      panelId: effect.panelId ? (panelIdMap.get(effect.panelId) ?? null) : null,
     })),
     ...(page.topology ? { topology: remapTopology(page.topology, panelIdMap, createId) } : {}),
   };

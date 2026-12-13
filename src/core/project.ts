@@ -1,5 +1,5 @@
 import { FONT_VALUES } from './fonts';
-import type { ImageAsset, ImageItem, PageData, Panel, PanelBorderSettings, Project, Bubble, PanelTopology } from './types';
+import type { EffectItem, ImageAsset, ImageItem, PageData, Panel, PanelBorderSettings, Project, Bubble, PanelTopology } from './types';
 import { validatePanelTopology } from './topology';
 import { clampPan, containFit, coverFit, coversBounds, type Bounds, type Placement } from './image-placement';
 
@@ -7,6 +7,34 @@ export const DEFAULT_PANEL_BORDER: PanelBorderSettings = { color: '#111111', vis
 
 export const PANEL_BORDER_WIDTH_OPTIONS = [2, 3, 5, 8, 12, 16];
 export const PANEL_GUTTER_OPTIONS = [0, 4, 8, 12, 16, 24];
+
+/** How many placements reference each asset, across every page. */
+export function assetUsageCounts(pages: PageData[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const page of pages) {
+    for (const image of page.images) {
+      if (image.assetId) counts.set(image.assetId, (counts.get(image.assetId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
+ * Assets that belong in a saved project / autosave: everything a placement
+ * references, plus library-registered material that is not placed yet.
+ * Unregistered, unreferenced assets (a replaced image's old source) drop
+ * out so the file does not accumulate dead image data.
+ */
+export function assetsForSave(pages: PageData[], assets: ImageAsset[]): ImageAsset[] {
+  const used = assetUsageCounts(pages);
+  return assets.filter((asset) => asset.library || used.has(asset.id));
+}
+
+/** Library material with no placement on any page, in registration order. */
+export function unusedAssets(pages: PageData[], assets: ImageAsset[]): ImageAsset[] {
+  const used = assetUsageCounts(pages);
+  return assets.filter((asset) => !used.has(asset.id));
+}
 
 export function normalizeHexColor(value: unknown): string | null {
   if (value === 'white') return '#ffffff';
@@ -179,7 +207,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         throw new Error('画像データが不正です');
       }
       const id = requireId(raw.id, '画像');
-      assets.push({ id, src: raw.src, name: typeof raw.name === 'string' ? raw.name : '', width: raw.width, height: raw.height, hasAlpha: typeof raw.hasAlpha === 'boolean' ? raw.hasAlpha : undefined });
+      assets.push({ id, src: raw.src, name: typeof raw.name === 'string' ? raw.name : '', width: raw.width, height: raw.height, hasAlpha: typeof raw.hasAlpha === 'boolean' ? raw.hasAlpha : undefined, library: raw.library === true ? true : undefined });
     }
   }
   const assetsBySource = new Map(assets.map((asset) => [asset.src, asset]));
@@ -268,9 +296,11 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         vertical: raw.vertical === true,
         fontFamily: typeof raw.fontFamily === 'string' && FONT_VALUES.has(raw.fontFamily) ? raw.fontFamily : undefined,
         fill: raw.fill === 'none' ? 'none' : normalizeHexColor(raw.fill) ?? undefined,
+        fillOpacity: optionalNumber(raw.fillOpacity, 0, 1),
         strokeColor: normalizeHexColor(raw.strokeColor) ?? undefined,
         strokeWidth: optionalNumber(raw.strokeWidth, 0, 20),
-        strokeStyle: raw.strokeStyle === 'dotted' ? 'dotted' : undefined,
+        strokeStyle: raw.strokeStyle === 'dotted' || raw.strokeStyle === 'wavy' ? raw.strokeStyle : undefined,
+        textArc: optionalNumber(raw.textArc, -1, 1),
         halo: typeof raw.halo === 'boolean' ? raw.halo : undefined,
         textColor: normalizeHexColor(raw.textColor) ?? undefined,
         bold: typeof raw.bold === 'boolean' ? raw.bold : undefined,
@@ -394,13 +424,44 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
       repair('参照先のない背景画像を削除');
     }
 
+    const rawEffects = Array.isArray(rawPage.effects) ? rawPage.effects : [];
+    const effects: EffectItem[] = rawEffects.map((raw) => {
+      if (!isRecord(raw)) throw new Error(`${prefix}効果線データが不正です`);
+      const id = requireId(raw.id, `${prefix}効果線`);
+      if ((raw.kind !== 'concentration' && raw.kind !== 'speed') ||
+          !isFiniteNumber(raw.x) || !isFiniteNumber(raw.y) ||
+          !isFiniteNumber(raw.width) || !isFiniteNumber(raw.height) || raw.width <= 0 || raw.height <= 0) {
+        throw new Error(`${prefix}効果線データが不正です`);
+      }
+      const optional = (value: unknown, min: number, max: number) =>
+        isFiniteNumber(value) ? clamp(value, min, max) : undefined;
+      return sanitizeLayer({
+        id,
+        kind: raw.kind,
+        x: raw.x, y: raw.y, width: raw.width, height: raw.height,
+        panelId: typeof raw.panelId === 'string' && panelIds.has(raw.panelId) ? raw.panelId : null,
+        color: normalizeHexColor(raw.color) ?? undefined,
+        opacity: optional(raw.opacity, 0, 1),
+        density: optional(raw.density, 4, 240),
+        innerRadius: optional(raw.innerRadius, 0.02, 0.9),
+        angle: optional(raw.angle, -180, 180),
+        lineWidth: optional(raw.lineWidth, 0.5, 12),
+        seed: optional(raw.seed, 0, 1000),
+        zIndex: raw.zIndex as number | undefined,
+        hidden: raw.hidden as boolean | undefined,
+        locked: raw.locked as boolean | undefined,
+        groupId: raw.groupId as string | undefined,
+      });
+    });
+
     const id = fixedId ?? requireId(rawPage.id, `${prefix}ページ`);
     return {
       id,
-      page: { width: page.width, height: page.height, background: page.background === 'transparent' ? 'transparent' : normalizeHexColor(page.background)!, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId, pageNumber: page.pageNumber === true ? true : undefined },
+      page: { width: page.width, height: page.height, background: page.background === 'transparent' ? 'transparent' : normalizeHexColor(page.background)!, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId, pageNumber: page.pageNumber === true ? true : undefined, print: isRecord(page.print) && isFiniteNumber(page.print.bleed) && isFiniteNumber(page.print.safe) ? { bleed: clamp(page.print.bleed, 0, 200), safe: clamp(page.print.safe, 0, 400) } : undefined },
       panels,
       images,
       bubbles,
+      effects,
       ...(topology ? { topology } : {}),
     };
   };
@@ -422,6 +483,14 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
       '',
       legacyId,
     )];
+  }
+
+  // An asset saved without any placement is library material by
+  // definition; flag it so the next save keeps it even if the file
+  // predates the library flag.
+  const usedAssetIds = new Set(pages.flatMap((page) => page.images.map((image) => image.assetId)));
+  for (const asset of assets) {
+    if (!usedAssetIds.has(asset.id)) asset.library = true;
   }
 
   const repairs = [...repairCounts.entries()].map(([label, count]) => (count > 1 ? `${label}（${count}件）` : label));

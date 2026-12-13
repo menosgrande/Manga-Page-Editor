@@ -1,4 +1,4 @@
-import type { ImageItem, Panel, PanelTopology, Point } from './types';
+import type { ImageAsset, ImageItem, Panel, PanelTopology, Point } from './types';
 
 // Pure placement math for images shown through a panel "window".
 // The panel clips the image; moving and scaling the image is panning and
@@ -375,5 +375,68 @@ export function groundedPlacement(aspect: number, bounds: Bounds): Placement {
     y: bounds.bottom - height,
     width,
     height,
+  };
+}
+
+export type AssetPlacementKind = 'cover' | 'front' | 'background' | 'loose';
+export type AssetPlacement = Placement & {
+  kind: AssetPlacementKind;
+  coverMode?: boolean;
+  backgroundFixed?: boolean;
+};
+
+/**
+ * The one initial-placement rule shared by every way an image enters the
+ * page: material-library click, external file drop / picker, paste, and
+ * sequential placement into empty panels. Keeping it in one place stops
+ * the same image landing differently depending on the entry point.
+ *
+ * - Empty panel: cover the panel (top-biased focal point via coverFit).
+ * - Occupied panel + transparent cutout: grounded front material.
+ * - Occupied panel + opaque image: cover as the panel background.
+ * - No panel + transparent cutout: standing sprite on the page bottom.
+ * - No panel + opaque image: contained in 420x620 at the page center.
+ *
+ * A drop point (library drag onto the gutter / page margin) only moves
+ * the loose case: the placement centers on where it was dropped, and a
+ * cutout whose feet land near the page bottom snaps onto it. Panel
+ * drops ignore the point so the fit stays predictable; composition is
+ * adjusted afterwards with pan/zoom.
+ */
+export function placementForAsset(
+  asset: Pick<ImageAsset, 'width' | 'height' | 'hasAlpha'>,
+  target: { bounds?: Bounds; panelImageCount?: number; pageSize: { width: number; height: number }; dropPoint?: Point },
+): AssetPlacement {
+  const aspect = asset.width / asset.height;
+  if (target.bounds) {
+    if (!target.panelImageCount) {
+      return { ...coverFit(aspect, target.bounds), kind: 'cover', coverMode: true };
+    }
+    if (asset.hasAlpha) {
+      return { ...groundedPlacement(aspect, target.bounds), kind: 'front' };
+    }
+    return { ...coverFit(aspect, target.bounds), kind: 'background', coverMode: true, backgroundFixed: true };
+  }
+  if (asset.hasAlpha) {
+    const sprite = spritePlacement(aspect, target.pageSize, 'center');
+    if (!target.dropPoint) return { ...sprite, kind: 'loose' };
+    let y = target.dropPoint.y - sprite.height / 2;
+    // Feet near the page bottom mean "stand here": snap onto the bottom
+    // edge instead of hovering a few pixels above it.
+    if (Math.abs(y + sprite.height - target.pageSize.height) <= 48) {
+      y = target.pageSize.height - sprite.height;
+    }
+    return { ...sprite, x: target.dropPoint.x - sprite.width / 2, y, kind: 'loose' };
+  }
+  const scale = Math.min(1, 420 / asset.width, 620 / asset.height);
+  const width = asset.width * scale;
+  const height = asset.height * scale;
+  const center = target.dropPoint ?? { x: target.pageSize.width / 2, y: target.pageSize.height / 2 };
+  return {
+    x: center.x - width / 2,
+    y: center.y - height / 2,
+    width,
+    height,
+    kind: 'loose',
   };
 }

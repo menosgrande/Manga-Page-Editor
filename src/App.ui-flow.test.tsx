@@ -75,7 +75,7 @@ describe('ui navigation flow', () => {
     const railButtons = [...el.querySelectorAll('.left-rail button')].map(
       (b) => b.getAttribute('aria-label') ?? b.textContent?.trim(),
     );
-    expect(railButtons.slice(0, 3)).toEqual(['タブ レイヤー', 'タブ コマ割り', 'タブ ページ']);
+    expect(railButtons.slice(0, 4)).toEqual(['タブ レイヤー', 'タブ 素材', 'タブ コマ割り', 'タブ ページ']);
     // Layers is the home tab: panel open, image-add entry inside it.
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
     expect(el.querySelector('.layer-add')).toBeTruthy();

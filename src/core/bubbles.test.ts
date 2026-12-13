@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleDoubleFramePath, bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, clampTailPoint, thoughtTailCircles, shoutRadii, maxTailLength, preserveTailLengths } from './bubbles';
+import { bubbleDoubleFramePath, bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, clampTailPoint, thoughtTailCircles, shoutRadii, maxTailLength, preserveTailLengths, DEFAULT_TAIL_BLUNTNESS } from './bubbles';
 import type { Bubble } from './types';
 
 const bubble: Bubble = {
@@ -37,12 +37,12 @@ describe('speech bubble outline', () => {
       return { min: Math.min(...points), max: Math.max(...points) };
     };
     // Defaults: tips at the body edge, valleys at 70% of it.
-    expect(shoutRadii(shout)).toEqual({ outer: 1, inner: 0.7 });
-    expect(radii(shout).min).toBeCloseTo(0.7, 1);
+    expect(shoutRadii(shout)).toEqual({ outer: 1, inner: 0.75 });
+    expect(radii(shout).min).toBeCloseTo(0.75, 1);
     // Outer alone grows the tips; the valleys stay put.
     const grown = radii({ ...shout, shoutOuter: 1.4 });
     expect(grown.max).toBeGreaterThan(radii(shout).max + 0.25);
-    expect(grown.min).toBeCloseTo(0.7, 1);
+    expect(grown.min).toBeCloseTo(0.75, 1);
     // Inner alone deepens the valleys; the tips stay put.
     const deepened = radii({ ...shout, shoutInner: 0.4 });
     expect(deepened.min).toBeCloseTo(0.4, 1);
@@ -97,15 +97,15 @@ describe('speech bubble outline', () => {
   });
 
   it('keeps the handle tip in sync with an explicit tail length', () => {
-    const longer = { ...bubble, tailLength: 30 };
+    const longer = { ...bubble, tailLength: 26 };
     const tip = tailTip(longer);
     // Center is (210,155); the tail points straight down with ry=55.
     expect(tip.x).toBeCloseTo(210);
-    expect(tip.y).toBeCloseTo(155 + 55 + 30);
+    expect(tip.y).toBeCloseTo(155 + 55 + 26);
     expect(bubbleOutlinePath(longer)).toContain(`L ${tip.x} ${tip.y}`);
-    expect(effectiveTailLength(longer)).toBe(30);
-    const moved = tailPointForLength(bubble, 30);
-    expect(moved.y).toBeCloseTo(155 + 55 + 30);
+    expect(effectiveTailLength(longer)).toBe(26);
+    const moved = tailPointForLength(bubble, 26);
+    expect(moved.y).toBeCloseTo(155 + 55 + 26);
   });
 
   it('caps a far-away tip at a short manga tail length, keeping direction', () => {
@@ -113,7 +113,7 @@ describe('speech bubble outline', () => {
     // drawn tail must stop short instead of becoming a needle.
     const tall: Bubble = { ...bubble, x: 312, y: 452, width: 146, height: 172, tailX: 355, tailY: 245, tailWidth: 26 };
     expect(effectiveTailLength(tall)).toBeCloseTo(maxTailLength(tall));
-    expect(maxTailLength(tall)).toBeLessThanOrEqual(48);
+    expect(maxTailLength(tall)).toBeLessThanOrEqual(36);
     const tip = tailTip(tall);
     const center = { x: 385, y: 538 };
     // Same direction as the stored tip, much closer to the body.
@@ -225,6 +225,8 @@ describe('speech bubble outline', () => {
   });
 
   it('bluntness fills out the body and widens the tail base', () => {
+    // The default tail keeps a slight acute tip instead of a wide wedge.
+    expect(DEFAULT_TAIL_BLUNTNESS).toBe(0.45);
     const diag = (b: Bubble) => {
       const points = [...bubbleOutlinePath({ ...b, tailHidden: true }).matchAll(/([ML]) (-?[\d.]+) (-?[\d.]+)/g)]
         .map((m) => [Number(m[2]), Number(m[3])] as const);
@@ -326,5 +328,35 @@ describe('tail base offset (つけ根)', () => {
     const plain: Bubble = { ...bubble, extraTails: [{ x: 60, y: 250 }] };
     expect(tailBasePoint(withExtra, 0).x).not.toBeCloseTo(tailBasePoint(plain, 0).x, 0);
     expect(bubbleOutlinePath(withExtra).endsWith('Z')).toBe(true);
+  });
+});
+
+describe('trembling voice (wavy outline)', () => {
+  it('ripples the outline radius compared with a solid bubble', () => {
+    const solid = bubbleOutlinePath({ ...bubble, tailHidden: true, wobble: 0 });
+    const wavy = bubbleOutlinePath({ ...bubble, tailHidden: true, wobble: 0, strokeStyle: 'wavy' });
+    expect(wavy).not.toBe(solid);
+    expect(wavy.endsWith('Z')).toBe(true);
+    const radii = (path: string) => {
+      const numbers = path.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+      const points: number[] = [];
+      for (let i = 0; i + 1 < numbers.length; i += 2) {
+        points.push(Math.hypot(numbers[i] - 210, numbers[i + 1] - 155));
+      }
+      return points;
+    };
+    const solidRadii = radii(solid);
+    const wavyRadii = radii(wavy);
+    // The wave adds many small direction changes around the outline.
+    const signChanges = (values: number[]) => {
+      let changes = 0;
+      for (let i = 2; i < values.length; i++) {
+        const a = values[i - 1] - values[i - 2];
+        const b = values[i] - values[i - 1];
+        if (a * b < 0) changes++;
+      }
+      return changes;
+    };
+    expect(signChanges(wavyRadii)).toBeGreaterThan(signChanges(solidRadii) + 20);
   });
 });

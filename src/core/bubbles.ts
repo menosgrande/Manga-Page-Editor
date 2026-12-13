@@ -37,18 +37,32 @@ const POLYGON_VERTICES: Partial<Record<Bubble['kind'], [number, number][]>> = {
  * blunter than the original pointy outlines, for body and tail alike. */
 export const DEFAULT_BLUNTNESS = 0.35;
 
+/** Tails default a little blunter than the body: a drawn manga tail is
+ * a short, wide-based wedge, not a needle, but the tip still keeps a
+ * slight acute angle. The wider base (see tailWedges) is what keeps it
+ * from reading as a spike. */
+export const DEFAULT_TAIL_BLUNTNESS = 0.45;
+
 export function bubbleBluntness(bubble: Bubble): number {
   return Math.max(0, Math.min(1, bubble.bluntness ?? DEFAULT_BLUNTNESS));
 }
 
 export function tailBluntness(bubble: Bubble): number {
-  return Math.max(0, Math.min(1, bubble.tailBluntness ?? DEFAULT_BLUNTNESS));
+  return Math.max(0, Math.min(1, bubble.tailBluntness ?? DEFAULT_TAIL_BLUNTNESS));
+}
+
+// Trembling-voice wave: a fine, regular ripple around the outline,
+// distinct from the low-harmonic hand-drawn wobble.
+function waveScale(angle: number, wave: boolean, seed: number): number {
+  if (!wave) return 1;
+  return 1 + 0.011 * Math.sin(30 * angle + seed * 3.1) + 0.004 * Math.sin(47 * angle + seed);
 }
 
 function polygonPoint(
   cx: number, cy: number, rx: number, ry: number,
   angle: number, vertices: [number, number][], wobble: number, seed: number,
   bluntness = DEFAULT_BLUNTNESS,
+  wave = false,
 ): { x: number; y: number } {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
@@ -64,14 +78,14 @@ function polygonPoint(
     const s = (ax * dy - ay * dx) / denom;
     if (t > 0 && s >= -1e-9 && s <= 1 + 1e-9 && t < best) best = t;
   }
-  const scale = (Number.isFinite(best) ? best : 1) * wobbleScale(angle, wobble, seed);
+  const scale = (Number.isFinite(best) ? best : 1) * wobbleScale(angle, wobble, seed) * waveScale(angle, wave, seed);
   const px = cx + rx * dx * scale;
   const py = cy + ry * dy * scale;
   // Bluntness pulls the polygon toward the ellipse, rounding its corners
   // (the hex/tag points) instead of leaving them sharp.
   const blend = bluntness * 0.55;
   if (blend <= 0) return { x: px, y: py };
-  const wob = wobbleScale(angle, wobble, seed);
+  const wob = wobbleScale(angle, wobble, seed) * waveScale(angle, wave, seed);
   return {
     x: px + (cx + rx * dx * wob - px) * blend,
     y: py + (cy + ry * dy * wob - py) * blend,
@@ -85,7 +99,7 @@ function polygonPoint(
 // outer fixed at 1), which this reproduces exactly.
 export function shoutRadii(bubble: Bubble): { outer: number; inner: number } {
   const outer = Math.max(0.6, Math.min(1.5, bubble.shoutOuter ?? 1));
-  const rawInner = bubble.shoutInner ?? (bubble.shoutDepth !== undefined ? 1 - bubble.shoutDepth : 0.7);
+  const rawInner = bubble.shoutInner ?? (bubble.shoutDepth !== undefined ? 1 - bubble.shoutDepth : 0.75);
   // Keep the valley inside the tips so the outline can never invert.
   const inner = Math.max(0.25, Math.min(rawInner, outer - 0.05));
   return { outer, inner };
@@ -100,26 +114,27 @@ function shapePoint(
   kind: Bubble['kind'],
   bumps = 8,
   shoutOuter = 1,
-  shoutInner = 0.7,
+  shoutInner = 0.75,
   wobble = 0,
   seed = 0,
   bluntness = DEFAULT_BLUNTNESS,
+  wave = false,
 ): { x: number; y: number } {
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
   const vertices = POLYGON_VERTICES[kind];
-  if (vertices) return polygonPoint(cx, cy, rx, ry, angle, vertices, wobble, seed, bluntness);
+  if (vertices) return polygonPoint(cx, cy, rx, ry, angle, vertices, wobble, seed, bluntness, wave);
   if (kind === 'rounded' || kind === 'rect') {
     // Bluntness lowers the superellipse exponent: corners round off
     // instead of meeting at a sharp angle.
     const exponent = kind === 'rounded' ? 4 - 1.2 * bluntness : 12 - 7 * bluntness;
-    const scale = wobbleScale(angle, wobble, seed);
+    const scale = wobbleScale(angle, wobble, seed) * waveScale(angle, wave, seed);
     return {
       x: cx + rx * scale * Math.sign(cosine) * Math.pow(Math.abs(cosine), 2 / exponent),
       y: cy + ry * scale * Math.sign(sine) * Math.pow(Math.abs(sine), 2 / exponent),
     };
   }
-  let scale = wobbleScale(angle, wobble, seed);
+  let scale = wobbleScale(angle, wobble, seed) * waveScale(angle, wave, seed);
   if (kind === 'shout') {
     // Triangular spikes with per-spike length variation, like a drawn
     // burst: sharp tips, deep valleys, no two spikes quite alike.
@@ -166,7 +181,7 @@ export function maxTailLength(bubble: Bubble): number {
   const minSide = Math.min(bubble.width, bubble.height);
   return bubble.thoughtTail
     ? Math.max(40, Math.min(130, minSide * 0.7))
-    : Math.max(24, Math.min(48, minSide * 0.32));
+    : Math.max(20, Math.min(36, minSide * 0.26));
 }
 
 function clampTailLength(bubble: Bubble, length: number): number {
@@ -185,8 +200,8 @@ export function defaultTailMetrics(bubble: Bubble): { tailWidth: number; tailLen
   const uy = distance > 1e-4 ? dy / distance : 1;
   const radius = ellipseRadiusAt(rx, ry, ux, uy);
   return {
-    tailWidth: Math.max(18, Math.min(44, Math.min(rx, ry) * 0.5)),
-    tailLength: clampTailLength(bubble, Math.max(18, distance - radius)),
+    tailWidth: Math.max(16, Math.min(40, Math.min(rx, ry) * 0.58)),
+    tailLength: clampTailLength(bubble, Math.max(14, distance - radius)),
   };
 }
 
@@ -330,7 +345,7 @@ function tailWedges(bubble: Bubble): Wedge[] {
   const defaults = defaultTailMetrics(bubble);
   // Tail bluntness widens the base, opening the tip angle; the legacy
   // sharpness setting still narrows it from there.
-  const halfWidth = Math.min(54, Math.max(4, Math.min(40, (bubble.tailWidth ?? defaults.tailWidth) / 2)) * (1 + 0.9 * tailBluntness(bubble)));
+  const halfWidth = Math.min(54, Math.max(4, Math.min(40, (bubble.tailWidth ?? defaults.tailWidth) / 2)) * (1 + 0.65 * tailBluntness(bubble)));
   const sharpness = Math.max(0, Math.min(1, bubble.tailSharpness ?? 0));
   const tails: { point: TailPoint; primary: boolean; tailIndex: number; baseOffset: number }[] = [
     { point: { x: bubble.tailX, y: bubble.tailY }, primary: true, tailIndex: -1, baseOffset: bubble.tailBaseAngle ?? 0 },
@@ -383,6 +398,11 @@ function tailWedges(bubble: Bubble): Wedge[] {
       delta = Math.max(1e-6, Math.min(0.6, Math.abs(a2 - a1) / 2));
     }
     const offset = Math.max(-TAIL_BASE_MAX, Math.min(TAIL_BASE_MAX, baseOffset));
+    // A wide base slid far sideways folds over the body outline: the
+    // removed arc grows on the shifted side while the tail side back to
+    // the tip cuts across the kept outline. Narrow the base as it
+    // slides so the wedge stays a wedge at any offset.
+    delta *= 1 - 0.6 * Math.min(1, Math.abs(offset) / TAIL_BASE_MAX);
     return {
       angle: angle + offset,
       baseAngle0: angle,
@@ -418,7 +438,7 @@ function bodyPointAt(bubble: Bubble): (angle: number) => TailPoint {
   const bumps = bubble.kind === 'cloud' ? (bubble.cloudBumps ?? 9) : (bubble.shoutSpikes ?? 16);
   const { wobble, seed } = bubbleWobble(bubble);
   const { outer: shoutOuter, inner: shoutInner } = shoutRadii(bubble);
-  return (angle) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble));
+  return (angle) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble), bubble.strokeStyle === 'wavy');
 }
 
 /** Center of a tail's base (つけ根) on the bubble outline: where the
@@ -456,9 +476,9 @@ export function bubbleDoubleFramePath(bubble: Bubble, gap = 10): string {
   const bumps = bubble.kind==='cloud' ? (bubble.cloudBumps??9) : (bubble.shoutSpikes??16);
   const { wobble, seed } = bubbleWobble(bubble);
   const { outer: shoutOuter, inner: shoutInner } = shoutRadii(bubble);
-  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble));
+  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble), bubble.strokeStyle === 'wavy');
   const arc = (from: number, to: number, close: boolean) => {
-    const steps = Math.max(2, Math.ceil(Math.abs(to - from) / (Math.PI * 2) * (bubble.kind==='shout'||bubble.kind==='cloud' ? 384 : 128)));
+    const steps = Math.max(2, Math.ceil(Math.abs(to - from) / (Math.PI * 2) * (bubble.kind==='shout'||bubble.kind==='cloud'||bubble.strokeStyle==='wavy' ? 384 : 128)));
     const points: string[] = [];
     for (let i = 0; i <= steps; i++) {
       const point = pointAt(from + (to - from) * i / steps);
@@ -520,7 +540,7 @@ export function bubbleOutlinePath(bubble: Bubble): string {
   const bumps = bubble.kind==='cloud' ? (bubble.cloudBumps??9) : (bubble.shoutSpikes??16);
   const { wobble, seed } = bubbleWobble(bubble);
   const { outer: shoutOuter, inner: shoutInner } = shoutRadii(bubble);
-  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble));
+  const pointAt = (angle: number) => shapePoint(cx, cy, rx, ry, angle, bubble.kind, bumps, shoutOuter, shoutInner, wobble, seed, bubbleBluntness(bubble), bubble.strokeStyle === 'wavy');
   const commands: (string | number)[] = [];
 
   const sideTo = (from: TailPoint, wedge: Wedge, toTip: boolean) => {
@@ -540,7 +560,7 @@ export function bubbleOutlinePath(bubble: Bubble): string {
 
   const arcTo = (fromAngle: number, toAngle: number) => {
     const span = toAngle - fromAngle;
-    const steps = Math.max(2, Math.ceil(Math.abs(span) / (Math.PI * 2) * (bubble.kind==='shout'||bubble.kind==='cloud' ? 384 : 128)));
+    const steps = Math.max(2, Math.ceil(Math.abs(span) / (Math.PI * 2) * (bubble.kind==='shout'||bubble.kind==='cloud'||bubble.strokeStyle==='wavy' ? 384 : 128)));
     for (let index = 1; index <= steps; index++) {
       const point = pointAt(fromAngle + span * index / steps);
       commands.push('L', point.x, point.y);

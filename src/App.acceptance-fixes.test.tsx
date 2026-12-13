@@ -162,10 +162,10 @@ describe('acceptance fixes 2026-12-11', () => {
       return (row?.querySelector('input') as HTMLInputElement | null)?.value;
     };
     // At least 48px of the bubble stays on the page on each axis.
-    expect(fieldValue('X位置')).toBe('-44');
-    expect(fieldValue('Y位置')).toBe('-75');
-    // Line spacing displays as 1.35, never 1.3499999…
-    expect(fieldValue('行間')).toBe('1.35');
+    expect(fieldValue('X位置')).toBe('-37');
+    expect(fieldValue('Y位置')).toBe('-62');
+    // Line spacing displays as 1.25, never 1.2499999…
+    expect(fieldValue('行間')).toBe('1.25');
   });
 
   it('opens the file picker when clicking a panel with the image tool', async () => {

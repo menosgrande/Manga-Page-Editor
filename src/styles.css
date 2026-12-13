@@ -153,9 +153,6 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .mini-check{display:flex;align-items:center;gap:4px;font-size:10px;color:#a5adba}
 .mini-check input{accent-color:#8da5ce}
 
-.context-label{font-size:12px;font-weight:700;color:#9fb4d8;white-space:nowrap}
-.context-control{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#c9d3e4;white-space:nowrap}
-.context-group{display:inline-flex;gap:4px}
 .split-button-wrap{position:relative;display:inline-flex}
 .split-swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #8a94a6;text-align:center;line-height:12px;font-size:10px;color:#ff8c8c;background:repeating-conic-gradient(#ffffff 0 25%,#c9ccd4 0 50%) 0 0/8px 8px}
 .split-caret{font-size:10px;color:#9fb4d8}
@@ -189,16 +186,20 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .page-strip-actions button{white-space:nowrap;padding:6px 8px}
 .assets-tab{display:flex;flex-direction:column;gap:8px}
 .asset-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.asset-item{display:flex;flex-direction:column;gap:4px;background:#2a303d;border:1px solid #3a414c;border-radius:8px;padding:5px;color:#cfd7e4;cursor:pointer;font-size:10px}
+.asset-item{display:flex;flex-direction:column;gap:4px;background:#2a303d;border:1px solid #3a414c;border-radius:8px;padding:5px;color:#cfd7e4;cursor:grab;font-size:10px}
 .asset-item:hover{border-color:#3fa7ff}
-.asset-item img{width:100%;height:72px;object-fit:cover;border-radius:4px;background:#fff}
+.asset-item:active{cursor:grabbing}
+.asset-item.dragging{opacity:.45;border-color:#3fa7ff}
+.asset-drop-label{font-weight:700;font-family:'Noto Sans JP',sans-serif;paint-order:stroke;stroke:rgba(10,14,20,.85);stroke-width:.22em;stroke-linejoin:round}
+.asset-item img{width:100%;height:72px;object-fit:contain;border-radius:4px;background:repeating-conic-gradient(#3a414c 0% 25%,#2a303d 0% 50%) 0 0/12px 12px}
+.asset-item .asset-meta{color:#8b96a8;font-size:9px}
+.asset-item.unused{border-color:#4a5a75}
+.asset-item.unused .asset-meta{color:#9fc2ee}
 .asset-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.context-crumb{margin-left:auto;color:#aeb8c9;font-size:12px;white-space:nowrap}
 
 .page-strip-actions button.danger-arm{background:#5a2b30;border-color:#a34a52;color:#ffd7da;font-weight:700}
 
 .split-description{display:block;max-width:230px;font-size:11px;line-height:1.55;color:#c9d3e4;padding:2px 2px 4px}
-.context-sep{width:1px;align-self:stretch;background:#454e61;margin:2px 2px}
 
 /* Excel-style property pane: appears only for a selection / page settings */
 .property-pane{width:284px;overflow-y:auto;box-shadow:-8px 0 24px rgba(0,0,0,.35)}
@@ -258,7 +259,6 @@ details.property-section:not([open])>summary{margin-bottom:0}
 /* Flow fixes: distinct active states, armed image mode */
 .left-rail .rail-tool.active{background:#3d4657;color:#fff;border-color:#7d8aa0;box-shadow:inset 3px 0 0 #e8b34b}
 .canvas-area{position:relative}
-.mode-banner{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:20;background:#2f6fb4;color:#fff;font-size:12px;padding:7px 14px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,.4);animation:fade-in .15s ease-out;pointer-events:none;white-space:nowrap}
 .layers-add{grid-template-columns:1fr}
 .layers-add-main.armed{background:#e8b34b;border-color:#e8b34b;color:#232833}
 
@@ -268,8 +268,7 @@ details.property-section:not([open])>summary{margin-bottom:0}
   .property-pane{width:auto;max-height:38vh;border-left:none;border-top:1px solid #30343c;box-shadow:0 -8px 24px rgba(0,0,0,.35)}
   .left-panel{width:auto;max-height:34vh;border-right:none;border-bottom:1px solid #343b49}
   .left-rail .rail-divider{width:auto;height:32px;border-top:none;border-left:1px solid #343b49;margin:0 7px}
-  .mode-banner{font-size:11px;max-width:92vw;white-space:normal;text-align:center}
-}
+  }
 @media (max-width:860px){
   .workspace{flex-direction:column}
   .left-rail{width:auto;flex-direction:row;justify-content:flex-start;overflow-x:auto;overflow-y:hidden;padding:6px 8px;border-right:none;border-bottom:1px solid #30343c}
@@ -289,8 +288,6 @@ details.property-section:not([open])>summary{margin-bottom:0}
 .layer-btns{flex:none;flex-wrap:nowrap;gap:2px}
 .layer-btn{font-size:10px;padding:2px 5px;border-radius:5px}
 .layer-group-head{padding:3px 6px}
-.assets-section{border-top:1px solid #30343c;margin-top:4px}
-.assets-section .hint{margin:0}
 .layer-group .layer-row{margin-left:12px}
 .layer-row .layer-btns{opacity:0;transition:opacity .1s ease}
 .layer-row:hover .layer-btns,.layer-row.selected .layer-btns,.layer-row:focus-within .layer-btns{opacity:1}
@@ -646,3 +643,56 @@ details.property-section[open]>summary{margin-bottom:4px}
   .top-actions button{padding:0 7px;gap:5px}
   .top-btn-label{display:none}
 }
+
+/* Context operation strip: docked at the top of the canvas area, always
+   the same height so selecting something never shifts the page. It holds
+   immediate actions (verbs) for the current selection only — value
+   editing stays in the property pane, and nothing floats over the art.
+   See docs/CONTEXT_UI_DESIGN.md. */
+.context-strip{flex:none;height:40px;display:flex;align-items:center;gap:4px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line);overflow:hidden}
+.strip-target{font-size:12px;font-weight:700;color:#cfe0ff;white-space:nowrap;margin-right:4px}
+.strip-guide{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip-meta{font-size:11px;color:var(--muted);white-space:nowrap}
+.strip-spacer{flex:1;min-width:4px}
+.strip-sep{width:1px;height:20px;background:var(--line);margin:0 3px;flex:none}
+.strip-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:#d7dee9;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap;flex:none}
+.strip-btn:hover:not(:disabled){background:#2a2f3a}
+.strip-btn:disabled{opacity:.35;cursor:not-allowed}
+.strip-btn.primary{background:rgba(91,140,255,.16);border-color:rgba(91,140,255,.45);color:#dbe7ff}
+.strip-btn.primary:hover:not(:disabled){background:rgba(91,140,255,.26)}
+.strip-btn[aria-pressed="true"]{background:rgba(91,140,255,.18);color:#cfe0ff}
+.strip-btn.danger{color:#f0a3a8}
+.strip-btn.danger:hover:not(:disabled){background:rgba(216,78,85,.16)}
+.strip-btn.icon-only{padding:0 7px}
+@media (max-width:1100px){
+  .strip-btn-label{display:none}
+  .strip-btn{padding:0 7px}
+  .strip-target{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+}
+@media (max-width:560px){
+  .context-strip{padding:0 6px;gap:2px}
+  .strip-guide{font-size:11px}
+  .strip-meta{display:none}
+}
+
+/* Alignment guides shown while a drag/resize snap holds. Magenta reads
+   against both the checkerboard and finished art; editor-only, so the
+   lines never reach PNG/ORA/SVG/PSD export. */
+.snap-guides line{stroke:#ff2e88;stroke-dasharray:none;opacity:.9}
+
+/* Dialogue amount / panel allocation guidance. Quiet numbers in the
+   property pane, not a score over the art: the creator reads the
+   suggestion, then drags the boundary or splits the line. */
+.dialogue-meter{margin-top:10px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(91,140,255,.07)}
+.dialogue-meter p{margin:6px 0 0;color:#9aa7ba;font-size:10px;line-height:1.55}
+.dialogue-stats{display:flex;flex-wrap:wrap;gap:5px}
+.dialogue-stats span{padding:3px 7px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:#c7d0de;font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.allocation-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;color:#aeb8c6;font-size:11px}
+.allocation-row strong{color:#e7edf7;font-variant-numeric:tabular-nums;white-space:nowrap}
+.allocation-row.selected{color:#dbe7ff}
+.allocation-bar{position:relative;height:7px;margin-top:7px;border-radius:999px;background:#262b35;overflow:visible}
+.allocation-bar span{display:block;height:100%;border-radius:999px;background:#5b8cff}
+.allocation-bar i{position:absolute;top:-3px;width:2px;height:13px;border-radius:2px;background:#e7edf7;transform:translateX(-1px)}
+.allocation-details{margin-top:10px}
+.allocation-details summary{color:#8d96a4;font-size:11px;font-weight:600;cursor:pointer}
+.allocation-details .allocation-row{margin-top:7px}
