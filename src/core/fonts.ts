@@ -298,12 +298,18 @@ function googleFontFaceCss(use: FontUse): Promise<string> {
 /**
  * An @font-face stylesheet embedding every font the given SVG uses, for
  * PNG/ORA export. A face that fails to embed is skipped (its text falls
- * back to a device font) rather than failing the whole export.
+ * back to a device font) rather than failing the whole export, and its
+ * label is reported through `onEmbedFailure` so the caller can warn the
+ * user instead of silently exporting in a substitute face.
  * `font-synthesis:weight` keeps the 太字 toggle readable on the many
  * single-weight manga faces.
  */
-export async function fontFaceCssForSvg(root: ParentNode): Promise<string> {
+export async function fontFaceCssForSvg(
+  root: ParentNode,
+  onEmbedFailure?: (failedLabels: string[]) => void,
+): Promise<string> {
   const uses = collectFontUses(root);
+  const failedLabels: string[] = [];
   const parts = await Promise.all(
     uses.map(async (use) => {
       try {
@@ -312,9 +318,11 @@ export async function fontFaceCssForSvg(root: ParentNode): Promise<string> {
           : await googleFontFaceCss(use);
       } catch (error) {
         console.warn(`font embed failed for ${use.option.label}`, error);
+        failedLabels.push(use.option.label);
         return '';
       }
     }),
   );
+  if (failedLabels.length > 0) onEmbedFailure?.(failedLabels);
   return `${parts.filter(Boolean).join('\n')}text{font-synthesis:weight}`;
 }

@@ -65,7 +65,7 @@ async function renderApp(): Promise<HTMLElement> {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<App startBlank />);
+    root?.render(<App />);
   });
   await act(async () => {});
   return container;

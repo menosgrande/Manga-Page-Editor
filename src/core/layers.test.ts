@@ -55,7 +55,7 @@ describe('layer ordering', () => {
   });
 });
 
-// The bundled sample page shape: three panels, each with one image and one
+// A three-panel page shape: each panel with one image and one
 // bubble, all at default z. Page-wide stepping made a bubble swap with
 // other panels' layers first, so the arrows looked broken.
 describe('per-panel layer stacks', () => {
