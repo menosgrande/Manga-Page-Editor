@@ -120,6 +120,15 @@ describe('bubbleTextBox', () => {
     expect(oval.height).toBeLessThan(rect.height);
     expect(oval.x).toBeGreaterThan(rect.x);
   });
+
+  it('treats only strokeWidth 0 as frameless, not a transparent fill alone', () => {
+    const base = { x: 0, y: 0, width: 250, height: 120, kind: 'oval', fill: 'none' };
+    const frameless = bubbleTextBox({ ...base, strokeWidth: 0 });
+    const transparentFramed = bubbleTextBox({ ...base });
+    const framed = bubbleTextBox({ x: 0, y: 0, width: 250, height: 120, kind: 'oval' });
+    expect(frameless.width).toBeGreaterThan(framed.width);
+    expect(transparentFramed).toEqual(framed);
+  });
 });
 
 describe('fitBubbleToText breathing room', () => {

@@ -30,7 +30,7 @@ export type Bubble = {
   vertical: boolean; kind: 'oval' | 'shout' | 'rounded' | 'rect' | 'cloud' | 'hex' | 'tag'; fontFamily?: string;
   /** Hand-drawn wobble of the outline, 0 (clean) to 1. Seed fixes the pattern. */
   wobble?: number; wobbleSeed?: number;
-  /** Bubble appearance. fill 'none' makes a frameless text bubble. */
+  /** Bubble appearance. fill 'none' with strokeWidth 0 is frameless text; fill 'none' alone is a transparent bubble that keeps its outline. */
   fill?: string; strokeColor?: string; strokeWidth?: number; halo?: boolean;
   /** Dotted outline for whispering voices (ささやき). Default solid. */
   strokeStyle?: 'solid' | 'dotted';
