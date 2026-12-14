@@ -94,13 +94,13 @@ describe('ui navigation flow', () => {
     expect(clicked).toBe(true);
   });
 
-  it('lands on the layers tab after applying a preset', async () => {
+  it('keeps the presets tab after applying a preset', async () => {
     const el = await renderApp();
     await click(buttonByLabel(el, 'タブ コマ割り'));
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
     await click(buttonByLabel(el, 'プリセット 上下3分割'));
-    expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
-    expect(el.querySelector('.layer-add')).toBeTruthy();
+    expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
+    expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
   });
 
   it('opens the property pane for a selection and closes it on deselect', async () => {

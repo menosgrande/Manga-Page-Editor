@@ -700,6 +700,8 @@ details.property-section[open]>summary{margin-bottom:4px}
 .autosave-alert{background:#fde3e3;border-color:#d88;color:#6b1111}
 .layer-type{display:inline-flex;align-items:center;gap:2px;font-size:10px;min-width:30px}
 .layer-type-bubble{color:#2563eb}.layer-type-image{color:#059669}.layer-type-effect{color:#d97706}.layer-type-borders{color:#6b7280}
+.placement-hint{position:absolute;left:50%;top:96px;transform:translateX(-50%);z-index:56;display:flex;gap:10px;align-items:center;background:rgba(20,20,24,.9);color:#fff;padding:9px 14px;border-radius:999px;font-size:13px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap}
+.placement-hint span{font-weight:400;color:#b9c1cf;font-size:12px}
 .selection-hint{position:fixed;right:16px;bottom:44px;z-index:60;display:flex;gap:8px;align-items:center;background:rgba(20,20,24,.85);color:#eee;padding:8px 12px;border-radius:10px;font-size:12px}
 .selection-hint button{cursor:pointer}
 
