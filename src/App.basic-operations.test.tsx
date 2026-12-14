@@ -115,6 +115,8 @@ describe('basic operations (real-material verification)', () => {
       preset?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
 
+    // Preset panel stays open; switch to layers for the per-panel add buttons.
+    await clickButtonByText(el, 'レイヤー');
     const labels = ['コマ1（上）', 'コマ3（下左）', 'コマ2（下右）'];
     for (const [index, label] of labels.entries()) {
       const add = [...el.querySelectorAll('.layer-add')].find(

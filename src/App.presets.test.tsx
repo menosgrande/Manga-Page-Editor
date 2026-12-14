@@ -93,8 +93,9 @@ describe('panel presets', () => {
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
     expect(el.querySelector('.statusbar')?.textContent).toContain('プリセット「2×2」を適用しました');
-    // The drawer closes once the preset is applied.
-    expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
+    // The presets panel stays open so another preset can be tried.
+    expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
+    expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
   });
 
   it('confirms before replacing a layout with content, keeps bubbles, and undoes', async () => {
@@ -114,8 +115,10 @@ describe('panel presets', () => {
     // Confirmation is required because the page has a bubble.
     expect(panelCount()).toBe(1);
     await clickButton('適用する');
-    // Applying a preset lands on the layers tab, ready to add images.
+    // Applying a preset keeps the presets panel open.
     expect(panelCount()).toBe(3);
+    expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
+    await clickButton('タブ レイヤー');
     expect(el.querySelector('.layer-list')?.textContent).toContain('文字を入力');
 
     const undoButton = [...el.querySelectorAll('button')].find((b) => b.getAttribute('title') === '元に戻す');
