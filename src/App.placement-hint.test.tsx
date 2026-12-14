@@ -53,6 +53,10 @@ describe('placement hint and preset panel', () => {
       window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(el.querySelector('.placement-hint')).toBeNull();
+    expect(el.querySelector('.statusbar')?.textContent).toContain('配置をキャンセルしました');
+    expect(el.querySelector('.statusbar')?.textContent).not.toContain('クリックした位置に');
+    const shapeButton = [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '丸');
+    expect(shapeButton?.className).not.toContain('selected');
   });
 
   it('keeps the presets panel open after applying a preset', async () => {
