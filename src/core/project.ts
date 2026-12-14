@@ -466,7 +466,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
     const id = fixedId ?? requireId(rawPage.id, `${prefix}ページ`);
     return {
       id,
-      page: { width: page.width, height: page.height, background: page.background === 'transparent' ? 'transparent' : normalizeHexColor(page.background)!, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId, pageNumber: page.pageNumber === true ? true : undefined, print: isRecord(page.print) && isFiniteNumber(page.print.bleed) && isFiniteNumber(page.print.safe) ? { bleed: clamp(page.print.bleed, 0, 200), safe: clamp(page.print.safe, 0, 400) } : undefined },
+      page: { width: page.width, height: page.height, background: page.background === 'transparent' ? 'transparent' : normalizeHexColor(page.background)!, panelBorder: normalizePanelBorder(page.panelBorder), backgroundAssetId, pageNumber: page.pageNumber === true ? true : undefined, panelArea: isRecord(page.panelArea) && isFiniteNumber(page.panelArea.x) && isFiniteNumber(page.panelArea.y) && isFiniteNumber(page.panelArea.width) && isFiniteNumber(page.panelArea.height) && page.panelArea.width >= 80 && page.panelArea.height >= 80 ? { x: clamp(page.panelArea.x, 0, page.width), y: clamp(page.panelArea.y, 0, page.height), width: clamp(page.panelArea.width, 80, page.width), height: clamp(page.panelArea.height, 80, page.height) } : undefined, print: isRecord(page.print) && isFiniteNumber(page.print.bleed) && isFiniteNumber(page.print.safe) ? { bleed: clamp(page.print.bleed, 0, 200), safe: clamp(page.print.safe, 0, 400) } : undefined },
       panels,
       images,
       bubbles,
