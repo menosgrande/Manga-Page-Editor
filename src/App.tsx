@@ -607,7 +607,7 @@ export default function App() {
       const b=makeBubble(p,isText);
       flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');return;
     }
-    if(tool==='image'){pendingPanelIdRef.current=resolveImagePlacementTarget(panels.find(panel=>pointInPanel(panel,p))?.id,selectedPanelId,panels.map(panel=>panel.id));imageRef.current?.click();return;}
+    if(tool==='image'){pendingPanelIdRef.current=resolveImagePlacementTarget(panelAtDropPoint(p)?.id,selectedPanelId,panels.map(panel=>panel.id));imageRef.current?.click();return;}
     let hitPanel:string|null=null;
     for(const panel of panels){if(pointInPanel(panel,p)){hitPanel=panel.id;break;}}
     setSelectedPanelId(hitPanel);setSelected(null);
@@ -653,11 +653,11 @@ export default function App() {
   // (drop point / panel button), else the selected panel, else page.
   const resolveTargetPanel = (explicitPanelId?:string|null):Panel|undefined =>
     panels.find(panel=>panel.id===resolveImagePlacementTarget(explicitPanelId,selectedPanelId,panels.map(panel=>panel.id)));
-  const loadImageItem = async (file:File,targetPanel:Panel|undefined,existing:ImageItem[]):Promise<{asset:ImageAsset;item:ImageItem}> => {
+  const loadImageItem = async (file:File,targetPanel:Panel|undefined,existing:ImageItem[],dropPoint?:Point):Promise<{asset:ImageAsset;item:ImageItem}> => {
     // Files brought in from outside join the material library, so the
     // image stays available (and saved) even if its placement is deleted.
     const asset=await loadAsset(file,true);
-    return {asset,item:itemForAsset(asset,targetPanel,existing)};
+    return {asset,item:itemForAsset(asset,targetPanel,existing,dropPoint)};
   };
   const replaceSelectedImage = async (file:File) => {
     if(!image)return;
@@ -676,14 +676,14 @@ export default function App() {
     commitElements({images:images.map(i=>i.id===image.id?{...i,...alignSprite(i,pageSize,position)}:i),bubbles});
     setNotice(position==='left'?'左に配置しました':position==='right'?'右に配置しました':'中央に配置しました');
   };
-  const addImageFiles = async (files:FileList|File[],targetPanelId:string|null) => {
+  const addImageFiles = async (files:FileList|File[],targetPanelId:string|null,dropPoint?:Point) => {
     const imageFiles=[...files].filter(file=>file.type.startsWith('image/'));
     if(!imageFiles.length){setNotice('画像ファイルがありません');return;}
     const targetPanel=resolveTargetPanel(targetPanelId);
     try{
       const loaded:{asset:ImageAsset;item:ImageItem}[]=[];
       for(const file of imageFiles){
-        loaded.push(await loadImageItem(file,targetPanel,[...images,...loaded.map(entry=>entry.item)]));
+        loaded.push(await loadImageItem(file,targetPanel,[...images,...loaded.map(entry=>entry.item)],dropPoint));
       }
       setAssets(current=>[...current,...loaded.map(entry=>entry.asset)]);
       pendingPanelIdRef.current=null;
@@ -732,8 +732,9 @@ export default function App() {
       return;
     }
     const p=clientPoint(e.clientX,e.clientY);
-    const panel=panels.find(item=>pointInPanel(item,p));
-    addImageFiles(e.dataTransfer.files,panel?.id??null);
+    // Same framed-area hit test as material drag: dropping on the
+    // gutter is a page drop, not a panel drop, for files too.
+    addImageFiles(e.dataTransfer.files,panelAtDropPoint(p)?.id??null,p);
   };
   useEffect(()=>{
     const onPaste=(e:ClipboardEvent)=>{

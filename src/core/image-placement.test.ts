@@ -217,6 +217,28 @@ describe('placementForAsset (shared initial-fit rule)', () => {
     const without = placementForAsset(opaque, { bounds, panelImageCount: 0, pageSize });
     expect(withPoint).toEqual(without);
   });
+
+  // The full exception matrix (PR #79 review): the only non-cover
+  // panel case is occupied + transparent, which is deliberate front
+  // material. Every other panel combination covers, and the drop
+  // point never changes a panel fit, so all entry points agree.
+  it('matches the empty/occupied x transparent/opaque matrix', () => {
+    const matrix = [
+      { asset: opaque, count: 0, kind: 'cover', covers: true },
+      { asset: cutout, count: 0, kind: 'cover', covers: true },
+      { asset: opaque, count: 1, kind: 'background', covers: true },
+      { asset: cutout, count: 1, kind: 'front', covers: false },
+      { asset: opaque, count: 3, kind: 'background', covers: true },
+      { asset: cutout, count: 3, kind: 'front', covers: false },
+    ] as const;
+    for (const { asset, count, kind, covers } of matrix) {
+      const placed = placementForAsset(asset, { bounds, panelImageCount: count, pageSize });
+      expect(placed.kind).toBe(kind);
+      expect(coversBounds(placed, bounds)).toBe(covers);
+      const dropped = placementForAsset(asset, { bounds, panelImageCount: count, pageSize, dropPoint: { x: 120, y: 80 } });
+      expect(dropped).toEqual(placed);
+    }
+  });
 });
 
 describe('resolveImagePlacementTarget', () => {

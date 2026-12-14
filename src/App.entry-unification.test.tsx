@@ -32,7 +32,19 @@ beforeAll(() => {
     set src(_value: string) { queueMicrotask(() => this.onload?.()); }
   }
   globalThis.Image = FakeImage as unknown as typeof Image;
+  // Alpha sampling for file/paste/drop routes: tests flip mockHasAlpha
+  // to stand in for a transparent vs opaque source file.
+  HTMLCanvasElement.prototype.getContext = (() => ({
+    drawImage: () => {},
+    getImageData: () => {
+      const data = new Uint8ClampedArray(48 * 48 * 4);
+      for (let i = 3; i < data.length; i += 4) data[i] = mockHasAlpha ? 0 : 255;
+      return { data };
+    },
+  })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 });
+
+let mockHasAlpha = false;
 
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
@@ -63,6 +75,31 @@ const seededProject: Project = {
 
 async function renderSeeded() {
   await saveAutosave(seededProject);
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => { root?.render(<App />); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  const restore = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('復元する'));
+  await act(async () => { restore?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+  return container;
+}
+
+// Same page, but the library asset is transparent and/or the left
+// panel already holds an image: the exception cases from the PR #79
+// review (occupied + cutout grounds in front instead of covering).
+async function renderVariant(hasAlpha: boolean, occupied: boolean) {
+  mockHasAlpha = hasAlpha;
+  const project: Project = JSON.parse(JSON.stringify(seededProject)) as Project;
+  project.assets[0].hasAlpha = hasAlpha;
+  if (occupied) {
+    project.pages[0].images = [{
+      id: 'existing', assetId: 'asset-1', name: 'existing.png',
+      x: 20, y: 20, width: 100, height: 100, rotation: 0,
+      panelId: 'p-left', opacity: 1,
+    }];
+  }
+  await saveAutosave(project);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -106,16 +143,20 @@ async function addFileThroughPicker(el: HTMLElement) {
 }
 
 function placedRect(el: HTMLElement) {
-  const g = el.querySelector('svg.page-svg g[data-layer="image"]');
-  const image = g?.querySelector('image');
-  expect(image).toBeTruthy();
-  return {
-    clip: g?.getAttribute('clip-path'),
-    x: Number(image?.getAttribute('x')),
-    y: Number(image?.getAttribute('y')),
-    width: Number(image?.getAttribute('width')),
-    height: Number(image?.getAttribute('height')),
-  };
+  // The newly placed image is the large one; a seeded existing image
+  // (100x100) must not be mistaken for it whatever the z-order.
+  const rects = [...el.querySelectorAll('svg.page-svg g[data-layer="image"]')].map((g) => {
+    const image = g.querySelector('image');
+    return {
+      clip: g.getAttribute('clip-path'),
+      x: Number(image?.getAttribute('x')),
+      y: Number(image?.getAttribute('y')),
+      width: Number(image?.getAttribute('width')),
+      height: Number(image?.getAttribute('height')),
+    };
+  }).filter((rect) => rect.width > 200);
+  expect(rects).toHaveLength(1);
+  return rects[0];
 }
 
 function dragEvent(type: string, clientX: number, clientY: number, files: File[] = []) {
@@ -202,6 +243,100 @@ describe('image entry points land identically', () => {
       expect(result).toEqual(results[0]);
       expect(result.clip).toContain('clip-p-left');
       // Cover: at least as wide as the framed panel (392 with gutter).
+      expect(result.width).toBeGreaterThanOrEqual(392);
+      expect(result.height).toBeGreaterThanOrEqual(1115);
+    }
+  });
+
+  // Exception matrix from the PR #79 review: every entry point must
+  // agree not only for empty+opaque (above) but also for
+  // empty+transparent, occupied+transparent (grounded front material,
+  // the one non-cover case) and occupied+opaque (background cover).
+  async function allRoutes(hasAlpha: boolean, occupied: boolean) {
+    const results: ReturnType<typeof placedRect>[] = [];
+    let el = await renderVariant(hasAlpha, occupied);
+    await selectLeftPanel(el);
+    await clickButton(el, (b) => b.getAttribute('aria-label') === 'タブ 素材', 'assets tab');
+    await clickButton(el, (b) => b.getAttribute('aria-label') === '素材 art.png を配置', 'asset card');
+    results.push(placedRect(el));
+    await unmount();
+
+    el = await renderVariant(hasAlpha, occupied);
+    await selectLeftPanel(el);
+    await clickButton(el, (b) => b.getAttribute('aria-label') === 'タブ 素材', 'assets tab');
+    await clickButton(el, (b) => b.textContent?.trim() === '画像を追加', 'add image button');
+    await addFileThroughPicker(el);
+    results.push(placedRect(el));
+    await unmount();
+
+    el = await renderVariant(hasAlpha, occupied);
+    await selectLeftPanel(el);
+    await clickButton(el, (b) => b.getAttribute('aria-label') === 'このコマに画像を追加', 'panel add');
+    await addFileThroughPicker(el);
+    results.push(placedRect(el));
+    await unmount();
+
+    el = await renderVariant(hasAlpha, occupied);
+    await selectLeftPanel(el);
+    await clickButton(el, (b) => b.getAttribute('aria-label') === 'タブ 素材', 'assets tab');
+    const card = [...el.querySelectorAll('.asset-item')].find((item) => item.textContent?.includes('art.png'));
+    await act(async () => { card?.dispatchEvent(dragEvent('dragstart', 0, 0)); });
+    const canvas = el.querySelector('.canvas-scroll');
+    await act(async () => { canvas?.dispatchEvent(dragEvent('dragover', 200, 500)); });
+    await act(async () => { canvas?.dispatchEvent(dragEvent('drop', 200, 500)); });
+    results.push(placedRect(el));
+    await unmount();
+
+    el = await renderVariant(hasAlpha, occupied);
+    await selectLeftPanel(el);
+    const file = new window.File(['fake'], 'art.png', { type: 'image/png' });
+    await act(async () => {
+      el.querySelector('.canvas-scroll')?.dispatchEvent(dragEvent('drop', 200, 500, [file]));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    results.push(placedRect(el));
+    await unmount();
+
+    el = await renderVariant(hasAlpha, occupied);
+    await selectLeftPanel(el);
+    const paste = new window.Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: { files: [new window.File(['fake'], 'art.png', { type: 'image/png' })] },
+    });
+    await act(async () => { window.dispatchEvent(paste); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    results.push(placedRect(el));
+    mockHasAlpha = false;
+    return results;
+  }
+
+  it('empty panel + transparent cutout covers identically via all 6 routes', async () => {
+    const results = await allRoutes(true, false);
+    for (const result of results) {
+      expect(result).toEqual(results[0]);
+      expect(result.clip).toContain('clip-p-left');
+      expect(result.width).toBeGreaterThanOrEqual(392);
+      expect(result.height).toBeGreaterThanOrEqual(1115);
+    }
+  });
+
+  it('occupied panel + transparent cutout grounds in front identically via all 6 routes', async () => {
+    const results = await allRoutes(true, true);
+    for (const result of results) {
+      expect(result).toEqual(results[0]);
+      expect(result.clip).toContain('clip-p-left');
+      // Grounded front material: 85% of the framed panel height
+      // (1115 with gutter), bottom on the panel bottom (1123).
+      expect(result.height).toBeCloseTo(1115 * 0.85, 0);
+      expect(result.y + result.height).toBeCloseTo(1123, 0);
+    }
+  });
+
+  it('occupied panel + opaque image covers as background identically via all 6 routes', async () => {
+    const results = await allRoutes(false, true);
+    for (const result of results) {
+      expect(result).toEqual(results[0]);
+      expect(result.clip).toContain('clip-p-left');
       expect(result.width).toBeGreaterThanOrEqual(392);
       expect(result.height).toBeGreaterThanOrEqual(1115);
     }
