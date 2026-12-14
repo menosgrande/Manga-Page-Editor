@@ -124,7 +124,7 @@ describe('frameless vertical text', () => {
     const halo = placed.querySelector('text');
     expect(halo?.getAttribute('font-size')).toBe('32');
     expect(halo?.getAttribute('stroke')).toBe('#ffffff');
-    expect(halo?.getAttribute('stroke-width')).toBe('11');
+    expect(halo?.getAttribute('stroke-width')).toBe('7');
     expect(halo?.getAttribute('font-weight')).toBe('700');
     // Vertical: the second glyph sits below the first in the same column.
     const glyphs = [...placed.querySelectorAll('text')].filter((t) => t.getAttribute('fill') === '#111111');

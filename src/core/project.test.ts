@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeProject, normalizeProjectWithReport, replaceImageAsset, splitPanelImagePlacements } from './project';
+import { assetsForSave, normalizeProject, normalizeProjectWithReport, replaceImageAsset, splitPanelImagePlacements, unusedAssets } from './project';
+import type { ImageAsset, PageData } from './types';
 import { buildPanelTopology } from './topology';
 
 const page = { width: 800, height: 1131, background: 'white' as const };
@@ -255,5 +256,94 @@ describe('image asset replacement', () => {
     const result = replaceImageAsset([baseImage], 'missing',
       { id: 'asset-new', src: 'data:image/png;base64,new', name: 'new.png', width: 100, height: 100 }, bounds);
     expect(result[0]).toEqual(baseImage);
+  });
+});
+
+describe('library material persistence', () => {
+  const placed: ImageAsset = { id: 'placed', src: 'data:,a', name: 'a.png', width: 10, height: 10 };
+  const library: ImageAsset = { id: 'library', src: 'data:,b', name: 'b.png', width: 10, height: 10, library: true };
+  const dead: ImageAsset = { id: 'dead', src: 'data:,c', name: 'c.png', width: 10, height: 10 };
+  const pages: PageData[] = [{
+    id: 'page-1',
+    page: { width: 800, height: 1131, background: '#ffffff' },
+    panels: [{ id: 'p1', points: [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 1131 }, { x: 0, y: 1131 }], strokeWidth: 5 }],
+    images: [{ id: 'img-1', assetId: 'placed', name: 'a.png', x: 0, y: 0, width: 10, height: 10, rotation: 0, panelId: 'p1', opacity: 1 }],
+    bubbles: [],
+  }];
+
+  it('saves referenced and library assets, drops unregistered dead ones', () => {
+    expect(assetsForSave(pages, [placed, library, dead]).map((a) => a.id)).toEqual(['placed', 'library']);
+  });
+
+  it('reports unplaced assets as unused in registration order', () => {
+    expect(unusedAssets(pages, [placed, library, dead]).map((a) => a.id)).toEqual(['library', 'dead']);
+  });
+
+  it('round-trips unplaced library material through normalize', () => {
+    const saved = {
+      version: 3,
+      assets: [placed, library],
+      pages: [{ ...pages[0], page: { ...pages[0].page, background: '#ffffff' } }],
+    };
+    const result = normalizeProject(JSON.parse(JSON.stringify(saved)));
+    expect(result.assets.find((a) => a.id === 'library')?.library).toBe(true);
+    expect(assetsForSave(result.pages, result.assets).map((a) => a.id)).toEqual(['placed', 'library']);
+  });
+
+  it('treats a saved unplaced asset without the flag as library material', () => {
+    const saved = {
+      version: 3,
+      assets: [placed, dead],
+      pages: [{ ...pages[0], page: { ...pages[0].page, background: '#ffffff' } }],
+    };
+    const result = normalizeProject(JSON.parse(JSON.stringify(saved)));
+    expect(result.assets.find((a) => a.id === 'dead')?.library).toBe(true);
+  });
+});
+
+describe('doujin bubble fields round-trip', () => {
+  it('keeps wavy stroke style and text arc, clamping the arc', () => {
+    const bubble = {
+      id: 'bubble-1', x: 100, y: 100, width: 180, height: 220,
+      tailX: 190, tailY: 360, text: '｜漢字《かんじ》', fontSize: 22,
+      vertical: true, kind: 'oval', strokeStyle: 'wavy', textArc: 2,
+    };
+    const result = normalizeProject({ version: 2, page, panels: [panel], assets: [], images: [], bubbles: [bubble] });
+    expect(result.pages[0].bubbles[0].strokeStyle).toBe('wavy');
+    expect(result.pages[0].bubbles[0].textArc).toBe(1);
+    expect(result.pages[0].bubbles[0].text).toBe('｜漢字《かんじ》');
+  });
+});
+
+describe('effect lines round-trip', () => {
+  it('keeps effects and drops unknown panel references', () => {
+    const effect = {
+      id: 'effect-1', kind: 'concentration', x: 10, y: 20, width: 300, height: 200,
+      panelId: 'missing-panel', density: 80, innerRadius: 0.4, seed: 3, color: '#111111',
+    };
+    const result = normalizeProject({
+      version: 3, assets: [],
+      pages: [{ id: 'page-1', page, panels: [panel], images: [], bubbles: [], effects: [effect] }],
+    });
+    expect(result.pages[0].effects).toHaveLength(1);
+    expect(result.pages[0].effects?.[0].panelId).toBeNull();
+    expect(result.pages[0].effects?.[0].density).toBe(80);
+  });
+
+  it('rejects malformed effects', () => {
+    expect(() => normalizeProject({
+      version: 3, assets: [],
+      pages: [{ id: 'page-1', page, panels: [panel], images: [], bubbles: [], effects: [{ id: 'e', kind: 'sparkle', x: 0, y: 0, width: 10, height: 10, panelId: null }] }],
+    })).toThrow('効果線');
+  });
+});
+
+describe('print settings round-trip', () => {
+  it('keeps bleed/safe and clamps them', () => {
+    const result = normalizeProject({
+      version: 3, assets: [],
+      pages: [{ id: 'page-1', page: { ...page, print: { bleed: 999, safe: 30 } }, panels: [panel], images: [], bubbles: [] }],
+    });
+    expect(result.pages[0].page.print).toEqual({ bleed: 200, safe: 30 });
   });
 });

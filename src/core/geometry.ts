@@ -51,3 +51,24 @@ export function snapSplitLine(start: Point, end: Point, thresholdDeg = SPLIT_SNA
   if (angleFromHorizontal >= 90 - thresholdDeg) return { end: { x: start.x, y: end.y }, snapped: 'vertical' };
   return { end, snapped: null };
 }
+
+/** Polygon path with rounded corners (radius clamped to half the shorter adjacent edge). */
+export function roundedPointsToPath(p: Point[], radius = 14): string {
+  if (p.length < 3) return pointsToPath(p);
+  const parts: string[] = [];
+  for (let i = 0; i < p.length; i++) {
+    const prev = p[(i + p.length - 1) % p.length], cur = p[i], next = p[(i + 1) % p.length];
+    const d1 = Math.hypot(cur.x - prev.x, cur.y - prev.y), d2 = Math.hypot(next.x - cur.x, next.y - cur.y);
+    const r = Math.min(radius, d1 / 2, d2 / 2);
+    const a = { x: cur.x + (prev.x - cur.x) / (d1 || 1) * r, y: cur.y + (prev.y - cur.y) / (d1 || 1) * r };
+    const b = { x: cur.x + (next.x - cur.x) / (d2 || 1) * r, y: cur.y + (next.y - cur.y) / (d2 || 1) * r };
+    parts.push(`${i === 0 ? 'M' : 'L'} ${a.x} ${a.y} Q ${cur.x} ${cur.y} ${b.x} ${b.y}`);
+  }
+  return parts.join(' ') + ' Z';
+}
+/** Points pulled toward the centroid by `inset` px (for double panel frames). */
+export function insetPoints(p: Point[], inset: number): Point[] {
+  if (!p.length) return p;
+  const cx = p.reduce((a, v) => a + v.x, 0) / p.length, cy = p.reduce((a, v) => a + v.y, 0) / p.length;
+  return p.map(v => { const d = Math.hypot(v.x - cx, v.y - cy) || 1; const k = Math.max(0, d - inset) / d; return { x: cx + (v.x - cx) * k, y: cy + (v.y - cy) * k }; });
+}

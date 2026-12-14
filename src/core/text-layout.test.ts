@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleTextBox, fitBubbleToText, layoutBubbleText, requiredBubbleExtent } from './text-layout';
+import { bubbleTextBox, fitBubbleToText, layoutBubbleText, requiredBubbleExtent, RUBY_SCALE, stripRubyNotation } from './text-layout';
 
 describe('Japanese bubble text layout', () => {
   it('wraps horizontal text into centered lines', () => {
@@ -17,6 +17,21 @@ describe('Japanese bubble text layout', () => {
     const columns = Array.from(new Set(glyphs.map((glyph) => glyph.x)));
     expect(columns.length).toBeGreaterThan(1);
     expect(columns[0]).toBeGreaterThan(columns[columns.length - 1]);
+  });
+
+  it('top-aligns vertical columns on one shared top edge', () => {
+    const glyphs = layoutBubbleText({
+      text: 'じゃあ、今年の合宿も頑張ろうね！', x: 0, y: 0, width: 140, height: 190, fontSize: 22, vertical: true,
+    });
+    const columns = new Map<number, number[]>();
+    for (const glyph of glyphs) columns.set(glyph.x, [...(columns.get(glyph.x) ?? []), glyph.y]);
+    expect(columns.size).toBeGreaterThan(1);
+    // Every column starts at the same y; short columns end early.
+    const tops = Array.from(columns.values()).map((ys) => Math.min(...ys));
+    expect(new Set(tops).size).toBe(1);
+    // Default column pitch is 1.25em (deliberate).
+    const xs = Array.from(columns.keys()).sort((a, b) => b - a);
+    expect(xs[0] - xs[1]).toBeCloseTo(22 * 1.25, 5);
   });
 
   it('keeps closing punctuation off the start of a new line', () => {
@@ -91,7 +106,7 @@ describe('fitBubbleToText', () => {
     const size = fitBubbleToText({ text, fontSize: 28, vertical: false, currentWidth: 230, currentHeight: 110 });
     const glyphs = layoutBubbleText({ text, x: 12, y: 8, width: size.width - 24, height: size.height - 16, fontSize: 28, vertical: false });
     const lines = new Set(glyphs.map((glyph) => Math.round(glyph.y)));
-    expect(size.height).toBeGreaterThanOrEqual(lines.size * 28 * 1.4);
+    expect(size.height).toBeGreaterThanOrEqual(lines.size * 28 * 1.25);
     expect(size.width * size.height).toBeGreaterThan(230 * 110 / 2);
   });
 
@@ -100,11 +115,21 @@ describe('fitBubbleToText', () => {
     const size = fitBubbleToText({ text, fontSize: 28, vertical: true, currentWidth: 110, currentHeight: 230 });
     const glyphs = layoutBubbleText({ text, x: 12, y: 8, width: size.width - 24, height: size.height - 16, fontSize: 28, vertical: true });
     const columns = new Set(glyphs.map((glyph) => Math.round(glyph.x)));
-    expect(size.width).toBeGreaterThanOrEqual(columns.size * 28 * 1.4);
+    expect(size.width).toBeGreaterThanOrEqual(columns.size * 28 * 1.25);
   });
 });
 
 describe('fitBubbleToText aspect', () => {
+  it('does not stretch a short vertical line into a thin sausage', () => {
+    const size = fitBubbleToText({ text: 'いえ……', fontSize: 22, vertical: true, currentWidth: 150, currentHeight: 220, kind: 'oval' });
+    expect(size.width / size.height).toBeGreaterThan(0.44);
+  });
+
+  it('keeps a cloud thought bubble rounder than a normal bubble', () => {
+    const size = fitBubbleToText({ text: '……待ってます', fontSize: 22, vertical: true, currentWidth: 150, currentHeight: 220, kind: 'cloud' });
+    expect(size.width / size.height).toBeGreaterThan(0.5);
+  });
+
   it('keeps short large text in a wide bubble instead of a tall stack', () => {
     const size = fitBubbleToText({ text: 'ドン！', fontSize: 60, vertical: false, currentWidth: 180, currentHeight: 60 });
     expect(size.width).toBeGreaterThan(size.height);
@@ -119,6 +144,10 @@ describe('bubbleTextBox', () => {
     expect(oval.width).toBeLessThan(rect.width);
     expect(oval.height).toBeLessThan(rect.height);
     expect(oval.x).toBeGreaterThan(rect.x);
+    // Oval margin is the 0.95em base at the default 22px:
+    // the generous white of a normal manga bubble.
+    expect(oval.x).toBeCloseTo(22 * 0.95, 5);
+    expect(oval.y).toBeCloseTo(22 * 0.95, 5);
   });
 
   it('treats only strokeWidth 0 as frameless, not a transparent fill alone', () => {
@@ -191,5 +220,217 @@ describe('text alignment', () => {
     expect(top[0].y).toBeLessThan(center[0].y);
     expect(center[0].y).toBeLessThan(bottom[0].y);
     expect(top[0].y).toBeCloseTo(top[2].y, 0);
+  });
+});
+
+describe('ruby (furigana)', () => {
+  it('sets ruby at half size to the right of vertical base text', () => {
+    const glyphs = layoutBubbleText({
+      text: '｜漢字《かんじ》だ', x: 0, y: 0, width: 200, height: 300,
+      fontSize: 22, vertical: true,
+    });
+    const base = glyphs.filter((g) => !g.ruby);
+    const ruby = glyphs.filter((g) => g.ruby);
+    expect(base.map((g) => g.text).join('')).toBe('漢字だ');
+    expect(ruby.map((g) => g.text).join('')).toBe('かんじ');
+    expect(RUBY_SCALE).toBe(0.62);
+    expect(ruby.every((g) => g.scale === RUBY_SCALE)).toBe(true);
+    // Ruby column sits right of the base column (vertical reading),
+    // clear of the parent glyph but still attached to it.
+    expect(Math.min(...ruby.map((g) => g.x))).toBeGreaterThan(base[0].x + 22 * 0.7);
+    expect(Math.min(...ruby.map((g) => g.x))).toBeLessThan(base[0].x + 30 * 0.85);
+    // Half-size glyphs advance at about their own size, not the
+    // parent's, so a long reading does not sprawl past its base.
+    expect(ruby[2].y - ruby[1].y).toBeLessThanOrEqual(22 * 0.62);
+  });
+
+  it('keeps the ruby column pitch at a 1.5em floor, not spacing plus a half column', () => {
+    const pitchOf = (lineSpacing?: number) => {
+      const glyphs = layoutBubbleText({
+        text: 'じゃあ、今年の｜合宿《がっしゅく》も頑張ろうね！', x: 0, y: 0, width: 220, height: 220,
+        fontSize: 22, vertical: true, lineSpacing,
+      }).filter((g) => !g.ruby);
+      const xs = Array.from(new Set(glyphs.map((g) => g.x))).sort((a, b) => b - a);
+      return xs[0] - xs[1];
+    };
+    // Default 1.25em spacing: ruby raises the pitch only to the floor.
+    expect(pitchOf()).toBeCloseTo(22 * 1.62, 5);
+    // A wider user spacing is respected as-is, with nothing added.
+    expect(pitchOf(1.8)).toBeCloseTo(22 * 1.8, 5);
+  });
+
+  it('accepts an unmarked kanji run before 《》 and sets ruby above horizontal text', () => {
+    const glyphs = layoutBubbleText({
+      text: '漢字《かんじ》', x: 0, y: 0, width: 300, height: 120,
+      fontSize: 22, vertical: false,
+    });
+    const base = glyphs.filter((g) => !g.ruby);
+    const ruby = glyphs.filter((g) => g.ruby);
+    expect(base.map((g) => g.text).join('')).toBe('漢字');
+    expect(ruby.map((g) => g.text).join('')).toBe('かんじ');
+    expect(Math.max(...ruby.map((g) => g.y))).toBeLessThan(base[0].y);
+  });
+
+  it('strips ruby notation for display outside the bubble', () => {
+    expect(stripRubyNotation('じゃあ、今年の｜合宿《がっしゅく》も頑張ろうね')).toBe('じゃあ、今年の合宿も頑張ろうね');
+    expect(stripRubyNotation('漢字《かんじ》だ')).toBe('漢字だ');
+    expect(stripRubyNotation('ルビなし')).toBe('ルビなし');
+  });
+
+  it('keeps unclosed ruby notation as literal text', () => {
+    const glyphs = layoutBubbleText({
+      text: '漢字《かんじ', x: 0, y: 0, width: 300, height: 120,
+      fontSize: 22, vertical: false,
+    });
+    expect(glyphs.some((g) => g.ruby)).toBe(false);
+    expect(glyphs.map((g) => g.text).join('')).toContain('《');
+  });
+
+  it('does not count ruby glyphs as extra lines when fitting', () => {
+    const plain = fitBubbleToText({
+      text: '漢字だよ', fontSize: 22, vertical: true,
+      currentWidth: 120, currentHeight: 240,
+    });
+    const withRuby = fitBubbleToText({
+      text: '｜漢字《かんじ》だよ', fontSize: 22, vertical: true,
+      currentWidth: 120, currentHeight: 240,
+    });
+    // Same column count; only the ruby side room widens the bubble.
+    expect(withRuby.height).toBeLessThanOrEqual(plain.height + 30);
+    expect(withRuby.width).toBeGreaterThanOrEqual(plain.width);
+  });
+});
+
+describe('arc lettering', () => {
+  it('arches horizontal text up in the middle and rotates glyphs', () => {
+    const glyphs = layoutBubbleText({
+      text: 'あいうえお', x: 0, y: 0, width: 300, height: 120,
+      fontSize: 32, vertical: false, arc: 1,
+    });
+    const middle = glyphs[2];
+    expect(middle.y).toBeLessThan(glyphs[0].y);
+    expect(middle.y).toBeLessThan(glyphs[4].y);
+    expect(glyphs[0].rotate).toBeLessThan(0);
+    expect(glyphs[4].rotate).toBeGreaterThan(0);
+  });
+
+  it('bows vertical text sideways', () => {
+    const glyphs = layoutBubbleText({
+      text: 'あいうえお', x: 0, y: 0, width: 120, height: 300,
+      fontSize: 32, vertical: true, arc: 1,
+    });
+    expect(glyphs[2].x).toBeGreaterThan(glyphs[0].x);
+    expect(glyphs[2].x).toBeGreaterThan(glyphs[4].x);
+  });
+
+  it('leaves layout unchanged without arc', () => {
+    const glyphs = layoutBubbleText({
+      text: 'あい', x: 0, y: 0, width: 200, height: 100,
+      fontSize: 22, vertical: false,
+    });
+    expect(glyphs.every((g) => g.rotate === undefined)).toBe(true);
+  });
+});
+
+describe('diamond composition (Postext-style lettering)', () => {
+  const columnLengths = (text: string, width: number, height: number, vertical: boolean) => {
+    const glyphs = layoutBubbleText({ text, x: 0, y: 0, width, height, fontSize: 20, vertical, lineSpacing: 1.35 });
+    const groups = new Map<number, number>();
+    for (const glyph of glyphs) {
+      const key = Math.round(vertical ? glyph.x : glyph.y);
+      groups.set(key, (groups.get(key) ?? 0) + 1);
+    }
+    return [...groups.values()];
+  };
+
+  it('tapers vertical columns: middle longest, ends shorter, no stub', () => {
+    // 28 characters at a capacity of about 11 per column: greedy would
+    // give 11/11/5; the diamond gives roughly 8/11/8.
+    const text = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふ';
+    const lengths = columnLengths(text, 220, 275, true);
+    expect(lengths.length).toBe(3);
+    expect(lengths[1]).toBeGreaterThanOrEqual(lengths[0]);
+    expect(lengths[1]).toBeGreaterThanOrEqual(lengths[2]);
+    expect(lengths[2]).toBeGreaterThanOrEqual(6);
+    expect(lengths.reduce((a, b) => a + b, 0)).toBe(Array.from(text).length);
+  });
+
+  it('balances two columns instead of filling the first', () => {
+    const text = 'あいうえおかきくけこさしすせそたちつ';
+    const lengths = columnLengths(text, 220, 275, true);
+    expect(lengths.length).toBe(2);
+    expect(Math.abs(lengths[0] - lengths[1])).toBeLessThanOrEqual(1);
+  });
+
+  it('tapers horizontal lines the same way', () => {
+    const text = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふ';
+    const lengths = columnLengths(text, 275, 220, false);
+    expect(lengths.length).toBe(3);
+    expect(lengths[1]).toBeGreaterThanOrEqual(lengths[0]);
+    expect(lengths[2]).toBeGreaterThanOrEqual(6);
+  });
+
+  it('keeps kinsoku: no column starts with closing punctuation', () => {
+    const text = 'これはテストです。少し長めのセリフを入れて、折り返しを見ます。';
+    const glyphs = layoutBubbleText({ text, x: 0, y: 0, width: 220, height: 240, fontSize: 20, vertical: true });
+    const columns = new Map<number, string[]>();
+    for (const glyph of glyphs) {
+      const key = Math.round(glyph.x);
+      columns.set(key, [...(columns.get(key) ?? []), glyph.text]);
+    }
+    for (const column of columns.values()) {
+      expect('、。！？'.includes(column[0])).toBe(false);
+    }
+    expect([...columns.values()].flat().join('')).toBe(text);
+  });
+});
+
+describe('uniform text margin', () => {
+  it('insets the text box by the same margin on every side', () => {
+    const box = bubbleTextBox({ x: 0, y: 0, width: 250, height: 340, kind: 'oval', fontSize: 22 });
+    expect(box.x).toBeCloseTo(box.y, 5);
+    expect(250 - box.width).toBeCloseTo(340 - box.height, 5);
+    expect(box.x).toBeCloseTo(22 * 0.95, 5);
+  });
+
+  it('fit size is the text block plus the uniform margin', () => {
+    const text = 'じゃあ、今年の合宿も頑張ろうね！';
+    const size = fitBubbleToText({ text, fontSize: 22, vertical: true, lineSpacing: 1.35, currentWidth: 156, currentHeight: 200, kind: 'oval' });
+    const box = bubbleTextBox({ x: 0, y: 0, width: size.width, height: size.height, kind: 'oval', fontSize: 22 });
+    const glyphs = layoutBubbleText({ text, ...box, fontSize: 22, vertical: true, lineSpacing: 1.35 });
+    const xs = glyphs.map((g) => g.x);
+    const ys = glyphs.map((g) => g.y);
+    // Glyphs stay inside the bubble with margin on all sides.
+    expect(Math.min(...xs)).toBeGreaterThan(11);
+    expect(Math.max(...xs)).toBeLessThan(size.width - 11);
+    expect(Math.min(...ys)).toBeGreaterThan(11);
+    expect(Math.max(...ys)).toBeLessThan(size.height - 11);
+  });
+});
+
+describe('phrase-boundary breaks', () => {
+  const columnsOf = (text: string) => {
+    const size = fitBubbleToText({ text, fontSize: 22, vertical: true, lineSpacing: 1.3, currentWidth: 136, currentHeight: 200, kind: 'oval' });
+    const box = bubbleTextBox({ x: 0, y: 0, width: size.width, height: size.height, kind: 'oval', fontSize: 22 });
+    const glyphs = layoutBubbleText({ text, ...box, fontSize: 22, vertical: true, lineSpacing: 1.3 });
+    const columns = new Map<number, string[]>();
+    for (const glyph of glyphs.filter((g) => !g.ruby)) {
+      const key = Math.round(glyph.x);
+      columns.set(key, [...(columns.get(key) ?? []), glyph.text]);
+    }
+    return [...columns.values()].map((column) => column.join(''));
+  };
+
+  it('does not split 今年 or a ruby base across columns', () => {
+    const columns = columnsOf('じゃあ、今年の｜合宿《がっしゅく》も頑張ろうね！');
+    expect(columns.join('')).toBe('じゃあ、今年の合宿も頑張ろうね！');
+    expect(columns.some((column) => column.endsWith('今'))).toBe(false);
+    expect(columns.some((column) => column.endsWith('合'))).toBe(false);
+  });
+
+  it('does not split まだ / 考えて in a narration line', () => {
+    const columns = columnsOf('この時はまだ、帰り道のことなんて考えてなかった');
+    expect(columns.some((column) => column.endsWith('ま'))).toBe(false);
+    expect(columns.some((column) => column.endsWith('考'))).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ export type Panel = {
   id: string; points: Point[]; strokeWidth: number;
   /** Per-panel appearance overrides; undefined follows the page settings. */
   fill?: string; borderColor?: string; borderWidth?: number; borderVisible?: boolean;
+  borderStyle?: 'solid' | 'dashed' | 'double' | 'rounded';
 };
 export type TopologyVertex = { id: string; x: number; y: number; boundaryIds: string[] };
 export type TopologyBoundary = { id: string; normal: Point; offset: number; axis: 'vertical' | 'horizontal' | 'diagonal'; fixed: boolean; edgeIds: string[] };
@@ -11,7 +12,13 @@ export type TopologyHalfEdge = { id: string; edgeId: string; originVertexId: str
 export type TopologyFace = { id: string; panelId: string; outerHalfEdgeId: string };
 export type PanelTopology = { version: 1; page: { width: number; height: number }; vertices: TopologyVertex[]; boundaries: TopologyBoundary[]; edges: TopologyEdge[]; halfEdges: TopologyHalfEdge[]; faces: TopologyFace[] };
 
-export type ImageAsset = { id: string; src: string; name: string; width: number; height: number; hasAlpha?: boolean };
+export type ImageAsset = {
+  id: string; src: string; name: string; width: number; height: number; hasAlpha?: boolean;
+  /** Registered in the material library: kept in the saved project and the
+   * autosave even while nothing places it. Assets without this flag (a
+   * replaced image's old source, say) drop out of the save once unreferenced. */
+  library?: boolean;
+};
 export type ImageItem = {
   id: string; assetId?: string; src?: string; name: string; x: number; y: number;
   width: number; height: number; rotation: number; panelId: string | null; opacity: number; keepAspectRatio?: boolean; flipX?: boolean;
@@ -31,9 +38,17 @@ export type Bubble = {
   /** Hand-drawn wobble of the outline, 0 (clean) to 1. Seed fixes the pattern. */
   wobble?: number; wobbleSeed?: number;
   /** Bubble appearance. fill 'none' with strokeWidth 0 is frameless text; fill 'none' alone is a transparent bubble that keeps its outline. */
-  fill?: string; strokeColor?: string; strokeWidth?: number; halo?: boolean;
-  /** Dotted outline for whispering voices (ささやき). Default solid. */
-  strokeStyle?: 'solid' | 'dotted';
+  fill?: string; /** Fill opacity 0..1. New bubbles default to 0.9: a slightly
+   * translucent white lets color art breathe through the outline
+   * instead of pasting a solid white shape over it. */
+  fillOpacity?: number; strokeColor?: string; strokeWidth?: number; halo?: boolean;
+  /** Dotted outline for whispering voices (ささやき), wavy outline for
+   * trembling voices (震え声, glyphs jitter too). Default solid. */
+  strokeStyle?: 'solid' | 'dotted' | 'wavy';
+  /** Arc curvature of the lettering, -1..1 (描き文字の弧状変形). */
+  textArc?: number;
+  /** Per-glyph rotation in degrees (描き文字の文字ごと角度) and its deterministic jitter range. */
+  glyphRotation?: number; glyphRotationJitter?: number;
   textColor?: string; bold?: boolean; italic?: boolean;
   /** Line alignment: start/center/end = left/center/right for horizontal
    * text, top/center/bottom for vertical. Default center. */
@@ -74,11 +89,29 @@ export type Bubble = {
   /** Size was set by hand (handles / numeric): text edits no longer refit it. */
   manualSize?: boolean;
 };
-export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string };
+/** Effect lines (効果線): concentration lines or speed lines in a box,
+ * clipped to their panel when they have one. */
+export type EffectItem = {
+  id: string; kind: 'concentration' | 'speed';
+  x: number; y: number; width: number; height: number;
+  panelId: string | null;
+  color?: string; opacity?: number;
+  /** Number of lines. */
+  density?: number;
+  /** Concentration: clear-center radius as a ratio of the box radius. */
+  innerRadius?: number;
+  /** Speed lines: direction in degrees (0 = left to right). */
+  angle?: number;
+  lineWidth?: number;
+  /** Pattern seed; re-rolling changes the line arrangement. */
+  seed?: number;
+  zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
+};
+export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string; borderStyle?: 'solid' | 'dashed' | 'double' | 'rounded' };
 export type PageData = {
   id: string;
-  page: { width: number; height: number; background: string; panelBorder?: PanelBorderSettings; backgroundAssetId?: string; pageNumber?: boolean };
-  panels: Panel[]; images: ImageItem[]; bubbles: Bubble[]; topology?: PanelTopology;
+  page: { width: number; height: number; background: string; panelBorder?: PanelBorderSettings; backgroundAssetId?: string; pageNumber?: boolean; /** Print settings in page px: bleed included in the page size, safe margin inside the trim line. */ print?: { bleed: number; safe: number } };
+  panels: Panel[]; images: ImageItem[]; bubbles: Bubble[]; effects?: EffectItem[]; topology?: PanelTopology;
 };
 export type Project = {
   version: 3;

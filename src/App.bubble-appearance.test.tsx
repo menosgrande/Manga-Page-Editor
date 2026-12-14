@@ -172,10 +172,11 @@ describe('inspector density', () => {
     const el = await renderApp();
     await selectBubble(el);
     const labels = [...el.querySelectorAll('.inspector .property-section > label')].map((node) => node.textContent);
-    expect(labels).toEqual(['文字', '形状', 'トゲ', '色']);
-    // Position/size folds away too; format controls sit in one toolbar row.
+    expect(labels).toEqual(['文字', '形状', 'トゲ', 'サイズ', '色']);
+    // Shape/tail/size stay open up front; the font list and the
+    // detail controls fold away by default.
     const summaries = [...el.querySelectorAll('.inspector details.property-section > summary')].map((node) => node.textContent);
-    expect(summaries).toEqual(['位置・サイズ', '詳細']);
+    expect(summaries).toEqual(['フォント', '詳細']);
     expect(el.querySelector('button[aria-label="太字"]')).toBeTruthy();
     expect(el.querySelector('button[aria-label="斜体"]')).toBeTruthy();
     expect(el.querySelector('button[aria-label="文字揃え 中央"]')).toBeTruthy();
@@ -393,7 +394,8 @@ describe('bubble catalog', () => {
     // the placeholder text (smaller than the 350px catalog aspect) and
     // the hex shape choice selected.
     const width = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.querySelector('label')?.textContent === '幅')?.querySelector('input') as HTMLInputElement).value);
-    expect(width).toBe(189);
+    // Diamond composition + uniform margin fit for the placeholder.
+    expect(width).toBe(177);
     const hexChoice = [...el.querySelectorAll('.inspector .bubble-choice')].find((b) => b.textContent?.includes('六角'));
     expect(hexChoice?.className).toContain('selected');
     expect(el.querySelector('input[aria-label="輪郭の揺れ"]')).toBeTruthy();
@@ -427,7 +429,7 @@ describe('shout spike controls', () => {
     expect(inner).toBeTruthy();
     expect(el.querySelector('input[aria-label="とげ数"]')).toBeTruthy();
     expect(Number(outer.value)).toBeCloseTo(1);
-    expect(Number(inner.value)).toBeCloseTo(0.7);
+    expect(Number(inner.value)).toBeCloseTo(0.75);
     const setValue = (input: HTMLInputElement, value: string) => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
       setter?.call(input, value);

@@ -39,8 +39,8 @@ const seededProject: Project = {
   }],
 };
 
-async function renderApp() {
-  await saveAutosave(seededProject);
+async function renderApp(project: Project = seededProject) {
+  await saveAutosave(project);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -72,13 +72,18 @@ describe('left tab sidebar', () => {
     expect(el.querySelector('.left-panel')).toBeNull();
   });
 
-  it('places an asset from the layers panel into the selected panel', async () => {
+  it('places an asset from the assets tab into the selected panel', async () => {
     const el = await renderApp();
     const svg = el.querySelector('svg.page-svg');
     await act(async () => {
       svg?.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 500, button: 0 }));
     });
+    // Material lives in its own tab, not at the bottom of the layers tab.
+    expect(el.querySelectorAll('.asset-item').length).toBe(0);
+    await clickLabel(el, 'タブ 素材');
+    expect(el.querySelector('.left-panel-head')?.textContent).toContain('素材');
     expect(el.querySelectorAll('.asset-item').length).toBe(1);
+    expect(el.querySelector('.asset-item')?.textContent).toContain('未使用');
     await clickLabel(el, '素材 test.png を配置');
     expect(el.querySelector('.statusbar')?.textContent).toContain('コマに配置しました');
     expect(el.querySelectorAll('svg.page-svg image').length).toBeGreaterThanOrEqual(1);
@@ -90,7 +95,9 @@ describe('left tab sidebar', () => {
     await act(async () => {
       svg?.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 500, button: 0 }));
     });
+    await clickLabel(el, 'タブ 素材');
     await clickLabel(el, '素材 test.png を配置');
+    await clickLabel(el, 'タブ レイヤー');
     const head = el.querySelector('.layer-group-head');
     // Image is selected: group head is only a parent hint, not selected.
     expect(head?.classList.contains('active-parent')).toBe(true);
@@ -102,5 +109,37 @@ describe('left tab sidebar', () => {
     });
     expect(head?.classList.contains('selected')).toBe(true);
     expect(head?.classList.contains('active-parent')).toBe(false);
+  });
+
+  it('sequential placement continues from unused material, not the head', async () => {
+    const asset = (id: string, name: string) => ({ id, name, src: 'data:image/png;base64,iVBORw0KGgo=', width: 400, height: 300, library: true });
+    const panel = (id: string, x: number) => ({
+      id,
+      points: [{ x, y: 0 }, { x: x + 266, y: 0 }, { x: x + 266, y: 1131 }, { x, y: 1131 }],
+      strokeWidth: 5,
+    });
+    const project: Project = {
+      version: 3,
+      assets: [asset('a1', 'one.png'), asset('a2', 'two.png'), asset('a3', 'three.png')],
+      pages: [{
+        id: 'page-1',
+        page: { width: 800, height: 1131, background: '#ffffff', panelBorder: { color: '#000000', visible: true, width: 5, outerWidth: 5, gutter: 8, fill: 'none' } },
+        panels: [panel('p1', 0), panel('p2', 267), panel('p3', 534)],
+        images: [{ id: 'img-1', assetId: 'a1', name: 'one.png', x: 0, y: 0, width: 266, height: 200, rotation: 0, panelId: 'p1', opacity: 1 }],
+        bubbles: [],
+      }],
+    };
+    const el = await renderApp(project);
+    await clickLabel(el, 'タブ 素材');
+    const sequential = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('未使用素材を空きコマへ順に配置'));
+    expect(sequential?.textContent).toContain('（2）');
+    await act(async () => { sequential?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    expect(el.querySelector('.statusbar')?.textContent).toContain('2枚を空きコマへ順に配置しました');
+    // one.png was already placed once; sequential must not place it again.
+    const metas = [...el.querySelectorAll('.asset-item')].map((item) => item.textContent);
+    expect(metas[0]).toContain('配置1');
+    expect(metas[1]).toContain('配置1');
+    expect(metas[2]).toContain('配置1');
+    expect(el.querySelectorAll('svg.page-svg image').length).toBe(3);
   });
 });

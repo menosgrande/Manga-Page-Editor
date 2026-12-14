@@ -129,10 +129,10 @@ describe('save robustness', () => {
   it('keeps current work when the file is not JSON', async () => {
     const el = await renderApp();
     await createBubble(el);
-    expect(el.querySelectorAll('svg.page-svg path[fill="#fff"]').length).toBeGreaterThan(0);
+    expect(el.querySelectorAll('svg.page-svg path[fill="#ffffff"]').length).toBeGreaterThan(0);
     await loadFile(el, 'this is not json');
     expect(notice(el)).toContain('JSONとして読み取れませんでした');
-    expect(el.querySelectorAll('svg.page-svg path[fill="#fff"]').length).toBeGreaterThan(0);
+    expect(el.querySelectorAll('svg.page-svg path[fill="#ffffff"]').length).toBeGreaterThan(0);
   });
 
   it('keeps current work and names the reason for a structurally broken project', async () => {
@@ -142,7 +142,7 @@ describe('save robustness', () => {
     await loadFile(el, JSON.stringify({ version: 2, page: { width: 800, height: 1131, background: 'white' }, panels: [panel, panel], assets: [], images: [], bubbles: [] }));
     expect(notice(el)).toContain('読み込めませんでした');
     expect(notice(el)).toContain('重複');
-    expect(el.querySelectorAll('svg.page-svg path[fill="#fff"]').length).toBeGreaterThan(0);
+    expect(el.querySelectorAll('svg.page-svg path[fill="#ffffff"]').length).toBeGreaterThan(0);
   });
 
   it('loads a repairable project and reports the repair', async () => {
