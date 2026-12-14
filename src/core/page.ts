@@ -1,6 +1,6 @@
 import { buildPanelTopology } from './topology';
 import { panelBounds, panelDisplayBounds, remapImageToBounds } from './image-placement';
-import type { Bubble, ImageItem, Panel, PanelTopology, Point } from './types';
+import type { Bubble, EffectItem, ImageItem, Panel, PanelTopology, Point } from './types';
 
 export type PageDimensions = { width: number; height: number };
 
@@ -27,6 +27,7 @@ export type ResizedPageContent = {
   panels: Panel[];
   images: ImageItem[];
   bubbles: Bubble[];
+  effects: EffectItem[];
   topology: PanelTopology;
 };
 
@@ -37,6 +38,7 @@ export function resizePageContents(
   from: PageDimensions,
   to: PageDimensions,
   gutter = 0,
+  effects: EffectItem[] = [],
 ): ResizedPageContent {
   const scaleX = to.width / from.width;
   const scaleY = to.height / from.height;
@@ -86,10 +88,20 @@ export function resizePageContents(
     letterSpacing: bubble.letterSpacing === undefined ? undefined : bubble.letterSpacing * scale,
   }));
 
+  const resizedEffects = effects.map((effect) => ({
+    ...effect,
+    x: effect.x * scale + offsetX,
+    y: effect.y * scale + offsetY,
+    width: effect.width * scale,
+    height: effect.height * scale,
+    lineWidth: effect.lineWidth === undefined ? undefined : effect.lineWidth * scale,
+  }));
+
   return {
     panels: resizedPanels,
     images: resizedImages,
     bubbles: resizedBubbles,
+    effects: resizedEffects,
     topology: resizedTopology,
   };
 }

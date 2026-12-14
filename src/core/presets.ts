@@ -12,7 +12,12 @@ export interface PanelPreset {
   id: string;
   name: string;
   category: string;
-  panels: { points: [number, number][] }[];
+  panels: {
+    points: [number, number][];
+    /** Per-panel appearance the preset carries (e.g. a frameless title band). */
+    fill?: string;
+    borderVisible?: boolean;
+  }[];
 }
 
 type Pt = [number, number];
@@ -66,17 +71,26 @@ export const PANEL_PRESETS: PanelPreset[] = [
   { id: 'preset-06', name: '左右2分割', category: '基本', panels: cols([0.5, 1], [0.5, 1]) },
   { id: 'preset-07', name: '左右3分割', category: '基本', panels: cols([T, 1], [T, 1], [T, 1]) },
   { id: 'preset-08', name: '2×2', category: '基本', panels: rows([0.5, 0.5, 0.5], [0.5, 0.5, 0.5]) },
+  // Title band + 2x2, after a finished one-page layout: the title sits
+  // in its own frameless strip across the top (about an eighth of the
+  // page height), and the four panels below share the rest evenly.
+  // The strip is a real panel, so its height stays boundary-draggable.
+  { id: 'preset-43', name: 'タイトル＋2×2', category: '基本', panels: [
+    { ...rect(0, 0, 1, 0.13), fill: '#ffffff', borderVisible: false },
+    rect(0, 0.13, 0.5, 0.435), rect(0.5, 0.13, 0.5, 0.435),
+    rect(0, 0.565, 0.5, 0.435), rect(0.5, 0.565, 0.5, 0.435),
+  ] },
   { id: 'preset-09', name: '2列×3段', category: '基本', panels: rows([T, 0.5, 0.5], [T, 0.5, 0.5], [T, 0.5, 0.5]) },
   { id: 'preset-10', name: '3列×2段', category: '基本', panels: rows([0.5, T, T, T], [0.5, T, T, T]) },
   { id: 'preset-11', name: '3×3', category: '基本', panels: rows([T, T, T, T], [T, T, T, T], [T, T, T, T]) },
 
   // 比率
-  { id: 'preset-12', name: '上大・下小', category: '比率', panels: rows([0.62, 1], [0.38, 1]) },
-  { id: 'preset-13', name: '上小・下大', category: '比率', panels: rows([0.38, 1], [0.62, 1]) },
-  { id: 'preset-14', name: '左大・右小', category: '比率', panels: cols([0.62, 1], [0.38, 1]) },
-  { id: 'preset-15', name: '左小・右大', category: '比率', panels: cols([0.38, 1], [0.62, 1]) },
-  { id: 'preset-16', name: '中央大（縦）', category: '比率', panels: rows([0.2, 1], [0.6, 1], [0.2, 1]) },
-  { id: 'preset-17', name: '中央大（横）', category: '比率', panels: cols([0.2, 1], [0.6, 1], [0.2, 1]) },
+  { id: 'preset-12', name: '上大・下小', category: '比率', panels: rows([0.58, 1], [0.42, 1]) },
+  { id: 'preset-13', name: '上小・下大', category: '比率', panels: rows([0.42, 1], [0.58, 1]) },
+  { id: 'preset-14', name: '左大・右小', category: '比率', panels: cols([0.58, 1], [0.42, 1]) },
+  { id: 'preset-15', name: '左小・右大', category: '比率', panels: cols([0.42, 1], [0.58, 1]) },
+  { id: 'preset-16', name: '中央大（縦）', category: '比率', panels: rows([0.24, 1], [0.52, 1], [0.24, 1]) },
+  { id: 'preset-17', name: '中央大（横）', category: '比率', panels: cols([0.24, 1], [0.52, 1], [0.24, 1]) },
   { id: 'preset-18', name: '上1・下2', category: '比率', panels: rows([0.5, 1], [0.5, 0.5, 0.5]) },
   { id: 'preset-19', name: '上2・下1', category: '比率', panels: rows([0.5, 0.5, 0.5], [0.5, 1]) },
   { id: 'preset-20', name: '左1・右2', category: '比率', panels: cols([0.5, 1], [0.5, 0.5, 0.5]) },
@@ -90,9 +104,9 @@ export const PANEL_PRESETS: PanelPreset[] = [
   { id: 'preset-28', name: '田の字＋下1', category: '比率', panels: rows([0.33, 0.5, 0.5], [0.33, 0.5, 0.5], [0.34, 1]) },
   { id: 'preset-29', name: '上1＋田の字', category: '比率', panels: rows([0.34, 1], [0.33, 0.5, 0.5], [0.33, 0.5, 0.5]) },
   { id: 'preset-30', name: '中央細3列', category: '比率', panels: cols([0.42, 1], [0.16, 1], [0.42, 1]) },
-  { id: 'preset-31', name: '左大・右2（比率）', category: '比率', panels: cols([0.62, 1], [0.38, 0.4, 0.6]) },
-  { id: 'preset-32', name: '階段3段', category: '比率', panels: rows([T, 0.6, 0.4], [T, 0.4, 0.6], [T, 0.6, 0.4]) },
-  { id: 'preset-33', name: '階段4段', category: '比率', panels: rows([Q, 0.6, 0.4], [Q, 0.4, 0.6], [Q, 0.6, 0.4], [Q, 0.4, 0.6]) },
+  { id: 'preset-31', name: '左大・右2（比率）', category: '比率', panels: cols([0.58, 1], [0.42, 0.44, 0.56]) },
+  { id: 'preset-32', name: '階段3段', category: '比率', panels: rows([T, 0.56, 0.44], [T, 0.44, 0.56], [T, 0.56, 0.44]) },
+  { id: 'preset-33', name: '階段4段', category: '比率', panels: rows([Q, 0.56, 0.44], [Q, 0.44, 0.56], [Q, 0.56, 0.44], [Q, 0.44, 0.56]) },
 
   // 斜め
   { id: 'preset-34', name: '斜め2分割（右上がり）', category: '斜め', panels: [
@@ -174,6 +188,8 @@ export function presetPanels(
     id: createId(),
     points: panel.points.map(([x, y]) => ({ x: x * size.width, y: y * size.height })),
     strokeWidth: 5,
+    ...(panel.fill !== undefined ? { fill: panel.fill } : {}),
+    ...(panel.borderVisible !== undefined ? { borderVisible: panel.borderVisible } : {}),
   }));
 }
 

@@ -66,7 +66,7 @@ function keyUp(keyValue: string) {
   return new window.KeyboardEvent('keyup', { key: keyValue, bubbles: true });
 }
 function bubbleCount(el: HTMLElement) {
-  return el.querySelectorAll('svg.page-svg g > path[fill="#fff"]').length;
+  return el.querySelectorAll('svg.page-svg g > path[fill="#ffffff"]').length;
 }
 function xInputValue(el: HTMLElement) {
   const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
@@ -106,7 +106,7 @@ describe('shortcuts and context menu', () => {
     expect(Number(xInputValue(el))).toBe(before + 11);
     // Undo removes the whole nudge as one step (selection clears, so reselect).
     await act(async () => { window.dispatchEvent(key('z', { ctrlKey: true })); });
-    const group = el.querySelector('svg.page-svg g > path[fill="#fff"]')?.parentElement;
+    const group = el.querySelector('svg.page-svg g > path[fill="#ffffff"]')?.parentElement;
     await act(async () => { group?.dispatchEvent(pointer('pointerdown', 430, 500)); });
     expect(Number(xInputValue(el))).toBeLessThan(before + 11);
   });

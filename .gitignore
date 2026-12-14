@@ -6,3 +6,6 @@ src/assets/*.woff2
 .vite/
 *.tsbuildinfo
 .DS_Store
+
+# Local test material/settings: never send to the public repo (default form only)
+test-material/

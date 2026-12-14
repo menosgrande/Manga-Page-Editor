@@ -138,7 +138,7 @@ describe('audit fixes 2026-12-12', () => {
 
   it('offers print-scale, white-background and ORA export', async () => {
     const el = await renderApp();
-    await clickButton('PNG出力');
+    await clickButton('出力設定');
     const menu = el.querySelector('.export-menu');
     expect(menu?.textContent).toContain('4x');
     expect(menu?.textContent).toContain('3200×4524px');

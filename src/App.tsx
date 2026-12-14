@@ -1,26 +1,34 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { ArrowDownToLine, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut, LayoutGrid, Files, X, Eye, EyeOff, Lock, Unlock, Image as ImageIcon, Bold, Italic, AlignLeft, AlignCenter, AlignRight} from 'lucide-react';
-import { pointsToPath, snapSplitLine } from './core/geometry';
+import { ArrowDownToLine, FileImage, FolderOpen, ImagePlus, Layers, MessageCircle, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut, LayoutGrid, Files, X, Eye, EyeOff, Lock, Unlock, Image as ImageIcon, Bold, Italic, AlignLeft, AlignCenter, AlignRight, BringToFront, SendToBack, FlipHorizontal2, Replace, Expand, Shrink, Copy, Pencil, Type} from 'lucide-react';
+import { insetPoints, pointsToPath, roundedPointsToPath, snapSplitLine } from './core/geometry';
+import { snapRectEdges, snapRectMove, type SnapGuide, type SnapRect } from './core/snap';
 import { buildPanelTopology, mergeTopologyEdge, moveTopologyBoundary, panelNeighbors, splitPanelTopology, topologyToPanels, validatePanelTopology } from './core/topology';
-import { bubbleDoubleFramePath, bubbleOutlinePath, defaultTailMetrics, effectiveTailLength, maxTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, clampTailPoint, thoughtTailCircles, shoutRadii, preserveTailLengths, DEFAULT_BLUNTNESS } from './core/bubbles';
+import { bubbleDoubleFramePath, bubbleOutlinePath, defaultTailMetrics, effectiveTailLength, maxTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, clampTailPoint, thoughtTailCircles, shoutRadii, preserveTailLengths, DEFAULT_BLUNTNESS, DEFAULT_TAIL_BLUNTNESS } from './core/bubbles';
 import { ANTIQUE_FONT, fontFaceCssForSvg, glyphFontFamily } from './core/fonts';
 import { FontPicker } from './FontPicker';
 import { canMoveInGroup, effectiveZ, groupLayerEntries, layerEntries, layerPanelId, movedZInGroup, reorderedZInGroup } from './core/layers';
-import { DEFAULT_PANEL_BORDER, normalizeProject, normalizeProjectWithReport, replaceImageAsset, splitPanelImagePlacements } from './core/project';
-import { fitBubbleToText, bubbleTextBox, requiredBubbleExtent, layoutBubbleText } from './core/text-layout';
+import { assetUsageCounts, assetsForSave, DEFAULT_PANEL_BORDER, normalizeProject, normalizeProjectWithReport, replaceImageAsset, splitPanelImagePlacements, unusedAssets } from './core/project';
+import { fitBubbleToText, bubbleTextBox, requiredBubbleExtent, layoutBubbleText, stripRubyNotation } from './core/text-layout';
+import { anchoredBubblePosition, placeBubbleInPanel, repositionBubblesInPanel, snapBubbleToPanelEdges } from './core/bubble-layout';
+import { bubbleDialogueAdvice, panelDialogueLoad, suggestPanelAllocations } from './core/dialogue-layout';
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
-import { alignSprite, clampPan, containFit, coverFit, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, snapSprite, spritePlacement, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
+import { alignSprite, clampPan, containFit, coverFit, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
 import { clearAutosave, loadAutosave, saveAutosave, type AutosaveRecord } from './core/autosave';
-import { PAGE_H, PAGE_W, uid, type Bubble, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
+import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
+import { effectLines, EFFECT_LABELS } from './core/effects';
 import { createBlankPage, duplicatePage } from './core/pages';
 import { createZip, type ZipEntry } from './core/zip';
+import { createPsd } from './core/psd';
 import { applyPresetToPage, PANEL_PRESETS, presetPanels, readingOrderPanels, suggestPresetImageAssignments, type PanelPreset } from './core/presets';
 
 const initialPanel: Panel = { id: 'panel-root', points: [{x:0,y:0},{x:PAGE_W,y:0},{x:PAGE_W,y:PAGE_H},{x:0,y:PAGE_H}], strokeWidth: 5 };
 type Tool = 'select'|'split'|'image'|'bubble'|'text';
+// Internal material drags carry only the asset id; the live drop target
+// lives in state because dataTransfer payloads are unreadable until drop.
+const ASSET_DRAG_MIME = 'application/x-manga-asset-id';
 const BUBBLE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M14 3c6 0 11 4.2 11 9.4S20 21.8 14 21.8c-1.2 0-2.4-.2-3.5-.5L5 25l1.2-4.6C4 18.6 3 15.7 3 12.4 3 7.2 8 3 14 3z" fill="white" stroke="#17191d" stroke-width="1.6"/></svg>')}") 6 6, crosshair`;
 type HistoryEntry = { kind:'page'; pageId:string; page:PageData } | { kind:'structure'; pages:PageData[]; currentPageId:string };
-const initialPage: PageData = { id:'page-1', page:{width:PAGE_W,height:PAGE_H,background:'#ffffff',panelBorder:{...DEFAULT_PANEL_BORDER,gutter:12}}, panels:[initialPanel], images:[], bubbles:[], topology:buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology };
+const initialPage: PageData = { id:'page-1', page:{width:PAGE_W,height:PAGE_H,background:'#ffffff',panelBorder:{...DEFAULT_PANEL_BORDER,gutter:16}}, panels:[initialPanel], images:[], bubbles:[], topology:buildPanelTopology([initialPanel],{width:PAGE_W,height:PAGE_H}).topology };
 
 const SPLIT_COLORS:[string,string][]=[['#ffffff','白'],['#000000','黒'],['#808080','グレー'],['#d84e55','赤'],['#3fa7ff','青'],['#3fbf72','緑'],['#ffd23f','黄'],['#ff8c42','橙']];
 // Light frame colors (the white default) disappear on the transparent
@@ -50,23 +58,24 @@ type BubbleCatalogItem = {
   vertical?: boolean; fontSize?: number; preset?: Partial<Bubble>;
 };
 const BUBBLE_CATALOG: BubbleCatalogItem[] = [
-  {name:'丸',group:'基本',kind:'oval',size:[190,240],tail:[-0.55,0.84],tailLength:44,preset:{wobble:0.9,wobbleSeed:1.2,tailWidth:25,tailCurve:0.12}},
-  {name:'丸・右下',group:'基本',kind:'oval',size:[210,210],tail:[0.62,0.78],tailLength:42,preset:{wobble:0.9,wobbleSeed:3.4,tailWidth:25,tailCurve:-0.12}},
-  {name:'四角',group:'基本',kind:'rect',size:[180,240],tail:[1,0.28],tailLength:42,preset:{wobble:0.55,wobbleSeed:2.1,tailWidth:24}},
-  {name:'角丸',group:'基本',kind:'rounded',size:[270,150],tail:[0.28,1],tailLength:40,vertical:false,preset:{wobble:0.7,wobbleSeed:4.6,tailWidth:25,tailCurve:0.1}},
-  {name:'六角',group:'基本',kind:'hex',size:[350,175],tail:[0,1],tailLength:36,vertical:false,preset:{wobble:0.65,wobbleSeed:0.7,tailWidth:23}},
-  {name:'タグ',group:'特殊',kind:'tag',size:[175,245],tail:[1,0.38],tailLength:42,preset:{wobble:0.65,wobbleSeed:5.3,tailWidth:24}},
-  {name:'丸・とげなし',group:'特殊',kind:'oval',size:[185,235],tail:null,tailLength:0,preset:{wobble:0.9,wobbleSeed:2.8,tailHidden:true}},
-  {name:'四角・とげなし',group:'特殊',kind:'rect',size:[185,235],tail:null,tailLength:0,preset:{wobble:0.5,wobbleSeed:1.6,tailHidden:true}},
-  {name:'ささやき',group:'特殊',kind:'oval',size:[185,235],tail:[-0.5,0.87],tailLength:42,fontSize:19,preset:{wobble:0.85,wobbleSeed:6.1,tailWidth:23,strokeStyle:'dotted'}},
-  {name:'二重線',group:'特殊',kind:'oval',size:[175,245],tail:[-0.5,0.87],tailLength:44,preset:{wobble:0.85,wobbleSeed:0.4,doubleFrame:true,tailWidth:24}},
+  {name:'丸',group:'基本',kind:'oval',size:[175,255],tail:[-0.55,0.84],tailLength:13,preset:{wobble:0.9,wobbleSeed:1.2,tailWidth:12,tailCurve:0.3}},
+  {name:'丸・右下',group:'基本',kind:'oval',size:[190,230],tail:[0.62,0.78],tailLength:13,preset:{wobble:0.9,wobbleSeed:3.4,tailWidth:12,tailCurve:-0.3}},
+  {name:'四角',group:'基本',kind:'rect',size:[170,250],tail:[1,0.28],tailLength:13,preset:{wobble:0.55,wobbleSeed:2.1,tailWidth:12}},
+  {name:'角丸',group:'基本',kind:'rounded',size:[270,150],tail:[0.28,1],tailLength:13,vertical:false,preset:{wobble:0.7,wobbleSeed:4.6,tailWidth:12,tailCurve:0.25}},
+  {name:'六角',group:'基本',kind:'hex',size:[350,175],tail:[0,1],tailLength:13,vertical:false,preset:{wobble:0.65,wobbleSeed:0.7,tailWidth:12}},
+  {name:'タグ',group:'特殊',kind:'tag',size:[165,250],tail:[1,0.38],tailLength:13,preset:{wobble:0.65,wobbleSeed:5.3,tailWidth:12}},
+  {name:'丸・とげなし',group:'特殊',kind:'oval',size:[175,250],tail:null,tailLength:0,preset:{wobble:0.9,wobbleSeed:2.8,tailHidden:true}},
+  {name:'四角・とげなし',group:'特殊',kind:'rect',size:[175,250],tail:null,tailLength:0,preset:{wobble:0.5,wobbleSeed:1.6,tailHidden:true}},
+  {name:'ささやき',group:'特殊',kind:'oval',size:[175,245],tail:[-0.5,0.87],tailLength:13,fontSize:19,preset:{wobble:0.85,wobbleSeed:6.1,tailWidth:12,strokeStyle:'dotted'}},
+  {name:'震え声',group:'特殊',kind:'oval',size:[175,245],tail:[-0.5,0.87],tailLength:13,fontSize:20,preset:{wobble:0.7,wobbleSeed:7.3,tailWidth:12,strokeStyle:'wavy'}},
+  {name:'二重線',group:'特殊',kind:'oval',size:[170,250],tail:[-0.5,0.87],tailLength:13,preset:{wobble:0.85,wobbleSeed:0.4,doubleFrame:true,tailWidth:12}},
   {name:'心の声・丸',group:'特殊',kind:'oval',size:[185,185],tail:[0.72,0.7],tailLength:96,fontSize:20,preset:{wobble:0.8,wobbleSeed:5.8,thoughtTail:true}},
-  {name:'雲・小',group:'雲・叫び',kind:'cloud',size:[215,165],tail:[-0.35,1],tailLength:34,fontSize:20,preset:{wobble:0.45,wobbleSeed:3.9,cloudBumps:7,tailWidth:20}},
-  {name:'雲・大',group:'雲・叫び',kind:'cloud',size:[370,205],tail:[0.3,1],tailLength:40,vertical:false,fontSize:25,preset:{wobble:0.45,wobbleSeed:1.9,cloudBumps:11,tailWidth:21}},
+  {name:'雲・小',group:'雲・叫び',kind:'cloud',size:[215,165],tail:[-0.35,1],tailLength:24,fontSize:20,preset:{wobble:0.45,wobbleSeed:3.9,cloudBumps:7,tailWidth:12}},
+  {name:'雲・大',group:'雲・叫び',kind:'cloud',size:[370,205],tail:[0.3,1],tailLength:13,vertical:false,fontSize:25,preset:{wobble:0.45,wobbleSeed:1.9,cloudBumps:11,tailWidth:12}},
   {name:'心の声',group:'雲・叫び',kind:'cloud',size:[215,200],tail:[-0.62,0.78],tailLength:108,fontSize:20,preset:{wobble:0.45,wobbleSeed:4.2,cloudBumps:10,thoughtTail:true}},
-  {name:'叫び・大',group:'雲・叫び',kind:'shout',size:[370,255],tail:[0.45,0.89],tailLength:40,vertical:false,fontSize:28,preset:{wobble:0.55,wobbleSeed:2.4,shoutSpikes:17,shoutOuter:1,shoutInner:0.56,tailWidth:24}},
-  {name:'叫び・小',group:'雲・叫び',kind:'shout',size:[215,185],tail:[-0.5,0.86],tailLength:38,fontSize:20,preset:{wobble:0.55,wobbleSeed:0.9,shoutSpikes:13,shoutOuter:1,shoutInner:0.66,tailWidth:22}},
-  {name:'叫び・縦',group:'雲・叫び',kind:'shout',size:[185,260],tail:[0.85,0.53],tailLength:40,fontSize:24,preset:{wobble:0.55,wobbleSeed:3.1,shoutSpikes:15,shoutOuter:1,shoutInner:0.62,tailWidth:22}},
+  {name:'叫び・大',group:'雲・叫び',kind:'shout',size:[370,255],tail:[0.45,0.89],tailLength:13,vertical:false,fontSize:28,preset:{wobble:0.55,wobbleSeed:2.4,shoutSpikes:17,shoutOuter:1,shoutInner:0.68,tailWidth:12}},
+  {name:'叫び・小',group:'雲・叫び',kind:'shout',size:[215,185],tail:[-0.5,0.86],tailLength:13,fontSize:20,preset:{wobble:0.55,wobbleSeed:0.9,shoutSpikes:13,shoutOuter:1,shoutInner:0.74,tailWidth:12}},
+  {name:'叫び・縦',group:'雲・叫び',kind:'shout',size:[185,260],tail:[0.85,0.53],tailLength:13,fontSize:24,preset:{wobble:0.55,wobbleSeed:3.1,shoutSpikes:15,shoutOuter:1,shoutInner:0.72,tailWidth:12}},
 ];
 
 function catalogTailTip(cx:number,cy:number,width:number,height:number,tail:[number,number],length:number):Point{
@@ -79,9 +88,12 @@ function catalogTailTip(cx:number,cy:number,width:number,height:number,tail:[num
 
 const PLACEHOLDER_TEXT='文字を入力';
 const DEFAULT_FONT_SIZE=22;
-const DEFAULT_LINE_SPACING=1.35;
-function bubbleFromCatalog(item:BubbleCatalogItem,p:Point,panelId:string|null):Bubble{
-  const fontSize=item.fontSize??DEFAULT_FONT_SIZE;
+const DEFAULT_LINE_SPACING=1.25;
+function bubbleFromCatalog(item:BubbleCatalogItem,p:Point,panelId:string|null,baseFontSize=DEFAULT_FONT_SIZE):Bubble{
+  // One standard type size per page (Postext-style): catalog variants
+  // keep only their relative scale (whisper smaller, shout larger) on
+  // top of the size the page already uses.
+  const fontSize=Math.max(10,Math.round(baseFontSize*((item.fontSize??DEFAULT_FONT_SIZE)/DEFAULT_FONT_SIZE)));
   const vertical=item.vertical??true;
   // Start at the size the placeholder text needs (keeping the catalog
   // shape's aspect), never larger than the catalog size: a fresh bubble
@@ -96,6 +108,9 @@ function bubbleFromCatalog(item:BubbleCatalogItem,p:Point,panelId:string|null):B
     id:uid(),x:p.x-width/2,y:p.y-height/2,width,height,
     tailX:tip.x,tailY:tip.y,text:PLACEHOLDER_TEXT,fontSize,
     vertical,kind:item.kind,panelId,
+    // Color-page defaults: slightly translucent white, a fine 2px
+    // outline, no shadow — the bubble sits in the art instead of on it.
+    fill:'#ffffff',fillOpacity:0.9,strokeColor:'#17191d',strokeWidth:2,textColor:'#111111',
     fontFamily:ANTIQUE_FONT,lineSpacing:DEFAULT_LINE_SPACING,...item.preset,
   };
 }
@@ -110,8 +125,27 @@ function textOnlyBubble(p:Point,panelId:string|null):Bubble{
     id:uid(),x:p.x-34,y:p.y-170,width:68,height:340,
     tailX:p.x,tailY:p.y+180,text:'文字',fontSize,vertical:true,kind:'oval',
     fill:'none',strokeWidth:0,tailHidden:true,panelId,bold:true,
-    fontFamily:ANTIQUE_FONT,lineSpacing:1.3,
-    textStrokeColor:'#ffffff',textStrokeWidth:Math.round(fontSize*0.34),
+    fontFamily:ANTIQUE_FONT,lineSpacing:DEFAULT_LINE_SPACING,
+    textStrokeColor:'#ffffff',textStrokeWidth:Math.round(fontSize*0.22),
+  };
+}
+
+// Page title: horizontal frameless text centered in the title band at
+// the top of the page (the タイトル＋2×2 preset's frameless strip when
+// present, otherwise the top-center of the page), sized from the page
+// width so it reads as a title next to 22px dialogue, not as a caption.
+function titleBubble(pageSize:{width:number;height:number},band:{left:number;top:number;width:number;height:number}|null,panelId:string|null):Bubble{
+  const fontSize=Math.max(28,Math.round(pageSize.width*0.062));
+  const width=Math.round(pageSize.width*0.84);
+  const height=Math.round(fontSize*1.9);
+  const cx=band?band.left+band.width/2:pageSize.width/2;
+  const cy=band?band.top+band.height/2:pageSize.height*0.065;
+  return {
+    id:uid(),x:cx-width/2,y:cy-height/2,width,height,
+    tailX:cx,tailY:cy+height/2+40,text:'タイトル',fontSize,vertical:false,kind:'oval',
+    fill:'none',strokeWidth:0,tailHidden:true,panelId,bold:true,
+    fontFamily:ANTIQUE_FONT,lineSpacing:1.15,
+    textStrokeColor:'#ffffff',textStrokeWidth:Math.round(fontSize*0.12),
   };
 }
 
@@ -129,7 +163,7 @@ function catalogPreview(item:BubbleCatalogItem):{bubble:Bubble;viewBox:string;te
   const bubble:Bubble={
     id:'preview',x:0,y:0,width,height,tailX:tip.x,tailY:tip.y,
     text:'',fontSize:20,vertical:false,kind:item.kind,...item.preset,
-    tailWidth:(item.preset?.tailWidth??28)*scale,
+    tailWidth:(item.preset?.tailWidth??12)*scale,
   };
   const pad=item.kind==='shout'?15:item.preset?.doubleFrame?9:6;
   const minX=Math.min(-pad,tip.x-6),minY=Math.min(-pad,tip.y-6);
@@ -148,30 +182,63 @@ function SplitButton({label,displayLabel,circle,description,value,noneValue,none
   </span>;
 }
 
+// Pages from a loaded project need their panel topology materialized
+// (rebuilt from the panel polygons when the file carries none).
+function prepareProjectPages(p:Project):PageData[]{
+  return p.pages.map((pg,index)=>{
+    const size={width:pg.page.width,height:pg.page.height};
+    let nextTopology:PanelTopology;let nextPanels:Panel[];
+    if(pg.topology){nextTopology=pg.topology;nextPanels=topologyToPanels(pg.topology,5,pg.panels);}
+    else{nextTopology=buildPanelTopology(pg.panels,size).topology;if(validatePanelTopology(nextTopology).length)throw new Error(`ページ${index+1}のコマ割りの整合性がありません`);nextPanels=pg.panels;}
+    return {...pg,panels:nextPanels,topology:nextTopology};
+  });
+}
+
+// A host page (the local check surface) may hand the editor a project to
+// open with, via window.__MPE_INITIAL_PROJECT__ set before this bundle
+// runs. The published editor sets nothing and still opens blank; an
+// injected project goes through the same normalization as a loaded file,
+// and the previous autosave is left untouched until the user edits.
+function injectedInitialProject():Project|null{
+  try{
+    const raw=(window as unknown as {__MPE_INITIAL_PROJECT__?:unknown}).__MPE_INITIAL_PROJECT__;
+    if(!raw)return null;
+    const p=normalizeProject(raw);
+    return {...p,pages:prepareProjectPages(p)};
+  }catch{return null;}
+}
+
 export default function App() {
+  const [initialProject] = useState<Project|null>(()=>injectedInitialProject());
   const [tool,setTool] = useState<Tool>('select');
-  const [pages,setPages] = useState<PageData[]>([initialPage]);
-  const [currentPageId,setCurrentPageId] = useState(initialPage.id);
+  const [pages,setPages] = useState<PageData[]>(()=>initialProject?.pages ?? [initialPage]);
+  const [currentPageId,setCurrentPageId] = useState(()=>initialProject?.pages[0].id ?? initialPage.id);
   const currentPage = pages.find(p=>p.id===currentPageId) ?? pages[0];
   const currentPageIndex = Math.max(0,pages.findIndex(p=>p.id===currentPage.id));
   const panels = currentPage.panels;
   const images = currentPage.images;
   const bubbles = currentPage.bubbles;
+  const effects = currentPage.effects ?? [];
   const topology = currentPage.topology!;
   const pageSize = {width:currentPage.page.width,height:currentPage.page.height};
   const background = currentPage.page.background;
   const panelBorder: PanelBorderSettings = currentPage.page.panelBorder ?? DEFAULT_PANEL_BORDER;
+  // Print settings: the page size includes the bleed; the trim line sits
+  // `bleed` px inside the page edge and the safe area `safe` px inside
+  // the trim. Defaults reproduce the long-standing fixed guides.
+  const printSettings = currentPage.page.print ?? { bleed: 12, safe: 26 };
   const updateCurrentPage = (patch:Partial<PageData>|((p:PageData)=>Partial<PageData>)) => setPages(prev=>prev.map(p=>p.id===currentPageId?{...p,...(typeof patch==='function'?(patch as (p:PageData)=>Partial<PageData>)(p):patch)}:p));
   const setPanels = (v:Panel[]|((prev:Panel[])=>Panel[])) => updateCurrentPage(p=>({panels:typeof v==='function'?(v as (prev:Panel[])=>Panel[])(p.panels):v}));
   const setImages = (v:ImageItem[]|((prev:ImageItem[])=>ImageItem[])) => updateCurrentPage(p=>({images:typeof v==='function'?(v as (prev:ImageItem[])=>ImageItem[])(p.images):v}));
   const setBubbles = (v:Bubble[]|((prev:Bubble[])=>Bubble[])) => updateCurrentPage(p=>({bubbles:typeof v==='function'?(v as (prev:Bubble[])=>Bubble[])(p.bubbles):v}));
+  const setEffects = (v:EffectItem[]|((prev:EffectItem[])=>EffectItem[])) => updateCurrentPage(p=>({effects:typeof v==='function'?(v as (prev:EffectItem[])=>EffectItem[])(p.effects??[]):v}));
   const setTopology = (v:PanelTopology) => updateCurrentPage({topology:v});
   const setPageSize = (v:{width:number;height:number}) => updateCurrentPage(p=>({page:{...p.page,width:v.width,height:v.height}}));
   const setBackground = (v:string|((prev:string)=>string)) => updateCurrentPage(p=>({page:{...p.page,background:typeof v==='function'?(v as (prev:string)=>string)(p.page.background):v}}));
   const setPanelBorder = (v:PanelBorderSettings|((prev:PanelBorderSettings)=>PanelBorderSettings)) => updateCurrentPage(p=>({page:{...p.page,panelBorder:typeof v==='function'?(v as (prev:PanelBorderSettings)=>PanelBorderSettings)(p.page.panelBorder??DEFAULT_PANEL_BORDER):v}}));
-  const [customSize,setCustomSize] = useState({width:PAGE_W,height:PAGE_H});
+  const [customSize,setCustomSize] = useState(()=>initialProject?{width:initialProject.pages[0].page.width,height:initialProject.pages[0].page.height}:{width:PAGE_W,height:PAGE_H});
   const canvasScrollRef = useRef<HTMLDivElement|null>(null);
-  const [assets,setAssets] = useState<ImageAsset[]>([]);
+  const [assets,setAssets] = useState<ImageAsset[]>(()=>initialProject?.assets ?? []);
 
   const [selected,setSelected] = useState<string|null>(null);
   const [panningId,setPanningId] = useState<string|null>(null);
@@ -181,20 +248,23 @@ export default function App() {
   const pendingPanelIdRef = useRef<string|null>(null);
   const [recoveryRecord,setRecoveryRecord] = useState<AutosaveRecord|null>(null);
   const [autosaveReady,setAutosaveReady] = useState(false);
-  const [recoveryResolved,setRecoveryResolved] = useState(false);
+  const [recoveryResolved,setRecoveryResolved] = useState(()=>!!initialProject);
   const [recoveryCorrupted,setRecoveryCorrupted] = useState(false);
   const autosaveFailedRef = useRef(false);
+  const [autosaveAlert,setAutosaveAlert] = useState<string|null>(null);
   const [hasUserEdited,setHasUserEdited] = useState(false);
   const [zoom,setZoom] = useState(.62);
   const initialFitRef = useRef(false);
-  const [exportScale,setExportScale] = useState(2);
+  const [exportScale,setExportScaleState] = useState(()=>{try{const v=Number(localStorage.getItem('mpe-export-scale'));return [1,2,3,4].includes(v)?v:2;}catch{return 2;}});
+  const setExportScale=(v:number)=>{setExportScaleState(v);try{localStorage.setItem('mpe-export-scale',String(v));}catch{}};
   const [exportMenuOpen,setExportMenuOpen] = useState(false);
   const [frameHalo,setFrameHalo]=useState(false);
   const [history,setHistory] = useState<HistoryEntry[]>([]);
   const [future,setFuture] = useState<HistoryEntry[]>([]);
   const [splitStart,setSplitStart] = useState<Point|null>(null);
+  const [snapGuides,setSnapGuides] = useState<SnapGuide[]>([]);
   const [splitEnd,setSplitEnd] = useState<Point|null>(null);
-  const [notice,setNotice] = useState('準備完了');
+  const [notice,setNotice] = useState(()=>initialProject?'作成済みテストページを読み込みました':'準備完了');
   const svgRef = useRef<SVGSVGElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const replaceModeRef = useRef<'frame'|'keepRect'>('frame');
@@ -206,14 +276,15 @@ export default function App() {
   const tailBaseDragRef = useRef<{id:string;tailIndex:number;before:PageData}|null>(null);
   const scaleDragRef = useRef<{id:string;handle:HandleId;before:PageData}|null>(null);
   const bubbleResizeRef = useRef<{id:string;handle:string;start:Point;orig:{x:number;y:number;width:number;height:number};before:PageData}|null>(null);
+  const effectResizeRef = useRef<{id:string;handle:string;start:Point;orig:{x:number;y:number;width:number;height:number};before:PageData}|null>(null);
   const wheelBurstRef = useRef<{active:boolean;timer:number|undefined}>({active:false,timer:undefined});
   const snapshot = ():HistoryEntry => ({kind:'page',pageId:currentPageId,page:currentPage});
   const structureSnapshot = ():HistoryEntry => ({kind:'structure',pages,currentPageId});
   const restorePanels = (value:Panel[]) => { setPanels(value); setTopology(buildPanelTopology(value,pageSize).topology); };
   const commit = (next:{panels:Panel[];images:ImageItem[];bubbles:Bubble[]}) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); if(next.panels!==panels)restorePanels(next.panels);else setPanels(next.panels); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
-  const commitElements = (next:{images:ImageItem[];bubbles:Bubble[]}) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setImages(next.images); setBubbles(next.bubbles); setHasUserEdited(true); };
+  const commitElements = (next:{images:ImageItem[];bubbles:Bubble[];effects?:EffectItem[]}) => { setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setImages(next.images); setBubbles(next.bubbles); if(next.effects)setEffects(next.effects); setHasUserEdited(true); };
   const commitTopology = (nextTopology:PanelTopology,nextImages:ImageItem[]) => { const nextPanels=topologyToPanels(nextTopology,5,panels); setHistory(h=>[...h.slice(-49),snapshot()]); setFuture([]); setTopology(nextTopology); setPanels(nextPanels); setImages(nextImages); setHasUserEdited(true); };
-  const project:Project = useMemo(()=>({version:3,pages,assets:assets.filter(asset=>pages.some(pg=>pg.images.some(image=>image.assetId===asset.id)))}),[pages,assets]);
+  const project:Project = useMemo(()=>({version:3,pages,assets:assetsForSave(pages,assets)}),[pages,assets]);
   const clientPoint = (clientX:number,clientY:number):Point => {
     const svg=svgRef.current; if(!svg) return {x:0,y:0};
     const p=svg.createSVGPoint(); p.x=clientX; p.y=clientY;
@@ -221,24 +292,80 @@ export default function App() {
     const q=p.matrixTransform(matrix.inverse()); return {x:q.x,y:q.y};
   };
   const point = (e:PointerEvent<SVGSVGElement>):Point => clientPoint(e.clientX,e.clientY);
-  const pointInPanel = (panel:Panel,p:Point) => {
+  const pointInPolygon = (points:Point[],p:Point) => {
     let inside=false;
-    for(let i=0,j=panel.points.length-1;i<panel.points.length;j=i++){
-      const a=panel.points[i],b=panel.points[j];
+    for(let i=0,j=points.length-1;i<points.length;j=i++){
+      const a=points[i],b=points[j];
       if(((a.y>p.y)!==(b.y>p.y))&&(p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x))inside=!inside;
     }
     return inside;
   };
+  const pointInPanel = (panel:Panel,p:Point) => pointInPolygon(panel.points,p);
   const gutter = panelBorder.gutter ?? 0;
   const panelFill = (panel:Panel) => panel.fill ?? panelBorder.fill ?? 'none';
   const panelFrameColor = (panel:Panel) => panel.borderColor ?? panelBorder.color;
   const panelFrameWidth = (panel:Panel) => panel.borderWidth ?? panelBorder.width;
   const panelFrameVisible = (panel:Panel) => panel.borderVisible ?? panelBorder.visible;
+  const panelFrameStyle = (panel:Panel) => panel.borderStyle ?? panelBorder.borderStyle ?? 'solid';
+  const panelFramePath = (panel:Panel,points:Point[]) => panelFrameStyle(panel)==='rounded'?roundedPointsToPath(points):pointsToPath(points);
+  const panelFrameDash = (panel:Panel) => panelFrameStyle(panel)==='dashed'?`${panelFrameWidth(panel)*3} ${panelFrameWidth(panel)*2}`:undefined;
+  const toneFill = (fill:string) => fill==='tone'?'url(#tone-dots)':fill==='tone-light'?'url(#tone-dots-light)':fill==='tone-dark'?'url(#tone-dots-dark)':fill;
+  const applyPanelStyleToAll = (source:Panel) => { commit({panels:panels.map(panel=>({...panel,fill:source.fill,borderColor:source.borderColor,borderWidth:source.borderWidth,borderVisible:source.borderVisible,borderStyle:source.borderStyle})),images,bubbles}); setNotice('このコマの見た目を全コマに適用しました'); };
+  const applyLayoutToAllPages = () => { if(pages.length<2)return; pushStructureHistory(); setPages(prev=>prev.map(pg=>{ if(pg.id===currentPageId)return pg; const idMap=new Map<string,string>(); const nid=(id:string)=>{ if(!idMap.has(id))idMap.set(id,uid()); return idMap.get(id)!; }; const panelsCopy=currentPage.panels.map(panel=>({...panel,id:nid(panel.id),points:panel.points.map(pt=>({...pt}))})); const imagesCopy=currentPage.images.map(im=>({...im,id:uid(),panelId:im.panelId?idMap.get(im.panelId)??null:null})); const bubblesCopy=currentPage.bubbles.map(b=>({...b,id:uid(),panelId:b.panelId?idMap.get(b.panelId)??null:b.panelId})); const effectsCopy=(currentPage.effects??[]).map(ef=>({...ef,id:uid(),panelId:ef.panelId?idMap.get(ef.panelId)??null:null})); return {...pg,page:{...pg.page,panelBorder:currentPage.page.panelBorder?{...currentPage.page.panelBorder}:pg.page.panelBorder},panels:panelsCopy,images:imagesCopy,bubbles:bubblesCopy,effects:effectsCopy,topology:undefined}; })); setHasUserEdited(true); setNotice('コマ割りと画像・吹き出し群を全ページに複製適用しました'); };
   const updatePanelStyle = (panelId:string,patch:Partial<Panel>) => {
     commit({panels:panels.map(panel=>panel.id===panelId?{...panel,...patch}:panel),images,bubbles});
   };
   const displayBoundsOf = (panel:Panel) => gutter>0 ? panelDisplayBounds(topology,panel.id,gutter) : panelBounds(panel.points);
   const displayPolygonOf = (panel:Panel) => gutter>0 ? panelDisplayPolygon(topology,panel.id,gutter) : panel.points;
+  // A frameless strip across the top is a title band. Its height is a
+  // title decision, so dialogue allocation leaves it out instead of
+  // proposing to grow or shrink it with the story panels.
+  const isTitleBandPanel = (panel:Panel) => {
+    if(panel.borderVisible!==false)return false;
+    const bd=displayBoundsOf(panel);
+    return bd.top<=pageSize.height*0.02&&bd.height<=pageSize.height*0.2&&bd.width>=pageSize.width*0.8;
+  };
+  // Polygon area scaled into display (gutter-inset) space, so diagonal
+  // panels do not claim the whole bounding box in allocation shares.
+  const panelAllocationArea = (panel:Panel) => {
+    const raw=panelBounds(panel.points);
+    const display=displayBoundsOf(panel);
+    let twiceArea=0;
+    panel.points.forEach((point,index)=>{
+      const next=panel.points[(index+1)%panel.points.length];
+      twiceArea+=point.x*next.y-next.x*point.y;
+    });
+    const polygonArea=Math.abs(twiceArea)/2;
+    const rawArea=raw.width*raw.height;
+    return rawArea>0?polygonArea*(display.width*display.height)/rawArea:display.width*display.height;
+  };
+  // Alignment-snap targets for a drag: the page, every panel frame, and
+  // the other visible elements. A panel-clipped image being panned only
+  // snaps to its own panel (center / flush edges), so framing never jumps
+  // toward an unrelated element. Loose images keep their stage positions
+  // (quarter / center / three-quarter verticals) as extra snap lines.
+  const snapTargetsFor = (before:PageData,excludeIds:Set<string>,draggedId:string):SnapRect[] => {
+    const draggedImage=before.images.find(i=>i.id===draggedId);
+    if(draggedImage?.panelId){
+      const panel=before.panels.find(item=>item.id===draggedImage.panelId);
+      if(panel){const b=displayBoundsOf(panel);return [{x:b.left,y:b.top,width:b.width,height:b.height,frame:true}];}
+    }
+    const targets:SnapRect[]=[{x:0,y:0,width:pageSize.width,height:pageSize.height,frame:true}];
+    for(const panel of before.panels){const b=displayBoundsOf(panel);targets.push({x:b.left,y:b.top,width:b.width,height:b.height,frame:true});}
+    for(const item of [...before.images,...before.bubbles,...(before.effects??[])]){
+      if(excludeIds.has(item.id)||item.hidden)continue;
+      if('rotation' in item&&item.rotation!==0)continue;
+      targets.push({x:item.x,y:item.y,width:item.width,height:item.height});
+    }
+    if(draggedImage&&!draggedImage.panelId){
+      for(const ratio of [0.25,0.5,0.75])targets.push({x:pageSize.width*ratio,y:0,width:0,height:pageSize.height,centerOnly:true});
+    }
+    return targets;
+  };
+  // Drop targeting uses the framed (gutter-inset) polygon the user sees,
+  // so dropping on the gutter between frames is a loose placement, not a
+  // coin flip between the neighbouring panels.
+  const panelAtDropPoint = (p:Point) => panels.find(panel=>pointInPolygon(displayPolygonOf(panel),p));
   const imageBounds = (image:ImageItem) => {
     const panel=image.panelId?panels.find(item=>item.id===image.panelId):undefined;
     return panel?displayBoundsOf(panel):undefined;
@@ -285,8 +412,8 @@ export default function App() {
   };
   const resizePage = (nextSize:{width:number;height:number}) => {
     if(nextSize.width===pageSize.width&&nextSize.height===pageSize.height)return;
-    const resized=resizePageContents(panels,images,bubbles,pageSize,nextSize,gutter);
-    setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setCustomSize(nextSize);setPanels(resized.panels);setTopology(resized.topology);setImages(resized.images);setBubbles(resized.bubbles);setHasUserEdited(true);setNotice('ページサイズを変更しました');fitZoom(nextSize);
+    const resized=resizePageContents(panels,images,bubbles,pageSize,nextSize,gutter,effects);
+    setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setCustomSize(nextSize);setPanels(resized.panels);setTopology(resized.topology);setImages(resized.images);setBubbles(resized.bubbles);setEffects(resized.effects);setHasUserEdited(true);setNotice('ページサイズを変更しました');fitZoom(nextSize);
   };
   const changeGutter = (nextGutter:number) => {
     if(nextGutter===gutter)return;
@@ -328,8 +455,8 @@ export default function App() {
   // and wider, one column per character.
   const referenceAspect = (b:Bubble):number => {
     const table:Record<Bubble['kind'],[number,number]> = {
-      oval:[0.78,1.35],rounded:[0.85,1.8],rect:[0.75,1.4],hex:[0.9,2],
-      tag:[0.72,1.3],cloud:[0.95,1.8],shout:[0.85,1.45],
+      oval:[0.68,1.45],rounded:[0.72,1.8],rect:[0.68,1.4],hex:[0.9,2],
+      tag:[0.66,1.3],cloud:[0.82,1.8],shout:[0.78,1.45],
     };
     return table[b.kind][b.vertical?0:1];
   };
@@ -356,13 +483,13 @@ export default function App() {
       // out made the last glyph of a just-fitted column wrap into a
       // new column on its own.
       const fontSize=merged.fontSize;
-      const lineSpacing=merged.lineSpacing??1.4;
+      const lineSpacing=merged.lineSpacing??DEFAULT_LINE_SPACING;
       const letterSpacing=merged.letterSpacing??0;
       const lineLengths=text.split('\n').map(line=>Array.from(line).length);
       const layoutPad=Math.max(6,fontSize*0.22)*2;
       let neededWidth:number,neededHeight:number,wrapped=false;
       if(merged.vertical){
-        const rowAdvance=fontSize*1.15+letterSpacing;
+        const rowAdvance=fontSize*1.06+letterSpacing;
         const maxRows=Math.max(1,Math.floor((maxHeight-16-layoutPad)/rowAdvance));
         const rows=Math.min(Math.max(1,...lineLengths),maxRows);
         const columns=lineLengths.reduce((sum,len)=>sum+Math.max(1,Math.ceil(len/maxRows)),0);
@@ -382,11 +509,7 @@ export default function App() {
       const width=Math.min(Math.max(b.width,neededWidth),Math.max(maxWidth,b.width));
       const height=Math.min(Math.max(b.height,neededHeight),Math.max(maxHeight,b.height));
       if(width===b.width&&height===b.height)return {...overrides,text};
-      const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(value,Math.max(min,max)));
-      const cx=b.x+b.width/2,cy=b.y+b.height/2;
-      const inside=bounds&&cx>=bounds.left&&cx<=bounds.right&&cy>=bounds.top&&cy<=bounds.bottom;
-      const x=inside?clamp(cx-width/2,bounds.left+4,bounds.right-width-4):cx-width/2;
-      const y=inside?clamp(cy-height/2,bounds.top+4,bounds.bottom-height-4):cy-height/2;
+      const {x,y}=anchoredBubblePosition(b,width,height,bounds);
       return {...overrides,text,width,height,x,y};
     }
     // Resizing the body must not stretch or shrink the tail: keep each
@@ -397,27 +520,29 @@ export default function App() {
     };
     if(b.manualSize){
       // A hand-set size is a floor, not a cage: it survives text edits,
-      // but grows just enough when the dialogue would overflow it.
+      // but grows just enough when the dialogue would overflow it. The
+      // type size is never reduced to fit; growth stops at the panel
+      // and the notice warns instead.
       const needed=requiredBubbleExtent({text,fontSize:merged.fontSize,vertical:merged.vertical,lineSpacing:merged.lineSpacing,letterSpacing:merged.letterSpacing,width:b.width,height:b.height,kind:merged.kind,fill:merged.fill,strokeWidth:merged.strokeWidth});
-      if(merged.vertical&&needed>b.width)return withTail({...overrides,text,width:needed,x:b.x-(needed-b.width)/2});
-      if(!merged.vertical&&needed>b.height)return withTail({...overrides,text,height:needed,y:b.y-(needed-b.height)/2});
+      if(merged.vertical&&needed>b.width){const width=Math.min(maxWidth,needed);if(needed>maxWidth)setNotice('セリフがコマに収まりません。コマを広げるか、セリフを短くしてください（文字サイズは変えていません）');return withTail({...overrides,text,width,x:anchoredBubblePosition(b,width,b.height,bounds).x});}
+      if(!merged.vertical&&needed>b.height){const height=Math.min(maxHeight,needed);if(needed>maxHeight)setNotice('セリフがコマに収まりません。コマを広げるか、セリフを短くしてください（文字サイズは変えていません）');return withTail({...overrides,text,height,y:anchoredBubblePosition(b,b.width,height,bounds).y});}
       return {...overrides,text};
     }
     const aspect=referenceAspect(merged);
     const fitted=fitBubbleToText({text,fontSize:merged.fontSize,vertical:merged.vertical,lineSpacing:merged.lineSpacing,letterSpacing:merged.letterSpacing,currentWidth:aspect*200,currentHeight:200,kind:merged.kind,fill:merged.fill,strokeWidth:merged.strokeWidth});
     let width=Math.min(maxWidth,fitted.width);
     let height=Math.min(maxHeight,fitted.height);
+    // Escape order when the dialogue does not fit: grow in the other
+    // dimension (below), move inside the panel (the clamp below), and
+    // only then warn — the type size stays as set throughout.
+    if(fitted.width>maxWidth&&fitted.height>maxHeight)setNotice('セリフがコマに収まりません。コマを広げるか、セリフを短くしてください（文字サイズは変えていません）');
+    else if(bounds){const advice=bubbleDialogueAdvice({...merged,text,width:Math.min(maxWidth,fitted.width),height:Math.min(maxHeight,fitted.height)},bounds);if((advice.occupancy??0)>0.42||advice.characters>44)setNotice(advice.advice);}
     // Capped in one dimension: give the text room in the other.
     if(width<fitted.width)height=Math.min(maxHeight,Math.max(height,requiredBubbleExtent({text,fontSize:merged.fontSize,vertical:merged.vertical,lineSpacing:merged.lineSpacing,letterSpacing:merged.letterSpacing,width,height:b.height,kind:merged.kind,fill:merged.fill,strokeWidth:merged.strokeWidth})));
     if(height<fitted.height&&merged.vertical)width=Math.min(maxWidth,Math.max(width,requiredBubbleExtent({text,fontSize:merged.fontSize,vertical:merged.vertical,lineSpacing:merged.lineSpacing,letterSpacing:merged.letterSpacing,width:b.width,height,kind:merged.kind,fill:merged.fill,strokeWidth:merged.strokeWidth})));
-    const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(value,Math.max(min,max)));
-    const cx=b.x+b.width/2,cy=b.y+b.height/2;
-    // Keep the bubble inside its panel only when it already lives there;
-    // a deliberately protruding bubble keeps its center instead of being
-    // yanked back in by a text edit.
-    const inside=bounds&&cx>=bounds.left&&cx<=bounds.right&&cy>=bounds.top&&cy<=bounds.bottom;
-    const x=inside?clamp(cx-width/2,bounds.left+4,bounds.right-width-4):cx-width/2;
-    const y=inside?clamp(cy-height/2,bounds.top+4,bounds.bottom-height-4):cy-height/2;
+    // Bubbles in the panel's outer margin keep that margin and grow
+    // inward; only central bubbles keep their center (bubble-layout).
+    const {x,y}=anchoredBubblePosition(b,width,height,bounds);
     return withTail({...overrides,text,width,height,x,y});
   };
   // Keep bubbles anchored to their panel when its bounds move (boundary
@@ -436,22 +561,41 @@ export default function App() {
     if(!dx&&!dy&&targetId===b.panelId)return b;
     return {...b,panelId:targetId,x:b.x+dx,y:b.y+dy,tailX:b.tailX+dx,tailY:b.tailY+dy,extraTails:b.extraTails?.map(t=>({...t,x:t.x+dx,y:t.y+dy}))};
   });
+  // The page's standard dialogue size: the most common font size among
+  // framed bubbles, so new bubbles match the page instead of resetting
+  // to a fixed default.
+  const pageBaseFontSize=():number=>{
+    const counts=new Map<number,number>();
+    for(const item of bubbles){if(item.fill==='none'&&!(item.strokeWidth??3))continue;counts.set(item.fontSize,(counts.get(item.fontSize)??0)+1);}
+    let best=DEFAULT_FONT_SIZE,bestCount=0;
+    for(const [size,count] of counts){if(count>bestCount){best=size;bestCount=count;}}
+    return best;
+  };
   const makeBubble = (p:Point,isText:boolean):Bubble => {
     const panelId=panels.find(panel=>pointInPanel(panel,p))?.id??null;
-    const b=isText?textOnlyBubble(p,panelId):bubbleFromCatalog(pendingBubble,p,panelId);
-    // In a small panel even the text-fitted size would cover the art;
-    // shrink the placed bubble (and its type) so it starts within about
-    // three-fifths of the panel it lands in. Typing can still grow it.
-    if(b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const scale=Math.min(1,(bd.width*0.62)/b.width,(bd.height*0.58)/b.height);if(scale<1){const cx=b.x+b.width/2,cy=b.y+b.height/2;b.width*=scale;b.height*=scale;b.x=cx-b.width/2;b.y=cy-b.height/2;b.tailX=cx+(b.tailX-cx)*scale;b.tailY=cy+(b.tailY-cy)*scale;b.fontSize=Math.max(15,Math.round(b.fontSize*scale));}}}
-    if(bubbleInside&&b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;b.x=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));b.y=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));}}
+    let b=isText?textOnlyBubble(p,panelId):bubbleFromCatalog(pendingBubble,p,panelId,pageBaseFontSize());
+    // The type size never shrinks to fit a small panel: the bubble is
+    // moved inside instead, and if it still cannot fit, the notice
+    // says so (widen the panel or shorten the line).
+    if(b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);if(b.width>bd.width-16||b.height>bd.height-16)setNotice('吹き出しがコマより大きいため、はみ出して配置しました（文字サイズは変えていません）');}}
+    if(bubbleInside&&b.panelId){const panel=panels.find(item=>item.id===b.panelId);if(panel){const bd=displayBoundsOf(panel);const m=8;const nx=Math.max(bd.left+m,Math.min(bd.right-b.width-m,b.x));const ny=Math.max(bd.top+m,Math.min(bd.bottom-b.height-m,b.y));b={...b,x:nx,y:ny,tailX:b.tailX+(nx-b.x),tailY:b.tailY+(ny-b.y)};b=snapBubbleToPanelEdges(b,bd);}}
     return b;
   };
+  // Inline text editing. Placing a bubble goes straight into it: the
+  // editor opens with the placeholder selected so typing replaces it.
+  // The history snapshot is the just-placed state, so undo first
+  // reverts the typed text and only then removes the bubble. Starting
+  // another edit (or placing another bubble) flushes the pending one
+  // first, so no typed text loses its undo step.
+  const setEditingBubble=(id:string|null)=>{editingBubbleIdRef.current=id;setEditingBubbleId(id);};
+  const flushInlineEdit=()=>{const entry=inlineSnapshotRef.current;inlineSnapshotRef.current=null;if(entry&&entry.kind==='page'&&JSON.stringify(entry.page.bubbles)!==JSON.stringify(bubbles)){setHistory(h=>[...h.slice(-49),entry]);setFuture([]);setHasUserEdited(true);}};
+  const openFreshBubbleEditor=(b:Bubble)=>{inlineSnapshotRef.current={kind:'page',pageId:currentPageId,page:{...currentPage,bubbles:[...bubbles,b]}};inlineSelectAllRef.current=true;setEditingBubble(b.id);};
   const onDown = (e:PointerEvent<SVGSVGElement>) => {
     if(e.button!==0||preview)return;
     // Clicking the canvas returns keyboard focus to the page, so
     // Ctrl+C/V and arrow-key nudging work right after selecting.
     const active=document.activeElement as HTMLElement|null;
-    if(active&&['INPUT','TEXTAREA','SELECT'].includes(active.tagName)&&!active.classList.contains('bubble-inline-edit'))active.blur();
+    if(active&&['INPUT','TEXTAREA','SELECT'].includes(active.tagName))active.blur();
     const p=point(e);
     if(tool==='select'){
       const boundaryId=nearestBoundary(p);
@@ -461,14 +605,14 @@ export default function App() {
     if(tool==='bubble'||tool==='text'){
       const isText=tool==='text';
       const b=makeBubble(p,isText);
-      commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setTool('select');setLeftTab('layers');setNotice('配置しました');return;
+      flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');return;
     }
     if(tool==='image'){pendingPanelIdRef.current=panels.find(panel=>pointInPanel(panel,p))?.id??null;imageRef.current?.click();return;}
     let hitPanel:string|null=null;
     for(const panel of panels){if(pointInPanel(panel,p)){hitPanel=panel.id;break;}}
     setSelectedPanelId(hitPanel);setSelected(null);
   };
-  const loadAsset = (file:File):Promise<ImageAsset> => new Promise((resolve,reject)=>{
+  const loadAsset = (file:File,library=false):Promise<ImageAsset> => new Promise((resolve,reject)=>{
     const reader=new FileReader();
     reader.onload=()=>{const img=new Image();img.onload=()=>{
       // Sample the alpha channel so placement can tell a cutout (front
@@ -479,31 +623,30 @@ export default function App() {
         const ctx=canvas.getContext('2d');
         if(ctx){ctx.drawImage(img,0,0,48,48);const data=ctx.getImageData(0,0,48,48).data;hasAlpha=false;for(let i=3;i<data.length;i+=4){if(data[i]<250){hasAlpha=true;break;}}}
       }catch{hasAlpha=undefined;}
-      resolve({id:uid(),src:String(reader.result),name:file.name,width:img.naturalWidth||img.width,height:img.naturalHeight||img.height,hasAlpha});
+      resolve({id:uid(),src:String(reader.result),name:file.name,width:img.naturalWidth||img.width,height:img.naturalHeight||img.height,hasAlpha,library:library||undefined});
     };img.onerror=()=>reject(new Error('画像を読み込めません'));img.src=String(reader.result);};
     reader.onerror=()=>reject(new Error('画像を読み込めません'));
     reader.readAsDataURL(file);
   });
-  const loadImageItem = async (file:File,targetPanel:Panel|undefined,panelImageCount=0):Promise<{asset:ImageAsset;item:ImageItem}> => {
-    const asset=await loadAsset(file);
-    const aspect=asset.width/asset.height;
-    // First image in a panel covers it (the Instagram Layout default).
-    // Later images layer inside the panel: a cutout with transparency is
-    // grounded on the panel's bottom edge as front material, an opaque
-    // image becomes the panel background under the existing layers.
-    let placement;let coverMode:boolean|undefined;let backgroundFixed:boolean|undefined;let zIndex:number|undefined;
-    if(targetPanel){
-      const bounds=displayBoundsOf(targetPanel);
-      if(panelImageCount===0){placement=coverFit(aspect,bounds);coverMode=true;}
-      else if(asset.hasAlpha){placement=groundedPlacement(aspect,bounds);}
-      else{placement=coverFit(aspect,bounds);coverMode=true;backgroundFixed=true;zIndex=-1;}
-    }else if(asset.hasAlpha){
-      placement=spritePlacement(aspect,pageSize,'center');
-    }else{
-      const scale=Math.min(1,420/asset.width,620/asset.height);placement={x:190,y:210,width:asset.width*scale,height:asset.height*scale};
-    }
-    const item:ImageItem={id:uid(),assetId:asset.id,name:file.name,...placement,rotation:0,panelId:targetPanel?.id??null,opacity:1,keepAspectRatio:true,coverMode,backgroundFixed,zIndex};
-    return {asset,item};
+  // One builder for every placement entry point (library click, file
+  // drop/picker, paste, sequential): placementForAsset decides the fit,
+  // and the z-order follows its kind — background goes behind everything
+  // already in the panel, everything else lands in front.
+  const itemForAsset = (asset:ImageAsset,targetPanel:Panel|undefined,existing:ImageItem[],dropPoint?:Point):ImageItem => {
+    const placement=placementForAsset(asset,{bounds:targetPanel?displayBoundsOf(targetPanel):undefined,panelImageCount:targetPanel?existing.filter(i=>i.panelId===targetPanel.id).length:0,pageSize,dropPoint});
+    const {kind,...rect}=placement;
+    // Front means front among images; bubbles and the panel frame keep
+    // their place above a freshly placed image.
+    const zIndex=kind==='background'
+      ? Math.min(0,...existing.map((i,index)=>({i,z:effectiveZ('image',index,i.zIndex)})).filter(({i})=>i.panelId===targetPanel?.id).map(({z})=>z))-1
+      : Math.max(0,...existing.map((i,index)=>effectiveZ('image',index,i.zIndex)))+1;
+    return {id:uid(),assetId:asset.id,name:asset.name,...rect,rotation:0,panelId:targetPanel?.id??null,opacity:1,keepAspectRatio:true,zIndex};
+  };
+  const loadImageItem = async (file:File,targetPanel:Panel|undefined,existing:ImageItem[]):Promise<{asset:ImageAsset;item:ImageItem}> => {
+    // Files brought in from outside join the material library, so the
+    // image stays available (and saved) even if its placement is deleted.
+    const asset=await loadAsset(file,true);
+    return {asset,item:itemForAsset(asset,targetPanel,existing)};
   };
   const replaceSelectedImage = async (file:File) => {
     if(!image)return;
@@ -529,8 +672,7 @@ export default function App() {
     try{
       const loaded:{asset:ImageAsset;item:ImageItem}[]=[];
       for(const file of imageFiles){
-        const count=targetPanel?images.filter(i=>i.panelId===targetPanel.id).length+loaded.filter(entry=>entry.item.panelId===targetPanel.id).length:0;
-        loaded.push(await loadImageItem(file,targetPanel,count));
+        loaded.push(await loadImageItem(file,targetPanel,[...images,...loaded.map(entry=>entry.item)]));
       }
       setAssets(current=>[...current,...loaded.map(entry=>entry.asset)]);
       pendingPanelIdRef.current=null;
@@ -539,8 +681,45 @@ export default function App() {
       setNotice(imageFiles.length===1?imageFiles[0].name+' を追加しました':imageFiles.length+' 枚の画像を追加しました');
     }catch{setNotice('画像の読み込みに失敗しました');}
   };
+  const onCanvasDragOver = (e:React.DragEvent<HTMLDivElement>) => {
+    if(assetDrag){
+      e.preventDefault();
+      const p=clientPoint(e.clientX,e.clientY);
+      const insidePage=p.x>=0&&p.y>=0&&p.x<=pageSize.width&&p.y<=pageSize.height;
+      const panel=insidePage?panelAtDropPoint(p):undefined;
+      e.dataTransfer.dropEffect=insidePage?'copy':'none';
+      const point={x:Math.round(p.x),y:Math.round(p.y)};
+      setAssetDrag(prev=>{
+        if(!prev)return prev;
+        // Skip no-op updates: dragover fires continuously and the ghost
+        // only needs to move when the target or position visibly changes.
+        if(prev.panelId===(panel?.id??null)&&prev.insidePage===insidePage&&prev.point&&Math.abs(prev.point.x-point.x)<2&&Math.abs(prev.point.y-point.y)<2)return prev;
+        return {...prev,panelId:panel?.id??null,point,insidePage};
+      });
+      return;
+    }
+    // External files: keep the drop allowed; the unified drop preview
+    // for files is a later unit.
+    e.preventDefault();
+  };
+  const onCanvasDragLeave = (e:React.DragEvent<HTMLDivElement>) => {
+    if(e.relatedTarget&&e.currentTarget.contains(e.relatedTarget as Node))return;
+    setAssetDrag(prev=>prev?{...prev,panelId:null,point:null,insidePage:false}:prev);
+  };
   const onDropImages = (e:React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+    const assetId=assetDrag?.assetId||e.dataTransfer.getData(ASSET_DRAG_MIME);
+    if(assetId){
+      // The visible drop target is the truth for drags: no fallback to
+      // the selected panel, and nothing lands outside the page.
+      const asset=assets.find(a=>a.id===assetId);
+      setAssetDrag(null);
+      if(!asset)return;
+      const p=clientPoint(e.clientX,e.clientY);
+      if(p.x<0||p.y<0||p.x>pageSize.width||p.y>pageSize.height){setNotice('ページの外には配置できません');return;}
+      placeAssetAt(asset,panelAtDropPoint(p),p);
+      return;
+    }
     const p=clientPoint(e.clientX,e.clientY);
     const panel=panels.find(item=>pointInPanel(item,p));
     addImageFiles(e.dataTransfer.files,panel?.id??selectedPanelId);
@@ -550,8 +729,9 @@ export default function App() {
       const files=e.clipboardData?.files;
       if(!files||![...files].some(file=>file.type.startsWith('image/')))return;
       e.preventDefault();
-      const selectedImage=images.find(item=>item.id===selected);
-      addImageFiles(files,selectedPanelId??selectedImage?.panelId??panels[0]?.id??null);
+      const occupied=new Set(images.map(i=>i.panelId));
+      const firstEmpty=readingOrderPanels(panels).find(panel=>!occupied.has(panel.id));
+      addImageFiles(files,selectedPanelId??firstEmpty?.id??null);
     };
     window.addEventListener('paste',onPaste);
     return ()=>window.removeEventListener('paste',onPaste);
@@ -581,7 +761,7 @@ export default function App() {
     // of an image; let the event reach the canvas handler instead.
     if(tool!=='select')return;
     e.stopPropagation();
-    const lockedItem=[...images,...bubbles].find(item=>item.id===id);
+    const lockedItem=[...images,...bubbles,...effects].find(item=>item.id===id);
     if(lockedItem?.locked){setSelected(id);setNotice('ロックされています。レイヤー一覧から解除できます');return;}
     const altImage=images.find(item=>item.id===id);
     if(e.altKey&&altImage?.panelId){setSelectedPanelId(altImage.panelId);setSelected(null);setNotice('コマを選択しました（Alt+クリック）');return;}
@@ -615,6 +795,12 @@ export default function App() {
     scaleDragRef.current={id:image.id,handle,before:currentPage};
     e.currentTarget.setPointerCapture(e.pointerId);
   };
+  const beginEffectResize = (e:PointerEvent<SVGRectElement>,effect:EffectItem,handle:string) => {
+    if(tool!=='select'||effect.locked)return;
+    e.stopPropagation();setSelected(effect.id);setSelectedPanelId(null);
+    effectResizeRef.current={id:effect.id,handle,start:clientPoint(e.clientX,e.clientY),orig:{x:effect.x,y:effect.y,width:effect.width,height:effect.height},before:currentPage};
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
   const beginBubbleResize = (e:PointerEvent<SVGRectElement>,b:Bubble,handle:string) => {
     if(tool!=='select'||b.locked)return;
     e.stopPropagation();setSelected(b.id);setSelectedPanelId(null);
@@ -637,6 +823,20 @@ export default function App() {
       }));
       return;
     }
+    const effectResize=effectResizeRef.current;
+    if(effectResize){
+      const o=effectResize.orig,dx=p.x-effectResize.start.x,dy=p.y-effectResize.start.y,h=effectResize.handle;
+      let x=o.x,y=o.y,width=o.width,height=o.height;
+      if(h.includes('e'))width=o.width+dx;
+      if(h.includes('w')){width=o.width-dx;x=o.x+dx;}
+      if(h.includes('s'))height=o.height+dy;
+      if(h.includes('n')){height=o.height-dy;y=o.y+dy;}
+      width=Math.max(24,width);height=Math.max(24,height);
+      if(h.includes('w'))x=o.x+o.width-width;
+      if(h.includes('n'))y=o.y+o.height-height;
+      setEffects(v=>v.map(effect=>effect.id===effectResize.id?{...effect,x,y,width,height}:effect));
+      return;
+    }
     const bubbleResize=bubbleResizeRef.current;
     if(bubbleResize){
       const o=bubbleResize.orig,dx=p.x-bubbleResize.start.x,dy=p.y-bubbleResize.start.y,h=bubbleResize.handle;
@@ -646,6 +846,14 @@ export default function App() {
       if(h.includes('s'))height=o.height+dy;
       if(h.includes('n')){height=o.height-dy;y=o.y+dy;}
       if(e.shiftKey&&h.length===2){const scale=Math.max(width/o.width,height/o.height);width=o.width*scale;height=o.height*scale;if(h.includes('w'))x=o.x+o.width-width;if(h.includes('n'))y=o.y+o.height-height;}
+      if(!e.altKey&&!e.shiftKey){
+        const snapped=snapRectEdges({left:h.includes('w')?x:undefined,right:h.includes('e')?x+width:undefined,top:h.includes('n')?y:undefined,bottom:h.includes('s')?y+height:undefined},snapTargetsFor(bubbleResize.before,new Set([bubbleResize.id]),bubbleResize.id),9/zoom,{x,y,width,height});
+        if(snapped.edges.left!==undefined){width+=x-snapped.edges.left;x=snapped.edges.left;}
+        if(snapped.edges.right!==undefined)width=snapped.edges.right-x;
+        if(snapped.edges.top!==undefined){height+=y-snapped.edges.top;y=snapped.edges.top;}
+        if(snapped.edges.bottom!==undefined)height=snapped.edges.bottom-y;
+        setSnapGuides(snapped.guides);
+      }else setSnapGuides([]);
       width=Math.max(36,width);height=Math.max(28,height);
       if(h.includes('w'))x=o.x+o.width-width;
       if(h.includes('n'))y=o.y+o.height-height;
@@ -660,7 +868,20 @@ export default function App() {
     if(boundaryDrag){
       const boundary=boundaryDrag.before.boundaries.find(item=>item.id===boundaryDrag.id);
       if(!boundary)return;
-      const delta=(p.x-boundaryDrag.start.x)*boundary.normal.x+(p.y-boundaryDrag.start.y)*boundary.normal.y;
+      let delta=(p.x-boundaryDrag.start.x)*boundary.normal.x+(p.y-boundaryDrag.start.y)*boundary.normal.y;
+      // Axis-aligned boundaries snap to the page center, thirds, the
+      // 58/42 emphasis split, and the title-band line, so the standard
+      // panel ratios land exactly; Alt drags freely.
+      if(!e.altKey&&(Math.abs(Math.abs(boundary.normal.x)-1)<1e-6||Math.abs(Math.abs(boundary.normal.y)-1)<1e-6)){
+        const vertical=Math.abs(boundary.normal.x)>Math.abs(boundary.normal.y);
+        const sign=vertical?Math.sign(boundary.normal.x):Math.sign(boundary.normal.y);
+        const extent=vertical?pageSize.width:pageSize.height;
+        const position=(boundary.offset+delta)*sign;
+        let best:number|null=null;
+        for(const ratio of [0.13,1/3,0.42,1/2,0.58,2/3,0.87]){const d=extent*ratio-position;if(Math.abs(d)<=9/zoom&&(best===null||Math.abs(d)<Math.abs(best)))best=d;}
+        if(best!==null){delta+=best*sign;const at=position+best;setSnapGuides([{axis:vertical?'x':'y',position:at,from:0,to:vertical?pageSize.height:pageSize.width}]);}
+        else setSnapGuides([]);
+      }else setSnapGuides([]);
       const moved=moveTopologyBoundary(boundaryDrag.before,boundaryDrag.id,delta);
       if(moved.ok){const nextPanels=topologyToPanels(moved.topology,5,panels);setTopology(moved.topology);setPanels(nextPanels);setBubbles(remapBubblesForPanelChange(boundaryDrag.beforePanels.bubbles,boundaryDrag.beforePanels.panels,boundaryDrag.beforePanels.topology,nextPanels,moved.topology));setNotice('境界を調整中');}
       else setNotice(moved.reason);
@@ -677,15 +898,29 @@ export default function App() {
       dx=Math.max(-(draggedBubbleOrigin.x+draggedBubbleOrigin.width-keep),Math.min(pageSize.width-keep-draggedBubbleOrigin.x,dx));
       dy=Math.max(-(draggedBubbleOrigin.y+draggedBubbleOrigin.height-keep),Math.min(pageSize.height-keep-draggedBubbleOrigin.y,dy));
     }
-    const draggedGroup=[...d.before.images,...d.before.bubbles].find(item=>item.id===d.id)?.groupId;
+    const draggedGroup=[...d.before.images,...d.before.bubbles,...(d.before.effects??[])].find(item=>item.id===d.id)?.groupId;
     const inDragGroup=(item:{id:string;groupId?:string;locked?:boolean})=>item.id===d.id||(draggedGroup!==undefined&&item.groupId===draggedGroup&&!item.locked);
+    // Alignment snap: edges/center of the dragged element (or the group
+    // union) stick to page / panel / other-element lines, with guides
+    // drawn while the snap holds. Alt drags freely. Rotated images keep
+    // free movement (their axis-aligned box is not what the eye aligns).
+    const draggedOrigin=[...d.before.images,...d.before.bubbles,...(d.before.effects??[])].find(item=>item.id===d.id);
+    const draggedRotated=draggedOrigin!==undefined&&'rotation' in draggedOrigin&&draggedOrigin.rotation!==0;
+    if(!e.altKey&&draggedOrigin&&!draggedRotated){
+      const members=[...d.before.images,...d.before.bubbles,...(d.before.effects??[])].filter(inDragGroup);
+      const left=Math.min(...members.map(m=>m.x)),top=Math.min(...members.map(m=>m.y));
+      const right=Math.max(...members.map(m=>m.x+m.width)),bottom=Math.max(...members.map(m=>m.y+m.height));
+      const looseImage=d.before.images.some(i=>i.id===d.id&&!i.panelId);
+      const snapped=snapRectMove({x:left+dx,y:top+dy,width:right-left,height:bottom-top},snapTargetsFor(d.before,new Set(members.map(m=>m.id)),d.id),(looseImage?16:9)/zoom);
+      dx+=snapped.x-(left+dx);dy+=snapped.y-(top+dy);
+      setSnapGuides(snapped.guides);
+    }else setSnapGuides([]);
     setImages(v=>v.map(i=>{
       if(!inDragGroup(i))return i;
       const origin=d.before.images.find(item=>item.id===i.id)??i;
       const moved={...i,x:origin.x+dx,y:origin.y+dy};
       const bounds=imageBounds(i);
       if(bounds&&i.rotation===0)return {...moved,...clampPan(moved,bounds)};
-      if(!i.panelId&&i.rotation===0&&i.id===d.id)return {...moved,...snapSprite(moved,pageSize,22/zoom)};
       return moved;
     }));
     setBubbles(v=>v.map(b=>{
@@ -693,15 +928,20 @@ export default function App() {
       const origin=d.before.bubbles.find(item=>item.id===b.id)??b;
       return {...b,x:origin.x+dx,y:origin.y+dy,tailX:origin.tailX+dx,tailY:origin.tailY+dy,extraTails:origin.extraTails?.map(t=>({...t,x:t.x+dx,y:t.y+dy}))};
     }));
+    setEffects(v=>v.map(effect=>{
+      if(!inDragGroup(effect))return effect;
+      const origin=(d.before.effects??[]).find(item=>item.id===effect.id)??effect;
+      return {...effect,x:origin.x+dx,y:origin.y+dy};
+    }));
   };
   // Drags that end where they started (plain clicks, rejected boundary
   // moves) must not push history or clear the redo stack.
   const snapshotChanged = (before:PageData) => {
-    const pack=(s:PageData)=>JSON.stringify({panels:s.panels,images:s.images,bubbles:s.bubbles,topology:s.topology,page:s.page});
+    const pack=(s:PageData)=>JSON.stringify({panels:s.panels,images:s.images,bubbles:s.bubbles,effects:s.effects??[],topology:s.topology,page:s.page});
     return pack(before)!==pack(currentPage);
   };
   const pageHistoryEntry = (page:PageData):HistoryEntry => ({kind:'page',pageId:currentPageId,page});
-  const onUp = (e:PointerEvent<SVGSVGElement>) => {setPanningId(null);
+  const onUp = (e:PointerEvent<SVGSVGElement>) => {setPanningId(null);setSnapGuides([]);
     if(tool==='split'&&splitStart){split(splitStart,snapSplitLine(splitStart,point(e)).end);setSplitStart(null);setSplitEnd(null);}
     // Capture snapshots before clearing refs: state updaters run during render,
     // after this handler returns, so reading the refs inside an updater would
@@ -731,6 +971,8 @@ export default function App() {
       }
       if(snapshotChanged(drag.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(drag.before)]);setFuture([]);setHasUserEdited(true);}
     }
+    const effectResize=effectResizeRef.current;
+    if(effectResize){effectResizeRef.current=null;if(snapshotChanged(effectResize.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(effectResize.before)]);setFuture([]);setHasUserEdited(true);setNotice('効果線の大きさを調整しました');}}
     const bubbleResize=bubbleResizeRef.current;
     if(bubbleResize){bubbleResizeRef.current=null;if(snapshotChanged(bubbleResize.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(bubbleResize.before)]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しの大きさを調整しました（文字を変えてもこの大きさを保ちます）');}}
     const scaleDrag=scaleDragRef.current;
@@ -793,25 +1035,34 @@ export default function App() {
   };
   const undo=()=>{if(!history.length)return;const prev=history[history.length-1];setFuture(f=>[inverseEntry(prev),...f]);setHistory(h=>h.slice(0,-1));applyHistoryEntry(prev);};
   const redo=()=>{if(!future.length)return;const next=future[0];setHistory(h=>[...h,inverseEntry(next)]);setFuture(f=>f.slice(1));applyHistoryEntry(next);};
-  const remove=()=>{if(!selected)return;if([...images,...bubbles].find(item=>item.id===selected)?.locked){setNotice('ロック中は削除できません');return;}commit({panels,images:images.filter(i=>i.id!==selected),bubbles:bubbles.filter(b=>b.id!==selected)});setSelected(null);};
+  const remove=()=>{if(!selected)return;if([...images,...bubbles,...effects].find(item=>item.id===selected)?.locked){setNotice('ロック中は削除できません');return;}commitElements({images:images.filter(i=>i.id!==selected),bubbles:bubbles.filter(b=>b.id!==selected),effects:effects.filter(effect=>effect.id!==selected)});setSelected(null);};
   
-  useEffect(()=>{let cancelled=false;loadAutosave().then(record=>{if(cancelled)return;setAutosaveReady(true);if(!record){setRecoveryResolved(true);return;}setRecoveryRecord(record);let valid=false;try{valid=Number.isFinite(record.savedAt)&&typeof record.project==='object'&&record.project!==null;if(valid)normalizeProject(record.project);}catch{valid=false;}if(valid){setNotice('前回の自動保存データがあります');}else{setRecoveryCorrupted(true);setNotice('自動保存データが破損しています');}}).catch(()=>{if(!cancelled){setRecoveryResolved(true);setAutosaveReady(true);setNotice('自動保存データを読み取れませんでした');}});return()=>{cancelled=true;};},[]);
-  useEffect(()=>{if(!autosaveReady||!recoveryResolved||!hasUserEdited)return;const timer=window.setTimeout(()=>{saveAutosave(project).then(()=>{if(autosaveFailedRef.current){autosaveFailedRef.current=false;setNotice('自動保存を再開しました');}}).catch((error:unknown)=>{if(autosaveFailedRef.current)return;autosaveFailedRef.current=true;const name=error instanceof Error?error.name:'';const quota=name==='QuotaExceededError'||(error instanceof Error&&/quota/i.test(error.message));setNotice(quota?'自動保存できません（ブラウザの保存容量不足）。「保存」でファイルにバックアップしてください':'自動保存に失敗しました。「保存」でファイルにバックアップしてください');});},900);return()=>window.clearTimeout(timer);},[project,autosaveReady,recoveryResolved,hasUserEdited]);
-  const [leftTab,setLeftTab] = useState<'presets'|'pages'|'layers'|'text'|null>(()=>typeof window!=='undefined'&&window.innerWidth<=860?null:'layers');
+  useEffect(()=>{if(initialProject){setAutosaveReady(true);return;}let cancelled=false;loadAutosave().then(record=>{if(cancelled)return;setAutosaveReady(true);if(!record){setRecoveryResolved(true);return;}setRecoveryRecord(record);let valid=false;try{valid=Number.isFinite(record.savedAt)&&typeof record.project==='object'&&record.project!==null;if(valid)normalizeProject(record.project);}catch{valid=false;}if(valid){setNotice('前回の自動保存データがあります');}else{setRecoveryCorrupted(true);setNotice('自動保存データが破損しています');}}).catch(()=>{if(!cancelled){setRecoveryResolved(true);setAutosaveReady(true);setNotice('自動保存データを読み取れませんでした');}});return()=>{cancelled=true;};},[]);
+  useEffect(()=>{if(!autosaveReady||!recoveryResolved||!hasUserEdited)return;const timer=window.setTimeout(()=>{saveAutosave(project).then(()=>{if(autosaveFailedRef.current){autosaveFailedRef.current=false;setAutosaveAlert(null);setNotice('自動保存を再開しました');}}).catch((error:unknown)=>{if(autosaveFailedRef.current)return;autosaveFailedRef.current=true;const name=error instanceof Error?error.name:'';const quota=name==='QuotaExceededError'||(error instanceof Error&&/quota/i.test(error.message));const msg=quota?'自動保存できません（ブラウザの保存容量不足）。「保存」でファイルにバックアップしてください':'自動保存に失敗しました。「保存」でファイルにバックアップしてください';setAutosaveAlert(msg);setNotice(msg);});},900);return()=>window.clearTimeout(timer);},[project,autosaveReady,recoveryResolved,hasUserEdited]);
+  const [leftTab,setLeftTab] = useState<'presets'|'pages'|'layers'|'assets'|'text'|null>(()=>typeof window!=='undefined'&&window.innerWidth<=860?null:'layers');
   // Before any catalog pick, B / context-menu placement keeps the plain
   // standard oval; choosing from the catalog replaces it.
-  const [pendingBubble,setPendingBubble] = useState<BubbleCatalogItem>({name:'標準',group:'基本',kind:'oval',size:[180,260],tail:[0,1],tailLength:42,preset:{wobble:0.9,wobbleSeed:1.2,tailWidth:25,tailCurve:0.1}});
+  const [pendingBubble,setPendingBubble] = useState<BubbleCatalogItem>({name:'標準',group:'基本',kind:'oval',size:[175,255],tail:[-0.55,0.84],tailLength:38,preset:{wobble:0.9,wobbleSeed:1.2,tailWidth:12,tailCurve:0.25}});
   const [preview,setPreview] = useState(false);
   const [editingBubbleId,setEditingBubbleId] = useState<string|null>(null);
   const [bubbleInside,setBubbleInside] = useState(true);
   const [exportWhiteBg,setExportWhiteBg] = useState(true);
+  const [exportTrim,setExportTrim] = useState(false);
   const [showGuides,setShowGuides] = useState(false);
   const [spreadView,setSpreadView] = useState(false);
   const [skipPresetConfirm,setSkipPresetConfirm] = useState(false);
   const [assetQuery,setAssetQuery] = useState('');
+  const [assetUnusedOnly,setAssetUnusedOnly] = useState(false);
+  // Live internal material drag: which asset, and where it would land.
+  // point is null until the drag enters the canvas; insidePage false
+  // shows the no-drop state instead of a placement ghost.
+  const [assetDrag,setAssetDrag] = useState<{assetId:string;panelId:string|null;point:Point|null;insidePage:boolean}|null>(null);
+  const assetFilesRef = useRef<HTMLInputElement>(null);
   const [recoveryDismissed,setRecoveryDismissed] = useState(false);
   const folderRef = useRef<HTMLInputElement>(null);
   const inlineSnapshotRef = useRef<HistoryEntry|null>(null);
+  const inlineSelectAllRef = useRef(false);
+  const editingBubbleIdRef = useRef<string|null>(null);
   const dragLayerRef = useRef<string|null>(null);
   const [presetModalOpen,setPresetModalOpen] = useState(false);
   useEffect(()=>{const el=canvasScrollRef.current;if(!el)return;const wrap=el.querySelector('.page-wrap') as HTMLElement|null;if(!wrap)return;el.scrollLeft=Math.max(0,(wrap.offsetWidth-el.clientWidth)/2);el.scrollTop=Math.max(0,(wrap.offsetHeight-el.clientHeight)/2);},[leftTab]);
@@ -825,7 +1076,7 @@ export default function App() {
   const [presetImageAssignments,setPresetImageAssignments] = useState<Record<string,number|null>>({});
   const [openSplit,setOpenSplit] = useState<string|null>(null);
   const [contextMenu,setContextMenu] = useState<{x:number;y:number;pageX:number;pageY:number;targetId:string|null;panelId:string|null}|null>(null);
-  const clipboardRef = useRef<{kind:'bubble'|'image';data:Bubble|ImageItem}|null>(null);
+  const clipboardRef = useRef<{kind:'bubble'|'image'|'effect';data:Bubble|ImageItem|EffectItem}|null>(null);
   const nudgeSnapshotRef = useRef<HistoryEntry|null>(null);
   useEffect(()=>{if(!contextMenu)return;const onDown=(event:MouseEvent)=>{if(!(event.target as HTMLElement).closest('.context-menu'))setContextMenu(null);};window.addEventListener('mousedown',onDown);return()=>window.removeEventListener('mousedown',onDown);},[contextMenu]);
   useEffect(()=>{if(!openSplit)return;const onDown=(event:MouseEvent)=>{if(!(event.target as HTMLElement).closest('.split-button-wrap'))setOpenSplit(null);};window.addEventListener('mousedown',onDown);return()=>window.removeEventListener('mousedown',onDown);},[openSplit]);
@@ -870,7 +1121,7 @@ export default function App() {
   useEffect(()=>{const onKeyUp=(event:KeyboardEvent)=>{if(event.key.startsWith('Arrow'))finishNudge();};window.addEventListener('keyup',onKeyUp);return()=>window.removeEventListener('keyup',onKeyUp);},[images,bubbles]);
   const download=(blob:Blob,name:string)=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);};
   const save=()=>{try{download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'manga-project.json');setNotice('プロジェクトを保存しました');}catch{setNotice('保存に失敗しました');}};
-  const applyProject=(source:unknown)=>{const {project:p,repairs}=normalizeProjectWithReport(source);const preparedPages=p.pages.map((pg,index)=>{const size={width:pg.page.width,height:pg.page.height};let nextTopology:PanelTopology;let nextPanels:Panel[];if(pg.topology){nextTopology=pg.topology;nextPanels=topologyToPanels(pg.topology,5,pg.panels);}else{nextTopology=buildPanelTopology(pg.panels,size).topology;if(validatePanelTopology(nextTopology).length)throw new Error(`ページ${index+1}のコマ割りの整合性がありません`);nextPanels=pg.panels;}return {...pg,panels:nextPanels,topology:nextTopology};});setPages(preparedPages);setCurrentPageId(preparedPages[0].id);setCustomSize({width:preparedPages[0].page.width,height:preparedPages[0].page.height});setAssets(p.assets);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setRecoveryCorrupted(false);setNotice(repairs.length?`プロジェクトを読み込みました（修復：${repairs.join('、')}）`:'プロジェクトを読み込みました');fitZoom({width:preparedPages[0].page.width,height:preparedPages[0].page.height});};
+  const applyProject=(source:unknown)=>{const {project:p,repairs}=normalizeProjectWithReport(source);const preparedPages=prepareProjectPages(p);setPages(preparedPages);setCurrentPageId(preparedPages[0].id);setCustomSize({width:preparedPages[0].page.width,height:preparedPages[0].page.height});setAssets(p.assets);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setRecoveryCorrupted(false);setNotice(repairs.length?`プロジェクトを読み込みました（修復：${repairs.join('、')}）`:'プロジェクトを読み込みました');fitZoom({width:preparedPages[0].page.width,height:preparedPages[0].page.height});};
   const load=(file:File)=>{if(file.size>64*1024*1024){setNotice('ファイルが大きすぎます（64MBまで読み込めます）');return;}const r=new FileReader();r.onerror=()=>setNotice('ファイルを読み取れませんでした');r.onload=()=>{let parsed:unknown;try{parsed=JSON.parse(String(r.result));}catch{setNotice('JSONとして読み取れませんでした（ファイルが破損している可能性があります）');return;}try{applyProject(parsed);}catch(error){setNotice(`読み込めませんでした：${error instanceof Error?error.message:'不明なエラー'}`);}};r.readAsText(file);};
   const restoreRecovery=()=>{if(!recoveryRecord)return;try{applyProject(recoveryRecord.project);}catch{setNotice('自動保存データを復元できません。破棄して続行してください。');}};
   const discardRecovery=()=>{clearAutosave().then(()=>{setRecoveryRecord(null);setRecoveryCorrupted(false);setRecoveryResolved(true);setNotice('自動保存データを破棄しました');}).catch(()=>setNotice('自動保存データを破棄できませんでした'));};
@@ -885,9 +1136,45 @@ export default function App() {
   // overwriting a warning raised mid-export.
   const fontEmbedFailuresRef=useRef<Set<string>>(new Set());
   const takeFontEmbedWarning=():string=>{const labels=[...fontEmbedFailuresRef.current];fontEmbedFailuresRef.current.clear();return labels.length?`フォントを埋め込めませんでした（${labels.join('、')}）。代替フォントで出力しました`:'';};
-  const renderSvgPng=async(mutate?:(clone:SVGSVGElement)=>void):Promise<Blob|null>=>{return new Promise(async resolve=>{if(!svgRef.current){resolve(null);return;}const viewBox=(svgRef.current.getAttribute('viewBox')??'').split(/\s+/).map(Number);const width=viewBox[2],height=viewBox[3];if(!width||!height){resolve(null);return;}const clone=svgRef.current.cloneNode(true) as SVGSVGElement;clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width',String(width));clone.setAttribute('height',String(height));clone.querySelectorAll('.editor-only').forEach(n=>n.remove());
+  const buildExportSvg=async(mutate?:(clone:SVGSVGElement)=>void):Promise<string|null>=>{
+    if(!svgRef.current)return null;
+    const viewBox=(svgRef.current.getAttribute('viewBox')??'').split(/\s+/).map(Number);
+    const width=viewBox[2],height=viewBox[3];
+    if(!width||!height)return null;
+    const clone=svgRef.current.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+    // Trim crop: export only the finished size inside the bleed.
+    const bleed=exportTrim?Math.min(printSettings.bleed,Math.floor(Math.min(width,height)/2)-1):0;
+    if(bleed>0)clone.setAttribute('viewBox',`${bleed} ${bleed} ${width-bleed*2} ${height-bleed*2}`);
+    clone.setAttribute('width',String(width-bleed*2));
+    clone.setAttribute('height',String(height-bleed*2));
+    clone.querySelectorAll('.editor-only').forEach(n=>n.remove());
     if(exportWhiteBg&&background==='transparent'){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');rect.setAttribute('width',String(width));rect.setAttribute('height',String(height));rect.setAttribute('fill','#ffffff');clone.insertBefore(rect,clone.firstChild?.nextSibling??null);}
-    if(mutate)mutate(clone);const fontCss=await fontFaceCssForSvg(clone,labels=>labels.forEach(label=>fontEmbedFailuresRef.current.add(label))).catch(()=>{fontEmbedFailuresRef.current.add('不明なフォント');return '';});if(fontCss){const style=document.createElementNS('http://www.w3.org/2000/svg','style');style.textContent=fontCss;clone.insertBefore(style,clone.firstChild);}clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=width*exportScale;c.height=height*exportScale;const ctx=c.getContext('2d');if(!ctx){URL.revokeObjectURL(url);resolve(null);return;}ctx.drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{URL.revokeObjectURL(url);resolve(b);},'image/png');};img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};img.src=url;});};
+    if(mutate)mutate(clone);
+    const fontCss=await fontFaceCssForSvg(clone,labels=>labels.forEach(label=>fontEmbedFailuresRef.current.add(label))).catch(()=>{fontEmbedFailuresRef.current.add('不明なフォント');return '';});
+    if(fontCss){const style=document.createElementNS('http://www.w3.org/2000/svg','style');style.textContent=fontCss;clone.insertBefore(style,clone.firstChild);}
+    clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));
+    return new XMLSerializer().serializeToString(clone);
+  };
+  const renderSvgCanvas=async(mutate?:(clone:SVGSVGElement)=>void):Promise<HTMLCanvasElement|null>=>{
+    const svgText=await buildExportSvg(mutate);
+    if(!svgText||!svgRef.current)return null;
+    const viewBox=(svgRef.current.getAttribute('viewBox')??'').split(/\s+/).map(Number);
+    const bleed=exportTrim?Math.min(printSettings.bleed,Math.floor(Math.min(viewBox[2],viewBox[3])/2)-1):0;
+    const width=viewBox[2]-bleed*2,height=viewBox[3]-bleed*2;
+    return new Promise(resolve=>{
+      const url=URL.createObjectURL(new Blob([svgText],{type:'image/svg+xml'}));
+      const img=new Image();
+      img.onload=()=>{const c=document.createElement('canvas');c.width=width*exportScale;c.height=height*exportScale;const ctx=c.getContext('2d');if(!ctx){URL.revokeObjectURL(url);resolve(null);return;}ctx.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);resolve(c);};
+      img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};
+      img.src=url;
+    });
+  };
+  const renderSvgPng=async(mutate?:(clone:SVGSVGElement)=>void):Promise<Blob|null>=>{
+    const canvas=await renderSvgCanvas(mutate);
+    if(!canvas)return null;
+    return new Promise(resolve=>canvas.toBlob(b=>resolve(b),'image/png'));
+  };
   const renderCurrentPng=()=>renderSvgPng();
   const exportCurrentPng=async(filename:string):Promise<boolean>=>{const blob=await renderCurrentPng();if(!blob)return false;download(blob,filename);return true;};
   // Layered ORA (OpenRaster) for post-editing in Krita: base art, bubble
@@ -897,7 +1184,8 @@ export default function App() {
     const layers:{name:string;mutate:(clone:SVGSVGElement)=>void}[]=[
       {name:'文字',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble"]').forEach(g=>{g.querySelectorAll(':scope > :not([data-layer="bubble-text"])').forEach(n=>n.remove());});clone.querySelectorAll(':scope > :not(defs):not([data-layer="bubble"])').forEach(n=>n.remove());}},
       {name:'吹き出し',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble-text"]').forEach(n=>n.remove());clone.querySelectorAll(':scope > :not(defs):not([data-layer="bubble"])').forEach(n=>n.remove());}},
-      {name:'コマ・画像',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble"]').forEach(n=>n.remove());}},
+      {name:'効果線',mutate:clone=>{clone.querySelectorAll(':scope > :not(defs):not([data-layer="effect"])').forEach(n=>n.remove());}},
+      {name:'コマ・画像',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble"],[data-layer="effect"]').forEach(n=>n.remove());}},
     ];
     const entries:ZipEntry[]=[{name:'mimetype',data:new TextEncoder().encode('image/openraster')}];
     const stackLayers:string[]=[];
@@ -909,20 +1197,66 @@ export default function App() {
     }
     const merged=await renderCurrentPng();
     if(merged)entries.push({name:'mergedimage.png',data:new Uint8Array(await merged.arrayBuffer())});
-    const stack=`<?xml version="1.0" encoding="UTF-8"?><image version="0.0.1" w="${pageSize.width*exportScale}" h="${pageSize.height*exportScale}"><stack>${stackLayers.join('')}</stack></image>`;
+    const trimBleed=exportTrim?printSettings.bleed:0;const stack=`<?xml version="1.0" encoding="UTF-8"?><image version="0.0.1" w="${(pageSize.width-trimBleed*2)*exportScale}" h="${(pageSize.height-trimBleed*2)*exportScale}"><stack>${stackLayers.join('')}</stack></image>`;
     entries.push({name:'stack.xml',data:new TextEncoder().encode(stack)});
     download(createZip(entries),'manga-page.ora');
     const fontWarning=takeFontEmbedWarning();
     setNotice(fontWarning?`ORA（レイヤー付き）を出力しました。${fontWarning}`:'ORA（レイヤー付き）を出力しました');
   };
-  const exportPng=()=>{fontEmbedFailuresRef.current.clear();exportCurrentPng('manga-page.png').then(ok=>{if(!ok){fontEmbedFailuresRef.current.clear();setNotice('PNG出力に失敗しました');return;}const fontWarning=takeFontEmbedWarning();if(fontWarning)setNotice(fontWarning);});};
+  const exportSvg=async()=>{
+    fontEmbedFailuresRef.current.clear();
+    const svgText=await buildExportSvg();
+    if(!svgText){fontEmbedFailuresRef.current.clear();setNotice('SVG出力に失敗しました');return;}
+    download(new Blob([svgText],{type:'image/svg+xml'}),'manga-page.svg');
+    const fontWarning=takeFontEmbedWarning();
+    setNotice(fontWarning?`SVGを出力しました。${fontWarning}`:'SVGを出力しました（フォント埋め込み済み）');
+  };
+  // Layered PSD with the same split as ORA, for Photoshop/Krita.
+  const exportPsd=async()=>{
+    fontEmbedFailuresRef.current.clear();
+    const layers:{name:string;mutate:(clone:SVGSVGElement)=>void}[]=[
+      {name:'文字',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble"]').forEach(g=>{g.querySelectorAll(':scope > :not([data-layer="bubble-text"])').forEach(n=>n.remove());});clone.querySelectorAll(':scope > :not(defs):not([data-layer="bubble"])').forEach(n=>n.remove());}},
+      {name:'吹き出し',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble-text"]').forEach(n=>n.remove());clone.querySelectorAll(':scope > :not(defs):not([data-layer="bubble"])').forEach(n=>n.remove());}},
+      {name:'効果線',mutate:clone=>{clone.querySelectorAll(':scope > :not(defs):not([data-layer="effect"])').forEach(n=>n.remove());}},
+      {name:'コマ・画像',mutate:clone=>{clone.querySelectorAll('[data-layer="bubble"],[data-layer="effect"]').forEach(n=>n.remove());}},
+    ];
+    const psdLayers:{name:string;data:Uint8ClampedArray}[]=[];
+    let width=0,height=0;
+    for(const layer of layers){
+      const canvas=await renderSvgCanvas(layer.mutate);
+      const ctx=canvas?.getContext('2d');
+      if(!canvas||!ctx){setNotice('PSD出力に失敗しました');return;}
+      width=canvas.width;height=canvas.height;
+      psdLayers.push({name:layer.name,data:ctx.getImageData(0,0,width,height).data});
+    }
+    const mergedCanvas=await renderSvgCanvas();
+    const mergedCtx=mergedCanvas?.getContext('2d');
+    if(!mergedCanvas||!mergedCtx){setNotice('PSD出力に失敗しました');return;}
+    const psd=createPsd({width,height,layers:psdLayers,merged:mergedCtx.getImageData(0,0,width,height).data});
+    download(new Blob([psd.buffer as ArrayBuffer],{type:'image/vnd.adobe.photoshop'}),'manga-page.psd');
+    const fontWarning=takeFontEmbedWarning();
+    setNotice(fontWarning?`PSD（レイヤー付き）を出力しました。${fontWarning}`:'PSD（レイヤー付き）を出力しました');
+  };
+  const exportPng=()=>{fontEmbedFailuresRef.current.clear();exportCurrentPng('manga-page.png').then(ok=>{if(!ok){fontEmbedFailuresRef.current.clear();setNotice('PNG出力に失敗しました');return;}const fontWarning=takeFontEmbedWarning();setNotice(fontWarning?`PNGを出力しました。${fontWarning}`:'PNGを出力しました');});};
   const [exportingAll,setExportingAll] = useState(false);
   const exportAllPng=async()=>{if(exportingAll||pages.length<2)return;fontEmbedFailuresRef.current.clear();setExportingAll(true);const originalId=currentPageId;const entries:ZipEntry[]=[];let failures=0;for(let i=0;i<pages.length;i++){setCurrentPageId(pages[i].id);setSelected(null);setSelectedPanelId(null);await new Promise(r=>window.setTimeout(r,180));const blob=await renderCurrentPng();if(blob)entries.push({name:`manga-page-${String(i+1).padStart(2,'0')}.png`,data:new Uint8Array(await blob.arrayBuffer())});else failures++;}setCurrentPageId(originalId);setExportingAll(false);if(entries.length)download(createZip(entries),'manga-pages.zip');const fontWarning=takeFontEmbedWarning();const baseNotice=failures?`全ページPNG出力：${failures}ページ失敗しました`:'全ページのPNGをZIPで出力しました';setNotice(fontWarning?`${baseNotice}。${fontWarning}`:baseNotice);};
-  const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected);
+  const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected),effect=effects.find(e=>e.id===selected);
   const bubbleTail=bubble?defaultTailMetrics(bubble):null;
   const shout=bubble?shoutRadii(bubble):null;
+  const bubbleAdvice=bubble?bubbleDialogueAdvice(bubble,(()=>{const panel=bubble.panelId?panels.find(item=>item.id===bubble.panelId):undefined;return panel?displayBoundsOf(panel):null;})()):null;
   const updateBubble=(patch:Partial<Bubble>)=>{if(!bubble||bubble.locked)return;const geometry=patch.width!==undefined||patch.height!==undefined;commitElements({images,bubbles:bubbles.map(b=>{if(b.id!==bubble.id)return b;const next={...b,...patch};return geometry&&patch.tailX===undefined?preserveTailLengths(b,next):next;})});};
-  const layers=layerEntries(images,bubbles);
+  const layers=layerEntries(images,bubbles,effects);
+  const updateEffect=(patch:Partial<EffectItem>)=>{if(!effect||effect.locked)return;commitElements({images,bubbles,effects:effects.map(e=>e.id===effect.id?{...e,...patch}:e)});};
+  const addEffect=(kind:EffectItem['kind'],panelId:string|null)=>{
+    const panel=panelId?panels.find(item=>item.id===panelId):undefined;
+    const bounds=panel?displayBoundsOf(panel):{left:pageSize.width*0.15,top:pageSize.height*0.2,width:pageSize.width*0.7,height:pageSize.height*0.45};
+    const item:EffectItem={id:uid(),kind,x:bounds.left,y:bounds.top,width:bounds.width,height:bounds.height,panelId:panel?.id??null,color:'#111111',density:kind==='concentration'?40:28,innerRadius:0.62,angle:0,lineWidth:kind==='concentration'?1.5:1.5,opacity:kind==='concentration'?0.28:0.22,seed:Math.random()};
+    commitElements({images,bubbles,effects:[...effects,item]});
+    setSelected(item.id);setSelectedPanelId(null);
+    setNotice(`${EFFECT_LABELS[kind]}を追加しました。ドラッグで移動、ハンドルで大きさを変えられます`);
+  };
+  const assetUsage=assetUsageCounts(pages);
+  const unusedAssetCount=assets.filter(asset=>!assetUsage.has(asset.id)).length;
   // A bubble that breaks out of its panel knocks the panel frame out where
   // the two overlap: the frame line never crosses a bubble body, whatever
   // the layer order or how transparent the bubble fill is. Frameless text
@@ -932,54 +1266,76 @@ export default function App() {
   // Layer order is per panel: the panel frame (コマ枠) is one step in each
   // panel's stack, so a bubble steps bubble -> frame -> image inside its
   // own panel instead of swapping with other panels' layers invisibly.
-  const canMoveLayer=(id:string,direction:'up'|'down')=>canMoveInGroup(images,bubbles,id,direction);
-  const moveLayer=(id:string,direction:'up'|'down')=>{const z=movedZInGroup(images,bubbles,id,direction);if(z===null){setNotice(direction==='up'?'これ以上前面へ移動できません':'これ以上背面へ移動できません');return;}commitElements({images:images.map(i=>i.id===id?{...i,zIndex:z}:i),bubbles:bubbles.map(b=>b.id===id?{...b,zIndex:z}:b)});setNotice(direction==='up'?'前面へ移動しました':'背面へ移動しました');};
+  const canMoveLayer=(id:string,direction:'up'|'down')=>canMoveInGroup(images,bubbles,id,direction,effects);
+  const moveLayer=(id:string,direction:'up'|'down')=>{const z=movedZInGroup(images,bubbles,id,direction,effects);if(z===null){setNotice(direction==='up'?'これ以上前面へ移動できません':'これ以上背面へ移動できません');return;}commitElements({images:images.map(i=>i.id===id?{...i,zIndex:z}:i),bubbles:bubbles.map(b=>b.id===id?{...b,zIndex:z}:b),effects:effects.map(e=>e.id===id?{...e,zIndex:z}:e)});setNotice(direction==='up'?'前面へ移動しました':'背面へ移動しました');};
   const moveLayerTo=(draggedId:string,targetId:string,before:boolean)=>{
-    const z=reorderedZInGroup(images,bubbles,draggedId,targetId,before);
+    const z=reorderedZInGroup(images,bubbles,draggedId,targetId,before,effects);
     if(z===null){
-      if(targetId!=='borders'&&layerPanelId(images,bubbles,draggedId)!==layerPanelId(images,bubbles,targetId))setNotice('レイヤーは同じコマ内でのみ並べ替えできます');
+      if(targetId!=='borders'&&layerPanelId(images,bubbles,draggedId,effects)!==layerPanelId(images,bubbles,targetId,effects))setNotice('レイヤーは同じコマ内でのみ並べ替えできます');
       return;
     }
-    commitElements({images:images.map(i=>i.id===draggedId?{...i,zIndex:z}:i),bubbles:bubbles.map(b=>b.id===draggedId?{...b,zIndex:z}:b)});
+    commitElements({images:images.map(i=>i.id===draggedId?{...i,zIndex:z}:i),bubbles:bubbles.map(b=>b.id===draggedId?{...b,zIndex:z}:b),effects:effects.map(e=>e.id===draggedId?{...e,zIndex:z}:e)});
     setNotice('レイヤーの順序を変更しました');
   };
-  const setLayerFlag=(id:string,patch:{hidden?:boolean;locked?:boolean})=>{commitElements({images:images.map(i=>i.id===id?{...i,...patch}:i),bubbles:bubbles.map(b=>b.id===id?{...b,...patch}:b)});};
+  const setLayerFlag=(id:string,patch:{hidden?:boolean;locked?:boolean})=>{commitElements({images:images.map(i=>i.id===id?{...i,...patch}:i),bubbles:bubbles.map(b=>b.id===id?{...b,...patch}:b),effects:effects.map(e=>e.id===id?{...e,...patch}:e)});};
   const placeAsset=(asset:ImageAsset)=>{
-    const aspect=asset.width/asset.height;
-    const maxZ=Math.max(0,...images.map((i,index)=>effectiveZ('image',index,i.zIndex)),...bubbles.map((b,index)=>effectiveZ('bubble',index,b.zIndex)));
-    const panel=selectedPanelId?panels.find(p=>p.id===selectedPanelId):undefined;
-    let placement;let coverMode=false;
-    if(panel){placement=coverFit(aspect,displayBoundsOf(panel));coverMode=true;}
-    else{placement=groundedPlacement(aspect,{left:0,top:0,right:pageSize.width,bottom:pageSize.height,width:pageSize.width,height:pageSize.height});}
-    const item:ImageItem={id:uid(),assetId:asset.id,name:asset.name,x:placement.x,y:placement.y,width:placement.width,height:placement.height,rotation:0,opacity:1,panelId:panel?.id??null,keepAspectRatio:true,zIndex:maxZ+1,coverMode};
+    // Recommended target for pool work: the selected panel, else the
+    // first empty panel in reading order, else loose on the page. The
+    // fit itself is the shared placementForAsset rule, so clicking a
+    // material lands exactly like dropping the file would.
+    const occupied=new Set(images.map(i=>i.panelId));
+    const panel=(selectedPanelId?panels.find(p=>p.id===selectedPanelId):undefined)
+      ?? panelReadingOrder.find(p=>!occupied.has(p.id));
+    const item=itemForAsset(asset,panel,images);
     commitElements({images:[...images,item],bubbles});setSelected(item.id);setSelectedPanelId(null);
-    setNotice(panel?`「${asset.name}」をコマに配置しました`:`「${asset.name}」を配置しました`);
+    setNotice(panel?`「${asset.name}」をコマに配置しました${item.backgroundFixed?'（背景）':''}`:`「${asset.name}」を配置しました`);
+  };
+  const placeAssetAt=(asset:ImageAsset,panel:Panel|undefined,point:Point)=>{
+    // Drag placement: the panel under the pointer (or loose on the
+    // gutter/margin at the drop point). Same shared fit rule and
+    // selection handoff as click placement, so pan/zoom/rotate start
+    // from the property pane immediately.
+    const item=itemForAsset(asset,panel,images,point);
+    commitElements({images:[...images,item],bubbles});setSelected(item.id);setSelectedPanelId(null);setTool('select');
+    setNotice(panel?`「${asset.name}」を${panelLabel(panel)}に配置しました${item.backgroundFixed?'（背景）':''}`:`「${asset.name}」をコマ外に配置しました`);
   };
   const addAssetsOnly=async(files:FileList|File[])=>{
     const imageFiles=[...files].filter(file=>file.type.startsWith('image/')).sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
     if(!imageFiles.length){setNotice('画像ファイルがありません');return;}
-    try{const loaded:ImageAsset[]=[];for(const file of imageFiles)loaded.push(await loadAsset(file));
+    try{const loaded:ImageAsset[]=[];for(const file of imageFiles)loaded.push(await loadAsset(file,true));
     setAssets(current=>[...current,...loaded]);setHasUserEdited(true);setNotice(`${loaded.length}枚を素材に追加しました`);}catch{setNotice('画像の読み込みに失敗しました');}
   };
   const placeAssetsInOrder=()=>{
+    // Continue from material that is not placed anywhere yet, so running
+    // this again after placing some by hand never duplicates the head of
+    // the library into the next empty panels.
+    const unused=unusedAssets(pages,assets);
+    if(!unused.length){setNotice('未使用の素材がありません');return;}
     const occupied=new Set(images.map(i=>i.panelId));
     const empty=panelReadingOrder.filter(p=>!occupied.has(p.id));
     if(!empty.length){setNotice('空きコマがありません');return;}
-    const targets=empty.slice(0,assets.length);
-    if(!targets.length){setNotice('素材がありません');return;}
-    let maxZ=Math.max(0,...images.map((i,index)=>effectiveZ('image',index,i.zIndex)),...bubbles.map((b,index)=>effectiveZ('bubble',index,b.zIndex)));
-    const items:ImageItem[]=targets.map((panel,index)=>{const asset=assets[index];return {id:uid(),assetId:asset.id,name:asset.name,...coverFit(asset.width/asset.height,displayBoundsOf(panel)),rotation:0,opacity:1,panelId:panel.id,keepAspectRatio:true,zIndex:++maxZ,coverMode:true};});
+    const targets=empty.slice(0,unused.length);
+    const items:ImageItem[]=[];
+    for(const [index,panel] of targets.entries()){
+      items.push(itemForAsset(unused[index],panel,[...images,...items]));
+    }
     commitElements({images:[...images,...items],bubbles});
-    setNotice(`${items.length}枚を空きコマへ順に配置しました`);
+    setSelected(items[items.length-1].id);setSelectedPanelId(null);
+    const remaining=unused.length-items.length;
+    setNotice(`${items.length}枚を空きコマへ順に配置しました${remaining>0?`（未使用素材あと${remaining}枚）`:''}`);
   };
   const duplicateElement=(id:string)=>{
-    const maxZ=Math.max(0,...images.map((i,index)=>effectiveZ('image',index,i.zIndex)),...bubbles.map((b,index)=>effectiveZ('bubble',index,b.zIndex)));
+    const maxZ=Math.max(0,...images.map((i,index)=>effectiveZ('image',index,i.zIndex)),...bubbles.map((b,index)=>effectiveZ('bubble',index,b.zIndex)),...effects.map((e,index)=>effectiveZ('effect',index,e.zIndex)));
+    const ef=effects.find(item=>item.id===id);
+    if(ef){const copy:EffectItem={...ef,id:uid(),x:ef.x+24,y:ef.y+24,groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles,effects:[...effects,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
     const b=bubbles.find(item=>item.id===id);
     if(b){const copy:Bubble={...b,id:uid(),x:b.x+24,y:b.y+24,tailX:b.tailX+24,tailY:b.tailY+24,extraTails:(b.extraTails??[]).map(t=>({...t,x:t.x+24,y:t.y+24})),groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles:[...bubbles,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
     const im=images.find(item=>item.id===id);
     if(im){const copy:ImageItem={...im,id:uid(),x:im.x+24,y:im.y+24,groupId:undefined,zIndex:maxZ+1};commitElements({images:[...images,copy],bubbles});setSelected(copy.id);setSelectedPanelId(null);}
   };
   const copyElement=(id:string)=>{
+    const ef=effects.find(item=>item.id===id);
+    if(ef){clipboardRef.current={kind:'effect',data:JSON.parse(JSON.stringify(ef)) as EffectItem};setNotice('効果線をコピーしました');return;}
     const b=bubbles.find(item=>item.id===id);
     if(b){clipboardRef.current={kind:'bubble',data:JSON.parse(JSON.stringify(b)) as Bubble};setNotice('吹き出しをコピーしました');return;}
     const im=images.find(item=>item.id===id);
@@ -987,51 +1343,91 @@ export default function App() {
   };
   const pasteElement=(at?:Point)=>{
     const clip=clipboardRef.current;if(!clip){setNotice('コピーされた要素がありません');return;}
-    const maxZ=Math.max(0,...images.map((i,index)=>effectiveZ('image',index,i.zIndex)),...bubbles.map((b,index)=>effectiveZ('bubble',index,b.zIndex)));
+    const maxZ=Math.max(0,...images.map((i,index)=>effectiveZ('image',index,i.zIndex)),...bubbles.map((b,index)=>effectiveZ('bubble',index,b.zIndex)),...effects.map((e,index)=>effectiveZ('effect',index,e.zIndex)));
+    if(clip.kind==='effect'){const src=clip.data as EffectItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:EffectItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles,effects:[...effects,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
     if(clip.kind==='bubble'){const src=clip.data as Bubble;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:Bubble={...src,id:uid(),x:src.x+dx,y:src.y+dy,tailX:src.tailX+dx,tailY:src.tailY+dy,extraTails:(src.extraTails??[]).map(t=>({...t,x:t.x+dx,y:t.y+dy})),groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles:[...bubbles,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
     const src=clip.data as ImageItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:ImageItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,groupId:undefined,zIndex:maxZ+1};commitElements({images:[...images,copy],bubbles});setSelected(copy.id);setSelectedPanelId(null);
   };
   const createBubbleAt=(p:Point,isText:boolean)=>{
     const b=makeBubble(p,isText);
-    commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');setNotice('配置しました');
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');
+  };
+  // Panel add: reading-order corner against the frame, not the panel
+  // center where the character's face usually is (see bubble-layout).
+  const createBubbleInPanel=(panel:Panel,isText:boolean)=>{
+    const bd=displayBoundsOf(panel);
+    const made=makeBubble({x:bd.left+bd.width/2,y:bd.top+bd.height/2},isText);
+    const b=placeBubbleInPanel({...made,panelId:panel.id},bd,bubbles.filter(item=>item.panelId===panel.id));
+    const load=panelDialogueLoad(panel.id,bd,[...bubbles,b],panelAllocationArea(panel));
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);
+    setNotice(load.level==='dense'||load.level==='overloaded'
+      ? 'このコマはセリフ量が多めです。入力できますが、コマを広げるか分ける候補です'
+      : 'そのまま文字を入力できます');
+  };
+  // Explicit repair: re-seat this panel's framed bubbles in the
+  // reading-order corners, leaving locked and frameless items alone.
+  const repositionPanelBubbles=(panel:Panel)=>{
+    const bd=displayBoundsOf(panel);
+    const panelBubbles=bubbles.filter(item=>item.panelId===panel.id);
+    const moved=repositionBubblesInPanel(panelBubbles,bd);
+    const byId=new Map(moved.map(item=>[item.id,item]));
+    commitElements({images,bubbles:bubbles.map(item=>byId.get(item.id)??item)});
+    setNotice('吹き出しをコマの角へ寄せ直しました（元に戻すで戻せます）');
+  };
+  const createTitle=()=>{
+    const bandPanel=panels.find(isTitleBandPanel);
+    const b=titleBubble(pageSize,bandPanel?displayBoundsOf(bandPanel):null,bandPanel?.id??null);
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('タイトルを入力できます');
   };
   const nudgeSelected=(dx:number,dy:number)=>{
     if(!selected)return;
-    const target=[...images,...bubbles].find(item=>item.id===selected);
+    const target=[...images,...bubbles,...effects].find(item=>item.id===selected);
     if(!target||target.locked)return;
     if(!nudgeSnapshotRef.current)nudgeSnapshotRef.current=snapshot();
     setImages(prev=>prev.map(i=>i.id===selected?{...i,x:i.x+dx,y:i.y+dy}:i));
     setBubbles(prev=>prev.map(b=>b.id===selected?{...b,x:b.x+dx,y:b.y+dy,tailX:b.tailX+dx,tailY:b.tailY+dy,extraTails:(b.extraTails??[]).map(t=>({...t,x:t.x+dx,y:t.y+dy}))}:b));
+    setEffects(prev=>prev.map(e=>e.id===selected?{...e,x:e.x+dx,y:e.y+dy}:e));
   };
   const finishNudge=()=>{
     if(!nudgeSnapshotRef.current)return;
     const entry=nudgeSnapshotRef.current;nudgeSnapshotRef.current=null;
     setHistory(h=>[...h.slice(-49),entry]);setFuture([]);setHasUserEdited(true);
   };
-  const groupWith=(aId:string,bId:string)=>{const groupId=[...images,...bubbles].find(i=>i.id===bId)?.groupId??uid();const apply=<T extends {id:string;groupId?:string}>(items:T[]):T[]=>items.map(i=>i.id===aId||i.id===bId?{...i,groupId}:i);commitElements({images:apply(images),bubbles:apply(bubbles)});setNotice('グループ化しました');};
-  const ungroup=(id:string)=>{const groupId=[...images,...bubbles].find(i=>i.id===id)?.groupId;if(!groupId)return;const clearAll=[...images,...bubbles].filter(i=>i.groupId===groupId).length<=2;const apply=<T extends {id:string;groupId?:string}>(items:T[]):T[]=>items.map(i=>i.id===id||(clearAll&&i.groupId===groupId)?{...i,groupId:undefined}:i);commitElements({images:apply(images),bubbles:apply(bubbles)});setNotice('グループを解除しました');};
+  const groupWith=(aId:string,bId:string)=>{const groupId=[...images,...bubbles,...effects].find(i=>i.id===bId)?.groupId??uid();const apply=<T extends {id:string;groupId?:string}>(items:T[]):T[]=>items.map(i=>i.id===aId||i.id===bId?{...i,groupId}:i);commitElements({images:apply(images),bubbles:apply(bubbles),effects:apply(effects)});setNotice('グループ化しました');};
+  const ungroup=(id:string)=>{const groupId=[...images,...bubbles,...effects].find(i=>i.id===id)?.groupId;if(!groupId)return;const clearAll=[...images,...bubbles,...effects].filter(i=>i.groupId===groupId).length<=2;const apply=<T extends {id:string;groupId?:string}>(items:T[]):T[]=>items.map(i=>i.id===id||(clearAll&&i.groupId===groupId)?{...i,groupId:undefined}:i);commitElements({images:apply(images),bubbles:apply(bubbles),effects:apply(effects)});setNotice('グループを解除しました');};
   const bubbleTextShift=(b:Bubble)=>{if(!b.clipToPanel||!b.panelId)return {x:0,y:0};const panel=panels.find(item=>item.id===b.panelId);if(!panel)return {x:0,y:0};const bd=displayBoundsOf(panel);const box=bubbleTextBox(b);const m=12;const dx=Math.max(bd.left+m-box.x,Math.min(bd.right-m-(box.x+box.width),0));const dy=Math.max(bd.top+m-box.y,Math.min(bd.bottom-m-(box.y+box.height),0));return {x:dx,y:dy};};
   const isFramelessText=(b:Bubble)=>b.fill==='none'&&!(b.strokeWidth??3);
-  const bubbleGlyphs=(b:Bubble)=>layoutBubbleText({text:b.text,...bubbleTextBox(b),fontSize:b.fontSize,vertical:b.vertical,lineSpacing:b.lineSpacing,letterSpacing:b.letterSpacing,align:b.textAlign});
-  const glyphProps=(b:Bubble,glyph:ReturnType<typeof layoutBubbleText>[number])=>({x:glyph.x,y:glyph.y,textAnchor:'middle' as const,dominantBaseline:'middle' as const,fontSize:b.fontSize*(glyph.scale??1),fontFamily:glyphFontFamily(b.fontFamily,glyph.text),fontWeight:b.bold?700:500,transform:b.italic?`translate(${glyph.x} ${glyph.y}) skewX(-12) translate(${-glyph.x} ${-glyph.y})`:undefined,paintOrder:'stroke' as const,strokeLinejoin:'round' as const,style:glyph.vertical?{writingMode:'vertical-rl' as const,textOrientation:'upright' as const,fontFeatureSettings:'"vert" 1, "vrt2" 1'}:undefined});
+  const bubbleGlyphs=(b:Bubble)=>layoutBubbleText({text:b.text,...bubbleTextBox(b),fontSize:b.fontSize,vertical:b.vertical,lineSpacing:b.lineSpacing,letterSpacing:b.letterSpacing,align:b.textAlign,arc:b.textArc});
+  const glyphProps=(b:Bubble,glyph:ReturnType<typeof layoutBubbleText>[number],index=0)=>{
+    // Trembling voice: each glyph sits slightly off its cell, fixed by
+    // index so the shake never shimmers between renders.
+    const tremble=b.strokeStyle==='wavy';
+    const dx=tremble?Math.sin(index*12.9898)*b.fontSize*0.055:0;
+    const dy=tremble?Math.cos(index*78.233)*b.fontSize*0.055:0;
+    const parts:string[]=[];
+    if(dx||dy)parts.push(`translate(${dx.toFixed(2)} ${dy.toFixed(2)})`);
+    const glyphRot=(glyph.rotate??0)+(b.glyphRotation??0)+((b.glyphRotationJitter??0)*Math.sin(index*12.9898));if(glyphRot)parts.push(`rotate(${glyphRot.toFixed(2)} ${glyph.x} ${glyph.y})`);
+    if(b.italic)parts.push(`translate(${glyph.x} ${glyph.y}) skewX(-12) translate(${-glyph.x} ${-glyph.y})`);
+    return {x:glyph.x,y:glyph.y,textAnchor:'middle' as const,dominantBaseline:'middle' as const,fontSize:b.fontSize*(glyph.scale??1),fontFamily:glyphFontFamily(b.fontFamily,glyph.text),fontWeight:b.bold?700:500,transform:parts.length?parts.join(' '):undefined,paintOrder:'stroke' as const,strokeLinejoin:'round' as const,style:glyph.vertical?{writingMode:'vertical-rl' as const,textOrientation:'upright' as const,fontFeatureSettings:'"vert" 1, "vrt2" 1'}:undefined};
+  };
   // Outlines render as their own passes behind every glyph fill, so a
   // thick white halo merges into one shape instead of each glyph's halo
   // eating into its neighbour's fill (枠なし縦書き).
   const renderBubbleGlyphs=(b:Bubble):ReactNode[]=>{
     const glyphs=bubbleGlyphs(b);
     const passes:ReactNode[]=[];
-    if((b.textStroke2Width??0)>0)passes.push(...glyphs.map((glyph,index)=><text key={'outer-'+index} {...glyphProps(b,glyph)} fill={b.textStroke2Color??'#111111'} stroke={b.textStroke2Color??'#111111'} strokeWidth={(b.textStrokeWidth??0)+b.textStroke2Width!*2}>{glyph.text}</text>));
-    if((b.textStrokeWidth??0)>0)passes.push(...glyphs.map((glyph,index)=><text key={'halo-'+index} {...glyphProps(b,glyph)} fill={b.textStrokeColor??'#ffffff'} stroke={b.textStrokeColor??'#ffffff'} strokeWidth={b.textStrokeWidth}>{glyph.text}</text>));
-    passes.push(...glyphs.map((glyph,index)=><text key={index} {...glyphProps(b,glyph)} fill={b.textColor??'#111111'}>{glyph.text}</text>));
+    if((b.textStroke2Width??0)>0)passes.push(...glyphs.map((glyph,index)=><text key={'outer-'+index} {...glyphProps(b,glyph,index)} fill={b.textStroke2Color??'#111111'} stroke={b.textStroke2Color??'#111111'} strokeWidth={(b.textStrokeWidth??0)+b.textStroke2Width!*2}>{glyph.text}</text>));
+    if((b.textStrokeWidth??0)>0)passes.push(...glyphs.map((glyph,index)=><text key={'halo-'+index} {...glyphProps(b,glyph,index)} fill={b.textStrokeColor??'#ffffff'} stroke={b.textStrokeColor??'#ffffff'} strokeWidth={b.textStrokeWidth}>{glyph.text}</text>));
+    passes.push(...glyphs.map((glyph,index)=><text key={index} {...glyphProps(b,glyph,index)} fill={b.textColor??'#111111'}>{glyph.text}</text>));
     return passes;
   };
   // Frameless text knocks the panel frame out around its halo, glyph by
   // glyph, the way a protruding bubble knocks it out around its outline.
   const renderFramelessKnockout=(b:Bubble)=>{
     const width=(b.textStrokeWidth??0)+(b.textStroke2Width??0)*2+6;
-    return <g key={b.id} transform={`translate(${bubbleTextShift(b).x+(b.textOffsetX??0)} ${bubbleTextShift(b).y+(b.textOffsetY??0)})`}>{bubbleGlyphs(b).map((glyph,index)=><text key={index} {...glyphProps(b,glyph)} fill="#000000" stroke="#000000" strokeWidth={width}>{glyph.text}</text>)}</g>;
+    return <g key={b.id} transform={`translate(${bubbleTextShift(b).x+(b.textOffsetX??0)} ${bubbleTextShift(b).y+(b.textOffsetY??0)})`}>{bubbleGlyphs(b).map((glyph,index)=><text key={index} {...glyphProps(b,glyph,index)} fill="#000000" stroke="#000000" strokeWidth={width}>{glyph.text}</text>)}</g>;
   };
-  const layerLabel=(entry:{id:string;kind:string})=>{if(entry.kind==='borders')return 'コマ枠';if(entry.kind==='image'){const index=images.findIndex(i=>i.id===entry.id);const panel=panels.find(p=>p.id===images[index]?.panelId);return '画像'+(index+1)+(panel?'（'+panelLabel(panel)+'）':'');}const index=bubbles.findIndex(b=>b.id===entry.id);const text=bubbles[index]?.text.replace(/\s+/g,'').slice(0,8);return text?'「'+text+'」':'吹き出し'+(index+1);};
+  const layerLabel=(entry:{id:string;kind:string})=>{if(entry.kind==='borders')return 'コマ枠';if(entry.kind==='effect'){const ef=effects.find(e=>e.id===entry.id);return ef?EFFECT_LABELS[ef.kind]:'効果線';}if(entry.kind==='image'){const index=images.findIndex(i=>i.id===entry.id);const panel=panels.find(p=>p.id===images[index]?.panelId);return '画像'+(index+1)+(panel?'（'+panelLabel(panel)+'）':'');}const index=bubbles.findIndex(b=>b.id===entry.id);const text=bubbles[index]?stripRubyNotation(bubbles[index].text).replace(/\s+/g,'').slice(0,8):undefined;return text?'「'+text+'」':'吹き出し'+(index+1);};
   const updateImage=(key:keyof ImageItem,value:number)=>{if(!image||image.locked)return;const next=images.map(i=>{if(i.id!==image.id)return i;if(key==='width'&&i.keepAspectRatio!==false)return {...i,width:value,height:value/(i.width/i.height)};if(key==='height'&&i.keepAspectRatio!==false)return {...i,height:value,width:value*(i.width/i.height)};return {...i,[key]:value};});commitElements({images:next,bubbles});};
   const updateImageAspect=(enabled:boolean)=>{if(!image||image.locked)return;commitElements({images:images.map(i=>i.id===image.id?{...i,keepAspectRatio:enabled}:i),bubbles});};
   const updateImagePanel=(panelId:string)=>{if(!image||image.locked)return;commitElements({images:images.map(i=>i.id===image.id?{...i,panelId:panelId||null,backgroundFixed:panelId?i.backgroundFixed:undefined}:i),bubbles});};
@@ -1090,12 +1486,39 @@ export default function App() {
     setNotice('コマを結合しました（元に戻すで戻せます）');
   };
   const panelLabel=(panel:Panel)=>{const index=panelReadingOrder.findIndex(p=>p.id===panel.id);const b=panelBounds(panel.points);const cx=b.left+b.width/2,cy=b.top+b.height/2;const col=cx<pageSize.width/3?'左':cx>pageSize.width*2/3?'右':'中央';const row=cy<pageSize.height/3?'上':cy>pageSize.height*2/3?'下':'中';return `コマ${index+1}（${row}${col==='中央'?'':col}）`;};
+  // Dialogue allocation proposal for the selected panel. The title
+  // band is excluded; every other panel's suggested page share comes
+  // from its dialogue amount, not from its current size.
+  const allocationSuggestions=suggestPanelAllocations(
+    panelReadingOrder.filter(panel=>!isTitleBandPanel(panel)).map(panel=>({panelId:panel.id,bounds:displayBoundsOf(panel),area:panelAllocationArea(panel)})),
+    bubbles,
+  );
+  const selectedAllocation=selectedPanel?allocationSuggestions.find(item=>item.panelId===selectedPanel.id):undefined;
+  const selectedPanelLoad=selectedPanel?panelDialogueLoad(selectedPanel.id,displayBoundsOf(selectedPanel),bubbles,panelAllocationArea(selectedPanel)):null;
+  const selectedPanelMovableBubbles=selectedPanel?bubbles.filter(item=>item.panelId===selectedPanel.id&&!item.hidden&&!item.locked&&!(item.fill==='none'&&!(item.strokeWidth??3))).length:0;
+  // Context strip actions: immediate verbs for the current selection only.
+  // Value editing (numbers, colors, sliders) stays in the property pane;
+  // see docs/CONTEXT_UI_DESIGN.md for the audit behind that split.
+  const startInlineEdit=()=>{if(!bubble||bubble.locked)return;flushInlineEdit();inlineSnapshotRef.current=snapshot();inlineSelectAllRef.current=false;setEditingBubble(bubble.id);};
+  const addBubbleTail=()=>{if(!bubble||bubble.locked||(bubble.extraTails??[]).length>=3)return;const cx=bubble.x+bubble.width/2,cy=bubble.y+bubble.height/2;const angle=Math.atan2(bubble.tailY-cy,bubble.tailX-cx)+Math.PI;const r=Math.min(bubble.width,bubble.height)/2+42;updateBubble({extraTails:[...(bubble.extraTails??[]),{x:cx+Math.cos(angle)*r,y:cy+Math.sin(angle)*r}]});};
+  const stripItem=bubble??image??effect;
+  const imagePanel=image?.panelId?panels.find(p=>p.id===image.panelId):undefined;
+  const commonStripActions=stripItem&&selected?<>
+    <span className="strip-sep"/>
+    <button className="strip-btn" aria-label="前面へ" title="前面へ (])" disabled={!canMoveLayer(selected,'up')} onClick={()=>moveLayer(selected,'up')}><BringToFront size={15}/><span className="strip-btn-label">前面へ</span></button>
+    <button className="strip-btn" aria-label="背面へ" title="背面へ ([)" disabled={!canMoveLayer(selected,'down')} onClick={()=>moveLayer(selected,'down')}><SendToBack size={15}/><span className="strip-btn-label">背面へ</span></button>
+    <button className="strip-btn" aria-label="複製" title="複製 (Ctrl+D)" onClick={()=>duplicateElement(selected)}><Copy size={15}/><span className="strip-btn-label">複製</span></button>
+    <button className="strip-btn" aria-label={stripItem.locked?'ロック解除':'ロック'} title={stripItem.locked?'ロック解除':'ロック'} aria-pressed={!!stripItem.locked} onClick={()=>setLayerFlag(selected,{locked:!stripItem.locked})}>{stripItem.locked?<Unlock size={15}/>:<Lock size={15}/>}<span className="strip-btn-label">{stripItem.locked?'解除':'ロック'}</span></button>
+    <button className="strip-btn" aria-label={stripItem.hidden?'表示する':'非表示にする'} title={stripItem.hidden?'表示する':'非表示にする'} aria-pressed={!!stripItem.hidden} onClick={()=>setLayerFlag(selected,{hidden:!stripItem.hidden})}>{stripItem.hidden?<Eye size={15}/>:<EyeOff size={15}/>}<span className="strip-btn-label">{stripItem.hidden?'表示':'非表示'}</span></button>
+    <button className="strip-btn danger" aria-label="削除" title={stripItem.locked?'ロック中は削除できません':'削除 (Delete)'} disabled={!!stripItem.locked} onClick={remove}><Trash2 size={15}/><span className="strip-btn-label">削除</span></button>
+  </>:null;
+  const deselectStripButton=<button className="strip-btn icon-only" aria-label="選択解除" title="選択解除 (Esc)" onClick={()=>{setSelected(null);setSelectedPanelId(null);}}><X size={15}/></button>;
   let presetPreviewId=0;
   const presetTargetPanels=pendingPreset?readingOrderPanels(presetPanels(pendingPreset,pageSize,()=>`preset-preview-${presetPreviewId++}`)):[];
   const presetImages=images.filter(item=>item.panelId!==null);
   return <div className={preview?'app-shell preview-mode':'app-shell'} onPointerDown={e=>{if(exportMenuOpen&&!(e.target as HTMLElement).closest('.export-menu-wrap'))setExportMenuOpen(false);}}>
     <header className="topbar"><div className="brand"><div className="brand-mark">M</div><div><strong>Manga Page Editor</strong></div></div><div className="top-actions">
-      <button onClick={undo} disabled={!history.length} title="元に戻す"><Undo2 size={16}/></button><button onClick={redo} disabled={!future.length} title="やり直す"><Redo2 size={16}/></button><button onClick={()=>projectRef.current?.click()} title="開く" aria-label="開く"><FolderOpen size={16}/><span className="top-btn-label">開く</span></button><button onClick={save} title="保存" aria-label="保存"><ArrowDownToLine size={16}/><span className="top-btn-label">保存</span></button><button aria-pressed={preview} onClick={()=>{const next=!preview;setPreview(next);if(next){setContextMenu(null);setEditingBubbleId(null);requestAnimationFrame(()=>fitZoom(pageSize));}}}>{preview?'編集に戻る':'プレビュー'}</button><span className="export-menu-wrap"><button className="primary" aria-expanded={exportMenuOpen} onClick={()=>setExportMenuOpen(v=>!v)}><FileImage size={16}/> PNG出力</button>{exportMenuOpen&&<div className="export-menu" role="menu"><span className="export-menu-label">出力サイズ</span>{[1,2,3,4].map(scale=><button key={scale} role="menuitemradio" aria-checked={exportScale===scale} className={exportScale===scale?'export-size chosen':'export-size'} onClick={()=>setExportScale(scale)}><span>{scale}x</span><small>{pageSize.width*scale}×{pageSize.height*scale}px</small></button>)}<label className="check-row export-white"><input type="checkbox" checked={exportWhiteBg} onChange={e=>setExportWhiteBg(e.target.checked)}/> 背景を白にする</label><p className="hint">4xはB5印刷350dpi相当以上です</p><button className="primary export-run" onClick={()=>{setExportMenuOpen(false);exportPng();}}>このページを出力</button><button className="export-run" onClick={()=>{setExportMenuOpen(false);void exportOra();}}>ORA（レイヤー付き）で出力</button>{pages.length>1&&<button className="export-run" disabled={exportingAll} onClick={()=>{setExportMenuOpen(false);exportAllPng();}}>全ページを出力（ZIP）</button>}</div>}</span>
+      <button onClick={undo} disabled={!history.length} title="元に戻す"><Undo2 size={16}/></button><button onClick={redo} disabled={!future.length} title="やり直す"><Redo2 size={16}/></button><button onClick={()=>projectRef.current?.click()} title="開く" aria-label="開く"><FolderOpen size={16}/><span className="top-btn-label">開く</span></button><button onClick={save} title="保存" aria-label="保存"><ArrowDownToLine size={16}/><span className="top-btn-label">保存</span></button><button aria-pressed={preview} onClick={()=>{const next=!preview;setPreview(next);if(next){setContextMenu(null);flushInlineEdit();setEditingBubble(null);requestAnimationFrame(()=>fitZoom(pageSize));}}}>{preview?'編集に戻る':'プレビュー'}</button><span className="export-menu-wrap"><button className="primary" title={`前回の設定（${exportScale}x）で出力`} onClick={()=>exportPng()}><FileImage size={16}/> PNG出力</button><button aria-label="出力設定" aria-expanded={exportMenuOpen} onClick={()=>setExportMenuOpen(v=>!v)}>▾</button>{exportMenuOpen&&<div className="export-menu" role="menu"><span className="export-menu-label">出力サイズ</span>{[1,2,3,4].map(scale=><button key={scale} role="menuitemradio" aria-checked={exportScale===scale} className={exportScale===scale?'export-size chosen':'export-size'} onClick={()=>setExportScale(scale)}><span>{scale}x</span><small>{(pageSize.width-(exportTrim?printSettings.bleed*2:0))*scale}×{(pageSize.height-(exportTrim?printSettings.bleed*2:0))*scale}px</small></button>)}<label className="check-row export-white"><input type="checkbox" checked={exportWhiteBg} onChange={e=>setExportWhiteBg(e.target.checked)}/> 背景を白にする</label><label className="check-row export-white"><input type="checkbox" checked={exportTrim} disabled={printSettings.bleed<=0} onChange={e=>setExportTrim(e.target.checked)}/> 裁ち落とし位置で切り取る（仕上がりサイズ）</label><p className="hint">4xはB5印刷350dpi相当以上です</p><button className="primary export-run" onClick={()=>{setExportMenuOpen(false);exportPng();}}>このページを出力</button><button className="export-run" onClick={()=>{setExportMenuOpen(false);void exportOra();}}>ORA（レイヤー付き）で出力</button><button className="export-run" onClick={()=>{setExportMenuOpen(false);void exportPsd();}}>PSD（レイヤー付き）で出力</button><button className="export-run" onClick={()=>{setExportMenuOpen(false);void exportSvg();}}>SVGで出力</button>{pages.length>1&&<button className="export-run" disabled={exportingAll} onClick={()=>{setExportMenuOpen(false);exportAllPng();}}>全ページを出力（ZIP）</button>}</div>}</span>
     </div></header>
     {contextMenu&&<div className="context-menu" role="menu" style={{left:contextMenu.x,top:contextMenu.y}}>
       {contextMenu.targetId?<>
@@ -1120,29 +1543,32 @@ export default function App() {
         <button onClick={()=>{setLeftTab('presets');setContextMenu(null);}}>コマ割りプリセット</button>
       </>}
     </div>}
+      {!preview&&autosaveAlert&&<div className="recovery-banner autosave-alert" role="alert"><span>{autosaveAlert}</span><button className="primary" onClick={save}>今すぐ保存</button><button onClick={()=>setAutosaveAlert(null)}>閉じる</button></div>}
       {!preview&&!recoveryDismissed&&recoveryRecord&&(recoveryCorrupted?<div className="recovery-banner" role="alert"><span>自動保存データが破損しているため復元できません。</span><button onClick={discardRecovery}>破棄して新規作成</button></div>:<div className="recovery-banner" role="alert"><span>前回の自動保存データがあります。作業を続けますか？</span><button className="primary" onClick={restoreRecovery}>復元する</button><button onClick={discardRecovery}>破棄して新規作成</button><button onClick={()=>setRecoveryDismissed(true)}>あとで</button></div>)}
     <div className="workspace">
       {!preview&&<aside className="left-rail">
           <button className={leftTab==='layers'?'left-tab active':'left-tab'} aria-label="タブ レイヤー" title="レイヤー" onClick={()=>setLeftTab(leftTab==='layers'?null:'layers')}><Layers size={18}/><span>レイヤー</span></button>
+          <button className={leftTab==='assets'?'left-tab active':'left-tab'} aria-label="タブ 素材" title="素材" onClick={()=>setLeftTab(leftTab==='assets'?null:'assets')}><ImageIcon size={18}/><span>素材</span></button>
           <button className={leftTab==='presets'?'left-tab active':'left-tab'} aria-label="タブ コマ割り" title="コマ割り (P)" onClick={()=>setLeftTab(leftTab==='presets'?null:'presets')}><LayoutGrid size={18}/><span>コマ割り</span></button>
           <button className={leftTab==='pages'?'left-tab active':'left-tab'} aria-label="タブ ページ" title="ページ" onClick={()=>setLeftTab(leftTab==='pages'?null:'pages')}><Files size={18}/><span>ページ</span></button>
           <button className={leftTab==='text'?'left-tab active':'left-tab'} aria-label="タブ テキスト" title="テキスト" onClick={()=>setLeftTab('text')}><MessageCircle size={18}/><span>テキスト</span></button>
           <div className="rail-spacer"/>
         </aside>}
         {!preview&&leftTab&&<aside key={leftTab} className="left-panel">
-          <div className="left-panel-head"><span>{leftTab==='presets'?'コマ割り':leftTab==='pages'?'ページ':leftTab==='layers'?'レイヤー':leftTab==='text'?'テキスト':''}</span><button className="mini-button" aria-label="パネルを閉じる" onClick={()=>setLeftTab(null)}>×</button></div>
+          <div className="left-panel-head"><span>{leftTab==='presets'?'コマ割り':leftTab==='pages'?'ページ':leftTab==='layers'?'レイヤー':leftTab==='assets'?'素材':leftTab==='text'?'テキスト':''}</span><button className="mini-button" aria-label="パネルを閉じる" onClick={()=>setLeftTab(null)}>×</button></div>
           <div className="left-panel-body">
           {leftTab==='text'&&<div className="panel-settings">
         <section className="property-section bubble-catalog-section"><div className="bubble-catalog">
           <span className="bubble-catalog-group">基本</span>
           <button aria-label="テキストのみ" title="枠なし縦書き（白フチ）" className={tool==='text'?'bubble-choice selected':'bubble-choice'} onClick={()=>{setTool('text');setNotice('クリックした位置に枠なし縦書きを作成します');}}><svg className="bubble-preview" viewBox="0 0 100 92">{[['枠',66,22],['な',66,48],['し',66,74],['縦',34,22],['書',34,48],['き',34,74]].map(([ch,x,y])=><text key={ch as string} x={x as number} y={y as number} textAnchor="middle" dominantBaseline="middle" fontSize="23" fontWeight="700" fontFamily="'Kiwi Maru',sans-serif" fill="#17191d" stroke="#ffffff" strokeWidth="7" paintOrder="stroke" strokeLinejoin="round">{ch}</text>)}</svg><span className="bubble-catalog-label">枠なし縦書き</span></button>
+          <button aria-label="タイトル" title="ページ上部中央にタイトルを作成" className="bubble-choice" onClick={createTitle}><svg className="bubble-preview" viewBox="0 0 100 92"><text x="50" y="40" textAnchor="middle" dominantBaseline="middle" fontSize="21" fontWeight="700" fontFamily="'Kiwi Maru',sans-serif" fill="#17191d">タイトル</text><text x="50" y="66" textAnchor="middle" dominantBaseline="middle" fontSize="11" fontFamily="'Kiwi Maru',sans-serif" fill="#5a6270">〜サブタイトル〜</text></svg><span className="bubble-catalog-label">タイトル</span></button>
           {BUBBLE_CATALOG.map((item,index)=>{
             const {bubble:preview,viewBox,textSize}=catalogPreview(item);
             const header=index>0&&item.group!==BUBBLE_CATALOG[index-1].group?<span key={item.group} className="bubble-catalog-group">{item.group}</span>:null;
-            return <Fragment key={item.name}>{header}<button aria-label={item.name} title={item.name} className={(tool==='bubble'&&pendingBubble.name===item.name?'bubble-choice selected':'bubble-choice')} onClick={()=>{setPendingBubble(item);setTool('bubble');setNotice(`クリックした位置に「${item.name}」を作成します`);}}><svg className="bubble-preview" viewBox={viewBox}>{item.preset?.doubleFrame&&<path d={bubbleDoubleFramePath(preview,5)} fill="none" stroke="#dfe5ee" strokeWidth="1.9" strokeLinejoin="round"/>}<path d={bubbleOutlinePath(preview)} fill="#fff" stroke="#17191d" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap={item.preset?.strokeStyle==='dotted'?'round':undefined} strokeDasharray={item.preset?.strokeStyle==='dotted'?'0.1 5.3':undefined}/>{item.preset?.thoughtTail&&thoughtTailCircles(preview).map((circle,index)=><circle key={index} cx={circle.x} cy={circle.y} r={circle.r} fill="#fff" stroke="#17191d" strokeWidth="2"/>)}<text x={preview.width/2} y={preview.height/2+textSize*0.36} textAnchor="middle" fontSize={textSize} fontWeight="700" fontFamily="'Kiwi Maru',sans-serif" fill="#17191d">文字</text></svg><span className="bubble-catalog-label">{item.name}</span></button></Fragment>;
+            return <Fragment key={item.name}>{header}<button aria-label={item.name} title={item.name} className={(tool==='bubble'&&pendingBubble.name===item.name?'bubble-choice selected':'bubble-choice')} onClick={()=>{setPendingBubble(item);setTool('bubble');setNotice(`クリックした位置に「${item.name}」を作成します`);}}><svg className="bubble-preview" viewBox={viewBox}>{item.preset?.doubleFrame&&<path d={bubbleDoubleFramePath(preview,5)} fill="none" stroke="#dfe5ee" strokeWidth="1.9" strokeLinejoin="round"/>}<path d={bubbleOutlinePath(preview)} fill="#fff" stroke="#17191d" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap={item.preset?.strokeStyle==='dotted'?'round':undefined} strokeDasharray={item.preset?.strokeStyle==='dotted'?'0.1 3.2':undefined}/>{item.preset?.thoughtTail&&thoughtTailCircles(preview).map((circle,index)=><circle key={index} cx={circle.x} cy={circle.y} r={circle.r} fill="#fff" stroke="#17191d" strokeWidth="2"/>)}<text x={preview.width/2} y={preview.height/2+textSize*0.36} textAnchor="middle" fontSize={textSize} fontWeight="700" fontFamily="'Kiwi Maru',sans-serif" fill="#17191d">文字</text></svg><span className="bubble-catalog-label">{item.name}</span></button></Fragment>;
           })}
         </div></section>
-        <section className="property-section"><label>配置</label><label className="check-row"><input type="checkbox" checked={bubbleInside} onChange={e=>setBubbleInside(e.target.checked)}/> コマ内に収める</label></section><p className="hint">Bキーで前回と同じ種類を続けて置けます</p>
+        <section className="property-section"><label>配置</label><label className="check-row"><input type="checkbox" checked={bubbleInside} onChange={e=>setBubbleInside(e.target.checked)}/> コマ内に収める</label></section><p className="hint">配置するとそのまま文字を入力できます（Esc／外側クリックで終了）。Bキーで前回と同じ種類を続けて置けます</p>
         </div>}
         {leftTab==='presets'&&<div className="panel-settings">
         <section className="property-section"><button className={tool==='split'?'action-button toggle-on':'action-button'} aria-label="コマ分割" aria-pressed={tool==='split'} title="コマ分割 (C)" onClick={()=>setTool(tool==='split'?'select':'split')}><Scissors size={15}/> コマ分割</button><p className="hint">コマの上をドラッグすると、その線で分割します</p></section>
@@ -1162,59 +1588,125 @@ export default function App() {
           <div className="page-preset-grid">{PAGE_PRESETS.map(preset=>{const scale=30/Math.max(preset.width,preset.height);const active=preset.width===pageSize.width&&preset.height===pageSize.height;return <button key={preset.label} type="button" className={active?'page-preset-chip active':'page-preset-chip'} aria-label={`ページサイズ ${preset.label}`} aria-pressed={active} onClick={()=>resizePage({width:preset.width,height:preset.height})}><span className="page-preset-shape" style={{width:Math.max(10,Math.round(preset.width*scale)),height:Math.max(10,Math.round(preset.height*scale))}}/><span className="page-preset-label">{preset.label}</span><small>{preset.width}×{preset.height}</small></button>;})}</div>
           <div className="page-custom-row"><span className="page-custom-label">カスタム</span><NumberField ariaLabel="ページ幅" min={PAGE_SIZE_MIN} max={PAGE_SIZE_MAX} value={customSize.width} onCommit={value=>applyPageDimension('width',value)}/><span className="page-custom-x">×</span><NumberField ariaLabel="ページ高さ" min={PAGE_SIZE_MIN} max={PAGE_SIZE_MAX} value={customSize.height} onCommit={value=>applyPageDimension('height',value)}/><button type="button" className="action-button page-swap" aria-label="縦横入替" title="縦横入替" onClick={()=>resizePage({width:pageSize.height,height:pageSize.width})}>⇄</button></div>
           <p className="hint">プリセットは押すとすぐ反映されます。カスタムは数値を入れて Enter で反映されます。</p>
-        </section><div className="page-tab-options"><label className="check-row"><input type="checkbox" checked={currentPage.page.pageNumber===true} onChange={e=>{const v=e.target.checked;setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,pageNumber:v||undefined}})));setHasUserEdited(true);}}/> ページ番号（ノンブル）</label><label className="check-row"><input type="checkbox" checked={showGuides} onChange={e=>setShowGuides(e.target.checked)}/> 印刷ガイド（裁ち落とし・安全領域）</label><label className="check-row"><input type="checkbox" checked={spreadView} onChange={e=>setSpreadView(e.target.checked)}/> 見開き表示</label></div><div className={spreadView?'page-list spread':'page-list'}>{pages.map((pg,i)=>(<button key={pg.id} className={pg.id===currentPageId?'page-thumb active':'page-thumb'} onClick={()=>switchPage(pg.id)} aria-label={`ページ${i+1}へ移動`}><svg viewBox={`0 0 ${pg.page.width} ${pg.page.height}`} className="page-thumb-svg" aria-hidden="true"><rect width={pg.page.width} height={pg.page.height} fill={pg.page.background==='transparent'?'#ffffff':pg.page.background}/>{pg.panels.map(panel=><path key={panel.id} d={pointsToPath(pg.topology&&(pg.page.panelBorder?.gutter??0)>0?panelDisplayPolygon(pg.topology,panel.id,pg.page.panelBorder!.gutter):panel.points)} fill="#dfe6ee" stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/100}/>)}{pg.images.filter(image=>!image.hidden).map(image=>{const src=assets.find(asset=>asset.id===image.assetId)?.src??image.src;return src?<image key={image.id} href={src} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid slice" opacity={image.opacity}/>:<rect key={image.id} x={image.x} y={image.y} width={image.width} height={image.height} fill="#7fb2e5" opacity={.75}/>;})}{pg.bubbles.filter(bubble=>!bubble.hidden).map(bubble=><path key={bubble.id} d={bubbleOutlinePath(bubble)} fill={bubble.fill??'#ffffff'} stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/220}/>)}</svg><span>{i+1}</span></button>))}</div><div className="page-strip-actions"><button onClick={addPage}>ページ追加</button><button onClick={duplicateCurrentPage}>複製</button><button onClick={deleteCurrentPage} disabled={pages.length<=1} className={confirmDeletePageId===currentPageId?'danger-arm':undefined}>{confirmDeletePageId===currentPageId?'本当に削除？':'削除'}</button><button onClick={()=>moveCurrentPage(-1)} disabled={currentPageIndex===0} aria-label="ページを前へ">←</button><button onClick={()=>moveCurrentPage(1)} disabled={currentPageIndex===pages.length-1} aria-label="ページを後へ">→</button></div>
+        </section><div className="page-tab-options"><label className="check-row"><input type="checkbox" checked={currentPage.page.pageNumber===true} onChange={e=>{const v=e.target.checked;setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,pageNumber:v||undefined}})));setHasUserEdited(true);}}/> ページ番号（ノンブル）</label><label className="check-row"><input type="checkbox" checked={showGuides} onChange={e=>setShowGuides(e.target.checked)}/> 印刷ガイド（裁ち落とし・安全領域）</label><div className="field-row"><label>塗り足し幅</label><span className="style-control"><input type="number" aria-label="塗り足し幅" min="0" max="200" step="1" value={printSettings.bleed} onChange={e=>{const bleed=Math.max(0,Math.min(200,Number(e.target.value)||0));setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,print:{bleed,safe:pg.page.print?.safe??26}}})));setHasUserEdited(true);}}/><span className="range-value">px</span></span></div><div className="field-row"><label>安全領域幅</label><span className="style-control"><input type="number" aria-label="安全領域幅" min="0" max="400" step="1" value={printSettings.safe} onChange={e=>{const safe=Math.max(0,Math.min(400,Number(e.target.value)||0));setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,print:{bleed:pg.page.print?.bleed??12,safe}}})));setHasUserEdited(true);}}/><span className="range-value">px</span></span></div><p className="hint">ページ寸法は塗り足し込みです。赤い線が仕上がり（裁ち落とし位置）、青い線の内側が安全領域です。</p><label className="check-row"><input type="checkbox" checked={spreadView} onChange={e=>setSpreadView(e.target.checked)}/> 見開き表示</label></div><div className={spreadView?'page-list spread':'page-list'}>{pages.map((pg,i)=>(<button key={pg.id} className={pg.id===currentPageId?'page-thumb active':'page-thumb'} onClick={()=>switchPage(pg.id)} aria-label={`ページ${i+1}へ移動`}><svg viewBox={`0 0 ${pg.page.width} ${pg.page.height}`} className="page-thumb-svg" aria-hidden="true"><rect width={pg.page.width} height={pg.page.height} fill={pg.page.background==='transparent'?'#ffffff':pg.page.background}/>{pg.panels.map(panel=><path key={panel.id} d={pointsToPath(pg.topology&&(pg.page.panelBorder?.gutter??0)>0?panelDisplayPolygon(pg.topology,panel.id,pg.page.panelBorder!.gutter):panel.points)} fill="#dfe6ee" stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/100}/>)}{pg.images.filter(image=>!image.hidden).map(image=>{const src=assets.find(asset=>asset.id===image.assetId)?.src??image.src;return src?<image key={image.id} href={src} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid slice" opacity={image.opacity}/>:<rect key={image.id} x={image.x} y={image.y} width={image.width} height={image.height} fill="#7fb2e5" opacity={.75}/>;})}{pg.bubbles.filter(bubble=>!bubble.hidden).map(bubble=><path key={bubble.id} d={bubbleOutlinePath(bubble)} fill={bubble.fill??'#ffffff'} stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/220}/>)}</svg><span>{i+1}</span></button>))}</div><div className="page-strip-actions"><button onClick={applyLayoutToAllPages} disabled={pages.length<2}>コマ割り・画像群を全ページへ適用</button><button onClick={addPage}>ページ追加</button><button onClick={duplicateCurrentPage}>複製</button><button onClick={deleteCurrentPage} disabled={pages.length<=1} className={confirmDeletePageId===currentPageId?'danger-arm':undefined}>{confirmDeletePageId===currentPageId?'本当に削除？':'削除'}</button><button onClick={()=>moveCurrentPage(-1)} disabled={currentPageIndex===0} aria-label="ページを前へ">←</button><button onClick={()=>moveCurrentPage(1)} disabled={currentPageIndex===pages.length-1} aria-label="ページを後へ">→</button></div>
 </div>}
+          {leftTab==='assets'&&<div className="assets-tab">
+            <div className="button-grid"><button className="action-button" onClick={()=>assetFilesRef.current?.click()}>画像を追加</button><button className="action-button" onClick={()=>folderRef.current?.click()}>フォルダから追加</button></div>
+            <button className="action-button" disabled={!unusedAssetCount} onClick={placeAssetsInOrder}>未使用素材を空きコマへ順に配置{unusedAssetCount>0?`（${unusedAssetCount}）`:''}</button>
+            {assets.length===0?<p className="hint">画像やフォルダから素材を登録すると、クリックやドラッグでコマへ配置できます。未配置の素材も保存・自動保存に残ります。</p>:<>
+              <p className="hint">クリックで推奨先へ、ドラッグで好きなコマやコマ間へ配置できます。</p>
+              <input className="asset-search" type="search" aria-label="素材を検索" placeholder="ファイル名で検索" value={assetQuery} onChange={e=>setAssetQuery(e.target.value)}/>
+              <label className="check-row"><input type="checkbox" checked={assetUnusedOnly} onChange={e=>setAssetUnusedOnly(e.target.checked)}/> 未使用のみ表示</label>
+              {(()=>{const visible=assets.filter(asset=>(!assetQuery||asset.name.toLowerCase().includes(assetQuery.toLowerCase()))&&(!assetUnusedOnly||!assetUsage.has(asset.id)));return visible.length?<div className="asset-grid">{visible.map(asset=>{const used=assetUsage.get(asset.id)??0;return <button key={asset.id} className={`${used?'asset-item':'asset-item unused'}${assetDrag?.assetId===asset.id?' dragging':''}`} draggable onDragStart={e=>{e.dataTransfer.setData(ASSET_DRAG_MIME,asset.id);e.dataTransfer.effectAllowed='copy';const thumb=e.currentTarget.querySelector('img');if(thumb&&e.dataTransfer.setDragImage)e.dataTransfer.setDragImage(thumb,thumb.clientWidth/2,thumb.clientHeight/2);setAssetDrag({assetId:asset.id,panelId:null,point:null,insidePage:false});}} onDragEnd={()=>setAssetDrag(null)} onClick={()=>placeAsset(asset)} aria-label={`素材 ${asset.name} を配置`} title={`${asset.name}（${used?`配置${used}`:'未使用'}）クリックで配置、ドラッグで好きなコマへ`}><img src={asset.src} alt="" draggable={false}/><span>{asset.name}</span><span className="asset-meta">{asset.width}×{asset.height}・{used?`配置${used}`:'未使用'}{asset.hasAlpha?'・透過':''}</span></button>;})}</div>:<p className="hint">条件に合う素材がありません</p>;})()}
+            </>}
+          </div>}
           {leftTab==='layers'&&<><section className="property-section layers-section">{groupingId&&<p className="hint">グループにする相手のレイヤー名を押してください</p>}<div className="layer-list">{(()=>{
           const renderRow=(entry:(typeof layers)[number],groupKey:string)=>{
             // The frame row sits at its true position in each panel's stack:
             // rows above it render in front of the frame, rows below behind.
-            if(entry.kind==='borders')return <div className="layer-row layer-row-borders" key={`borders-${groupKey}`} onDragOver={e=>{if(dragLayerRef.current)e.preventDefault();}} onDrop={e=>{e.preventDefault();const draggedId=dragLayerRef.current;dragLayerRef.current=null;if(!draggedId)return;const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const before=e.clientY<rect.top+rect.height/2;moveLayerTo(draggedId,'borders',before);}}><span className="layer-name">コマ枠</span><button className="layer-btn" onClick={()=>setPanelBorder({...panelBorder,visible:!panelBorder.visible})}>{panelBorder.visible?'非表示':'表示'}</button></div>;
-            const item=[...images,...bubbles].find(i=>i.id===entry.id)!;
+            if(entry.kind==='borders')return <div className="layer-row layer-row-borders" key={`borders-${groupKey}`} onDragOver={e=>{if(dragLayerRef.current)e.preventDefault();}} onDrop={e=>{e.preventDefault();const draggedId=dragLayerRef.current;dragLayerRef.current=null;if(!draggedId)return;const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const before=e.clientY<rect.top+rect.height/2;moveLayerTo(draggedId,'borders',before);}}><span className="layer-type layer-type-borders">枠</span><span className="layer-name">コマ枠</span><button className="layer-btn" onClick={()=>setPanelBorder({...panelBorder,visible:!panelBorder.visible})}>{panelBorder.visible?'非表示':'表示'}</button></div>;
+            const item=[...images,...bubbles,...effects].find(i=>i.id===entry.id)!;
             const isFront=!canMoveLayer(entry.id,'up');
             const isBack=!canMoveLayer(entry.id,'down');
-            return <div className={`layer-row ${selected===entry.id?'selected':''} ${groupingId&&groupingId!==entry.id?'group-target':''}`} key={entry.id} draggable onDragStart={e=>{dragLayerRef.current=entry.id;e.dataTransfer.effectAllowed='move';}} onDragOver={e=>{if(dragLayerRef.current&&dragLayerRef.current!==entry.id)e.preventDefault();}} onDrop={e=>{e.preventDefault();const draggedId=dragLayerRef.current;dragLayerRef.current=null;if(!draggedId||draggedId===entry.id)return;const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const before=e.clientY<rect.top+rect.height/2;moveLayerTo(draggedId,entry.id,before);}} onClick={e=>{if((e.target as HTMLElement).closest('.layer-btn'))return;if(groupingId&&groupingId!==entry.id){groupWith(groupingId,entry.id);setGroupingId(null);}else setSelected(entry.id);}}><span className="layer-type">{entry.kind==='bubble'?<MessageCircle size={13}/>:<ImageIcon size={13}/>}</span><span className="layer-name">{layerLabel(entry)}{item.groupId?'（グループ）':''}</span><div className="layer-btns"><button className={isFront?'layer-btn layer-arrow layer-arrow-end':'layer-btn layer-arrow'} aria-label="前面へ" title={isFront?'最前面です':'前面へ'} disabled={isFront} onClick={()=>moveLayer(entry.id,'up')}>↑</button><button className={isBack?'layer-btn layer-arrow layer-arrow-end':'layer-btn layer-arrow'} aria-label="背面へ" title={isBack?'最背面です':'背面へ'} disabled={isBack} onClick={()=>moveLayer(entry.id,'down')}>↓</button><button className="layer-btn" onClick={()=>setLayerFlag(entry.id,{hidden:!item.hidden})} aria-label={item.hidden?'表示':'非表示'}>{item.hidden?<EyeOff size={13}/>:<Eye size={13}/>}</button><button className="layer-btn" onClick={()=>setLayerFlag(entry.id,{locked:!item.locked})} aria-label={item.locked?'解除':'ロック'}>{item.locked?<Lock size={13}/>:<Unlock size={13}/>}</button>{item.groupId?<button className="layer-btn" onClick={()=>ungroup(entry.id)}>グループ解除</button>:<button className="layer-btn" onClick={()=>setGroupingId(groupingId===entry.id?null:entry.id)}>{groupingId===entry.id?'中止':'グループ化'}</button>}</div></div>;
+            return <div className={`layer-row ${selected===entry.id?'selected':''} ${groupingId&&groupingId!==entry.id?'group-target':''}`} key={entry.id} tabIndex={0} role="button" aria-label={`レイヤー ${layerLabel(entry)}（Alt+上下キーで並び替え）`} aria-pressed={selected===entry.id} onKeyDown={e=>{if(e.altKey&&e.key==='ArrowUp'){e.preventDefault();moveLayer(entry.id,'up');}else if(e.altKey&&e.key==='ArrowDown'){e.preventDefault();moveLayer(entry.id,'down');}else if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(entry.id);}}} draggable onDragStart={e=>{dragLayerRef.current=entry.id;e.dataTransfer.effectAllowed='move';}} onDragOver={e=>{if(dragLayerRef.current&&dragLayerRef.current!==entry.id)e.preventDefault();}} onDrop={e=>{e.preventDefault();const draggedId=dragLayerRef.current;dragLayerRef.current=null;if(!draggedId||draggedId===entry.id)return;const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const before=e.clientY<rect.top+rect.height/2;moveLayerTo(draggedId,entry.id,before);}} onClick={e=>{if((e.target as HTMLElement).closest('.layer-btn'))return;if(groupingId&&groupingId!==entry.id){groupWith(groupingId,entry.id);setGroupingId(null);}else setSelected(entry.id);}}><span className={`layer-type layer-type-${entry.kind}`}>{entry.kind==='bubble'?<MessageCircle size={13}/>:entry.kind==='effect'?<Scissors size={13}/>:<ImageIcon size={13}/>}{entry.kind==='bubble'?'吹':entry.kind==='effect'?'効':'絵'}</span><span className="layer-name">{layerLabel(entry)}{item.groupId?'（グループ）':''}</span><div className="layer-btns"><button className={isFront?'layer-btn layer-arrow layer-arrow-end':'layer-btn layer-arrow'} aria-label="前面へ" title={isFront?'最前面です':'前面へ'} disabled={isFront} onClick={()=>moveLayer(entry.id,'up')}>↑</button><button className={isBack?'layer-btn layer-arrow layer-arrow-end':'layer-btn layer-arrow'} aria-label="背面へ" title={isBack?'最背面です':'背面へ'} disabled={isBack} onClick={()=>moveLayer(entry.id,'down')}>↓</button><button className="layer-btn" onClick={()=>setLayerFlag(entry.id,{hidden:!item.hidden})} aria-label={item.hidden?'表示':'非表示'}>{item.hidden?<EyeOff size={13}/>:<Eye size={13}/>}</button><button className="layer-btn" onClick={()=>setLayerFlag(entry.id,{locked:!item.locked})} aria-label={item.locked?'解除':'ロック'}>{item.locked?<Lock size={13}/>:<Unlock size={13}/>}</button>{item.groupId?<button className="layer-btn" onClick={()=>ungroup(entry.id)}>グループ解除</button>:<button className="layer-btn" onClick={()=>setGroupingId(groupingId===entry.id?null:entry.id)}>{groupingId===entry.id?'中止':'グループ化'}</button>}</div></div>;
           };
-          const stackRows=(panelId:string|null)=>{const stack=[...groupLayerEntries(images,bubbles,panelId)].reverse();return stack.some(entry=>entry.kind!=='borders')?stack:[];};
+          const stackRows=(panelId:string|null)=>{const stack=[...groupLayerEntries(images,bubbles,panelId,effects)].reverse();return stack.some(entry=>entry.kind!=='borders')?stack:[];};
           const panelGroups=panelReadingOrder.map(panel=>({panel,entries:stackRows(panel.id)}));
           const looseEntries=stackRows(null);
           return <>
             {panelGroups.map(({panel,entries})=><div key={panel.id} className="layer-group"><div className={`layer-group-head ${selectedPanelId===panel.id?'selected':activePanelId===panel.id?'active-parent':''}`} onClick={()=>{setSelectedPanelId(panel.id);setSelected(null);}}><button className="layer-btn" aria-label="折りたたみ" onClick={e=>{e.stopPropagation();setCollapsedPanels(prev=>{const next=new Set(prev);if(next.has(panel.id))next.delete(panel.id);else next.add(panel.id);return next;});}}>{collapsedPanels.has(panel.id)?'▸':'▾'}</button><span className="layer-name">{panelLabel(panel)}</span><button className="layer-btn layer-add" aria-label={`${panelLabel(panel)}に画像を追加`} onClick={e=>{e.stopPropagation();setSelectedPanelId(panel.id);setSelected(null);pendingPanelIdRef.current=panel.id;imageRef.current?.click();}}>+</button></div>{!collapsedPanels.has(panel.id)&&entries.map(entry=>renderRow(entry,panel.id))}</div>)}
             {looseEntries.length>0&&<div className="layer-group"><div className="layer-group-head"><span className="layer-name">コマ外</span></div>{looseEntries.map(entry=>renderRow(entry,'loose'))}</div>}
           </>;
-        })()}</div></section><section className="property-section assets-section"><label>素材{assets.length>0?`（${assets.length}）`:''}</label>{assets.length===0?<p className="hint">ドラッグ＆ドロップでも追加できます</p>:<><input className="asset-search" type="search" aria-label="素材を検索" placeholder="ファイル名で検索" value={assetQuery} onChange={e=>setAssetQuery(e.target.value)}/><div className="asset-grid">{assets.filter(asset=>!assetQuery||asset.name.toLowerCase().includes(assetQuery.toLowerCase())).map(asset=><button key={asset.id} className="asset-item" onClick={()=>placeAsset(asset)} aria-label={`素材 ${asset.name} を配置`}><img src={asset.src} alt=""/><span>{asset.name}</span></button>)}</div></>}<div className="button-grid"><button className="action-button" onClick={()=>folderRef.current?.click()}>フォルダから追加</button><button className="action-button" disabled={!assets.length} onClick={placeAssetsInOrder}>空きコマへ順に配置</button></div></section></>}
+        })()}</div></section></>}
           </div>
         </aside>}
       <main className="canvas-area">
-        {tool==='image'&&<div className="mode-banner" role="status">画像を入れるコマをクリックしてください（Escでキャンセル）</div>}
-        <div className="canvas-scroll" ref={canvasScrollRef} onDragOver={e=>e.preventDefault()} onDrop={onDropImages} onPointerDown={e=>{if(e.target===e.currentTarget){setSelected(null);setSelectedPanelId(null);}}}><div key={currentPage.id} className="page-wrap" style={{width:pageSize.width*zoom,height:pageSize.height*zoom}}><svg ref={svgRef} className={preview?'page-svg preview':'page-svg'} viewBox={`0 0 ${pageSize.width} ${pageSize.height}`} style={{width:pageSize.width*zoom,height:pageSize.height*zoom,cursor:tool==='select'?'default':tool==='text'?'text':tool==='image'?'copy':tool==='bubble'?BUBBLE_CURSOR:'crosshair'}} onPointerDown={onDown} onContextMenu={e=>{e.preventDefault();if(preview)return;const p=point(e as unknown as PointerEvent<SVGSVGElement>);const hitBubble=[...bubbles].sort((a,b)=>(b.zIndex??0)-(a.zIndex??0)).find(b=>!b.hidden&&p.x>=b.x&&p.x<=b.x+b.width&&p.y>=b.y&&p.y<=b.y+b.height);const hitImage=hitBubble?undefined:[...images].sort((a,b)=>(b.zIndex??0)-(a.zIndex??0)).find(i=>!i.hidden&&pointInPlacement(i,i.rotation,p));const hitPanel=panels.find(panel=>pointInPanel(panel,p));const targetId=hitBubble?.id??hitImage?.id??null;if(targetId){setSelected(targetId);setSelectedPanelId(null);}else if(hitPanel){setSelectedPanelId(hitPanel.id);setSelected(null);}setContextMenu({x:Math.min(e.clientX,window.innerWidth-230),y:Math.min(e.clientY,window.innerHeight-320),pageX:p.x,pageY:p.y,targetId,panelId:hitPanel?.id??null});}} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={()=>{setPanningId(null);if(boundaryDragRef.current){setPanels(boundaryDragRef.current.beforePanels.panels);setTopology(boundaryDragRef.current.beforePanels.topology!);setBubbles(boundaryDragRef.current.beforePanels.bubbles);boundaryDragRef.current=null;}if(tailDragRef.current){setBubbles(tailDragRef.current.before.bubbles);tailDragRef.current=null;}if(tailBaseDragRef.current){setBubbles(tailBaseDragRef.current.before.bubbles);tailBaseDragRef.current=null;}if(dragRef.current){setImages(dragRef.current.before.images);setBubbles(dragRef.current.before.bubbles);dragRef.current=null;}if(scaleDragRef.current){setImages(scaleDragRef.current.before.images);scaleDragRef.current=null;}setSplitStart(null);setSplitEnd(null);}}>
-          <defs>{panels.map(p=><clipPath id={`clip-${p.id}`} key={p.id}><path d={pointsToPath(displayPolygonOf(p))}/></clipPath>)}{bubbles.map(b=><clipPath id={`text-clip-${b.id}`} key={`text-clip-${b.id}`}><path d={bubbleOutlinePath(b)}/></clipPath>)}<clipPath id="page-clip"><rect width={pageSize.width} height={pageSize.height}/></clipPath><mask id="mat-mask"><rect width={pageSize.width} height={pageSize.height} fill="#ffffff"/>{panels.map(p=><path key={p.id} d={pointsToPath(displayPolygonOf(p))} fill="#000000"/>)}</mask><mask id="frame-knockout-mask" maskUnits="userSpaceOnUse" x={0} y={0} width={pageSize.width} height={pageSize.height}><rect width={pageSize.width} height={pageSize.height} fill="#ffffff"/>{bubbles.filter(b=>!b.hidden&&!b.clipToPanel&&isFramelessText(b)).map(b=>renderFramelessKnockout(b))}{frameKnockoutBubbles.map(b=><g key={b.id}><path d={bubbleOutlinePath(b)} fill="#000000" stroke="#000000" strokeWidth={(b.strokeWidth??3)+8} strokeLinejoin="round"/>{b.doubleFrame&&<path d={bubbleDoubleFramePath(b)} fill="#000000" stroke="#000000" strokeWidth={(b.strokeWidth??3)+8} strokeLinejoin="round"/>}{b.thoughtTail&&thoughtTailCircles(b).map((circle,index)=><circle key={index} cx={circle.x} cy={circle.y} r={circle.r} fill="#000000" stroke="#000000" strokeWidth={(b.strokeWidth??3)+8}/>)}</g>)}</mask><pattern id="tone-dots" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="#ffffff"/><circle cx="2.2" cy="2.2" r="1.5" fill="#9aa0a8"/><circle cx="6.7" cy="6.7" r="1.5" fill="#9aa0a8"/></pattern>{images.filter(im=>im.grayscale||(im.contrast!==undefined&&im.contrast!==1)).map(im=><filter key={'f-'+im.id} id={`img-filter-${im.id}`} x="-5%" y="-5%" width="110%" height="110%">{im.grayscale&&<feColorMatrix type="saturate" values="0"/>}{(im.contrast!==undefined&&im.contrast!==1)&&<feComponentTransfer><feFuncR type="linear" slope={im.contrast} intercept={0.5-0.5*im.contrast}/><feFuncG type="linear" slope={im.contrast} intercept={0.5-0.5*im.contrast}/><feFuncB type="linear" slope={im.contrast} intercept={0.5-0.5*im.contrast}/></feComponentTransfer>}</filter>)}<pattern id="transparent-checker" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="#fff"/><rect width="12" height="12" fill="#d5d5d5"/><rect x="12" y="12" width="12" height="12" fill="#d5d5d5"/></pattern></defs>{!preview&&<rect className="editor-only" width={pageSize.width} height={pageSize.height} fill="url(#transparent-checker)" pointerEvents="none"/>}{preview&&background==='transparent'&&<rect className="editor-only preview-white" width={pageSize.width} height={pageSize.height} fill="#ffffff" pointerEvents="none"/>}{showGuides&&!preview&&<g className="editor-only" pointerEvents="none"><rect x={12} y={12} width={pageSize.width-24} height={pageSize.height-24} fill="none" stroke="#d84e55" strokeWidth={1.5/zoom} strokeDasharray="8 5"/><rect x={38} y={38} width={pageSize.width-76} height={pageSize.height-76} fill="none" stroke="#3fa7ff" strokeWidth={1.5/zoom} strokeDasharray="8 5"/><text x={16} y={30} fontSize={13} fill="#d84e55">裁ち落とし</text><text x={42} y={56} fontSize={13} fill="#3fa7ff">安全領域</text></g>}{background!=='transparent'&&<rect className="page-mat" width={pageSize.width} height={pageSize.height} fill={background} mask="url(#mat-mask)" pointerEvents="none"/>}
-          {panels.map(panel=>{const fill=panelFill(panel);return fill!=='none'?<path key={'fill-'+panel.id} className="panel-fill" d={pointsToPath(displayPolygonOf(panel))} fill={fill==='tone'?'url(#tone-dots)':fill} pointerEvents="none"/>:null;})}
+        {!preview&&<div className="context-strip" role="toolbar" aria-label="選択対象の操作">
+          {tool!=='select'?<>
+            <span className="strip-guide" role="status">{tool==='image'?'画像を入れるコマをクリックしてください':tool==='split'?'コマの上をドラッグすると、その線で分割します':tool==='text'?'クリックした位置に枠なし縦書きを作成します':`クリックした位置に「${pendingBubble.name}」を作成します`}</span>
+            <span className="strip-spacer"/>
+            <button className="strip-btn" aria-label="ツールをキャンセル" title="キャンセル (Esc)" onClick={()=>setTool('select')}><X size={15}/><span className="strip-btn-label">キャンセル</span></button>
+          </>:bubble?<>
+            <span className="strip-target" title="ドラッグでページ・コマ・他要素に吸着します（Altで解除）">{isFramelessText(bubble)?'テキスト':'吹き出し'}{bubble.locked?'（ロック中）':''}</span>
+            <button className="strip-btn primary" aria-label="文字を編集" title="文字を編集（ダブルクリックでも可）" disabled={!!bubble.locked} onClick={startInlineEdit}><Pencil size={15}/><span className="strip-btn-label">文字を編集</span></button>
+            <button className="strip-btn" aria-label="トゲを追加" title={(bubble.extraTails??[]).length>=3?'トゲは追加3本までです':'トゲを追加'} disabled={!!bubble.locked||(bubble.extraTails??[]).length>=3} onClick={addBubbleTail}><MessageCircle size={15}/><span className="strip-btn-label">トゲを追加</span></button>
+            {commonStripActions}
+            <span className="strip-spacer"/>
+            {deselectStripButton}
+          </>:image?<>
+            <span className="strip-target" title="ドラッグでページ・コマ・他要素に吸着します（Altで解除）">画像{imagePanel?`（${panelLabel(imagePanel)}）`:'（コマ外）'}{image.locked?'（ロック中）':''}</span>
+            <button className="strip-btn" aria-label="コマに合わせる" title={image.panelId?'コマに合わせる（cover）':'コマ内の画像だけ使えます'} disabled={!image.panelId||!!image.locked} onClick={()=>fitImage('cover')}><Expand size={15}/><span className="strip-btn-label">コマに合わせる</span></button>
+            <button className="strip-btn" aria-label="コマ内に収める" title={image.panelId?'コマ内に収める（全体表示）':'コマ内の画像だけ使えます'} disabled={!image.panelId||!!image.locked} onClick={()=>fitImage('contain')}><Shrink size={15}/><span className="strip-btn-label">コマ内に収める</span></button>
+            <button className="strip-btn" aria-label="左右反転" title="左右反転" aria-pressed={!!image.flipX} disabled={!!image.locked} onClick={toggleImageFlip}><FlipHorizontal2 size={15}/><span className="strip-btn-label">左右反転</span></button>
+            <button className="strip-btn" aria-label="画像を差し替え" title="画像を差し替え" disabled={!!image.locked} onClick={()=>{replaceModeRef.current='frame';replaceRef.current?.click();}}><Replace size={15}/><span className="strip-btn-label">差し替え</span></button>
+            {commonStripActions}
+            <span className="strip-spacer"/>
+            {deselectStripButton}
+          </>:effect?<>
+            <span className="strip-target" title="ドラッグでページ・コマ・他要素に吸着します（Altで解除）">{EFFECT_LABELS[effect.kind]}{effect.locked?'（ロック中）':''}</span>
+            <button className="strip-btn" aria-label="線の並びを変える" title="線の並びをランダムに変える" disabled={!!effect.locked} onClick={()=>updateEffect({seed:Math.random()})}><span className="strip-btn-label">並びを変える</span></button>
+            {commonStripActions}
+            <span className="strip-spacer"/>
+            {deselectStripButton}
+          </>:selectedPanel?<>
+            <span className="strip-target">{panelLabel(selectedPanel)}</span>
+            <button className="strip-btn primary" aria-label="このコマに画像を追加" title="このコマに画像を追加" onClick={()=>{pendingPanelIdRef.current=selectedPanel.id;imageRef.current?.click();}}><ImagePlus size={15}/><span className="strip-btn-label">画像を追加</span></button>
+            <button className="strip-btn" aria-label="このコマに吹き出しを追加" title="読み順の角に吹き出しを追加" onClick={()=>createBubbleInPanel(selectedPanel,false)}><MessageCircle size={15}/><span className="strip-btn-label">吹き出し</span></button>
+            <button className="strip-btn" aria-label="このコマにテキストを追加" title="読み順の角に枠なし縦書きを追加" onClick={()=>createBubbleInPanel(selectedPanel,true)}><Type size={15}/><span className="strip-btn-label">テキスト</span></button>
+            <button className="strip-btn" aria-label="このコマを分割" title="このコマを分割（ドラッグで分割線）" onClick={()=>{setTool('split');setNotice('コマの上をドラッグすると、その線で分割します');}}><Scissors size={15}/><span className="strip-btn-label">分割</span></button>
+            <button className="strip-btn" aria-label="このコマに集中線を追加" title="このコマに集中線を追加" onClick={()=>addEffect('concentration',selectedPanel.id)}><span className="strip-btn-label">集中線</span></button>
+            <button className="strip-btn" aria-label="このコマに流線を追加" title="このコマに流線を追加" onClick={()=>addEffect('speed',selectedPanel.id)}><span className="strip-btn-label">流線</span></button>
+            <span className="strip-spacer"/>
+            {deselectStripButton}
+          </>:<>
+            <span className="strip-guide">コマ・画像・吹き出しを選ぶと、ここに操作が出ます</span>
+            <span className="strip-spacer"/>
+            <span className="strip-meta">{pageSize.width} × {pageSize.height} px ・ {panels.length}コマ</span>
+          </>}
+        </div>}
+        <div className="canvas-scroll" ref={canvasScrollRef} onDragOver={onCanvasDragOver} onDragLeave={onCanvasDragLeave} onDrop={onDropImages} onPointerDown={e=>{if(e.target===e.currentTarget){setSelected(null);setSelectedPanelId(null);}}}><div key={currentPage.id} className="page-wrap" style={{width:pageSize.width*zoom,height:pageSize.height*zoom}}><svg ref={svgRef} className={preview?'page-svg preview':'page-svg'} viewBox={`0 0 ${pageSize.width} ${pageSize.height}`} style={{width:pageSize.width*zoom,height:pageSize.height*zoom,cursor:tool==='select'?'default':tool==='text'?'text':tool==='image'?'copy':tool==='bubble'?BUBBLE_CURSOR:'crosshair'}} onPointerDown={onDown} onContextMenu={e=>{e.preventDefault();if(preview)return;const p=point(e as unknown as PointerEvent<SVGSVGElement>);const hitBubble=[...bubbles].sort((a,b)=>(b.zIndex??0)-(a.zIndex??0)).find(b=>!b.hidden&&p.x>=b.x&&p.x<=b.x+b.width&&p.y>=b.y&&p.y<=b.y+b.height);const hitImage=hitBubble?undefined:[...images].sort((a,b)=>(b.zIndex??0)-(a.zIndex??0)).find(i=>!i.hidden&&pointInPlacement(i,i.rotation,p));const hitEffect=hitBubble||hitImage?undefined:[...effects].sort((a,b)=>(b.zIndex??0)-(a.zIndex??0)).find(ef=>!ef.hidden&&p.x>=ef.x&&p.x<=ef.x+ef.width&&p.y>=ef.y&&p.y<=ef.y+ef.height);const hitPanel=panels.find(panel=>pointInPanel(panel,p));const targetId=hitBubble?.id??hitImage?.id??hitEffect?.id??null;if(targetId){setSelected(targetId);setSelectedPanelId(null);}else if(hitPanel){setSelectedPanelId(hitPanel.id);setSelected(null);}setContextMenu({x:Math.min(e.clientX,window.innerWidth-230),y:Math.min(e.clientY,window.innerHeight-320),pageX:p.x,pageY:p.y,targetId,panelId:hitPanel?.id??null});}} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={()=>{setPanningId(null);setSnapGuides([]);if(boundaryDragRef.current){setPanels(boundaryDragRef.current.beforePanels.panels);setTopology(boundaryDragRef.current.beforePanels.topology!);setBubbles(boundaryDragRef.current.beforePanels.bubbles);boundaryDragRef.current=null;}if(tailDragRef.current){setBubbles(tailDragRef.current.before.bubbles);tailDragRef.current=null;}if(tailBaseDragRef.current){setBubbles(tailBaseDragRef.current.before.bubbles);tailBaseDragRef.current=null;}if(dragRef.current){setImages(dragRef.current.before.images);setBubbles(dragRef.current.before.bubbles);setEffects(dragRef.current.before.effects??[]);dragRef.current=null;}if(effectResizeRef.current){setEffects(effectResizeRef.current.before.effects??[]);effectResizeRef.current=null;}if(scaleDragRef.current){setImages(scaleDragRef.current.before.images);scaleDragRef.current=null;}setSplitStart(null);setSplitEnd(null);}}>
+          <defs>{panels.map(p=><clipPath id={`clip-${p.id}`} key={p.id}><path d={pointsToPath(displayPolygonOf(p))}/></clipPath>)}{bubbles.map(b=><clipPath id={`text-clip-${b.id}`} key={`text-clip-${b.id}`}><path d={bubbleOutlinePath(b)}/></clipPath>)}<clipPath id="page-clip"><rect width={pageSize.width} height={pageSize.height}/></clipPath><mask id="mat-mask"><rect width={pageSize.width} height={pageSize.height} fill="#ffffff"/>{panels.map(p=><path key={p.id} d={pointsToPath(displayPolygonOf(p))} fill="#000000"/>)}</mask><mask id="frame-knockout-mask" maskUnits="userSpaceOnUse" x={0} y={0} width={pageSize.width} height={pageSize.height}><rect width={pageSize.width} height={pageSize.height} fill="#ffffff"/>{bubbles.filter(b=>!b.hidden&&!b.clipToPanel&&isFramelessText(b)).map(b=>renderFramelessKnockout(b))}{frameKnockoutBubbles.map(b=><g key={b.id}><path d={bubbleOutlinePath(b)} fill="#000000" stroke="#000000" strokeWidth={(b.strokeWidth??3)+8} strokeLinejoin="round"/>{b.doubleFrame&&<path d={bubbleDoubleFramePath(b)} fill="#000000" stroke="#000000" strokeWidth={(b.strokeWidth??3)+8} strokeLinejoin="round"/>}{b.thoughtTail&&thoughtTailCircles(b).map((circle,index)=><circle key={index} cx={circle.x} cy={circle.y} r={circle.r} fill="#000000" stroke="#000000" strokeWidth={(b.strokeWidth??3)+8}/>)}</g>)}</mask><pattern id="tone-dots-light" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#ffffff"/><circle cx="3" cy="3" r="1.1" fill="#b6bcc4"/><circle cx="9" cy="9" r="1.1" fill="#b6bcc4"/></pattern><pattern id="tone-dots-dark" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#ffffff"/><circle cx="1.8" cy="1.8" r="1.7" fill="#6d747e"/><circle cx="5.3" cy="5.3" r="1.7" fill="#6d747e"/></pattern><pattern id="tone-dots" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="#ffffff"/><circle cx="2.2" cy="2.2" r="1.5" fill="#9aa0a8"/><circle cx="6.7" cy="6.7" r="1.5" fill="#9aa0a8"/></pattern>{images.filter(im=>im.grayscale||(im.contrast!==undefined&&im.contrast!==1)).map(im=><filter key={'f-'+im.id} id={`img-filter-${im.id}`} x="-5%" y="-5%" width="110%" height="110%">{im.grayscale&&<feColorMatrix type="saturate" values="0"/>}{(im.contrast!==undefined&&im.contrast!==1)&&<feComponentTransfer><feFuncR type="linear" slope={im.contrast} intercept={0.5-0.5*im.contrast}/><feFuncG type="linear" slope={im.contrast} intercept={0.5-0.5*im.contrast}/><feFuncB type="linear" slope={im.contrast} intercept={0.5-0.5*im.contrast}/></feComponentTransfer>}</filter>)}<pattern id="transparent-checker" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="#fff"/><rect width="12" height="12" fill="#d5d5d5"/><rect x="12" y="12" width="12" height="12" fill="#d5d5d5"/></pattern></defs>{!preview&&<rect className="editor-only" width={pageSize.width} height={pageSize.height} fill="url(#transparent-checker)" pointerEvents="none"/>}{preview&&background==='transparent'&&<rect className="editor-only preview-white" width={pageSize.width} height={pageSize.height} fill="#ffffff" pointerEvents="none"/>}{showGuides&&!preview&&<g className="editor-only" pointerEvents="none"><rect x={printSettings.bleed} y={printSettings.bleed} width={pageSize.width-printSettings.bleed*2} height={pageSize.height-printSettings.bleed*2} fill="none" stroke="#d84e55" strokeWidth={1.5/zoom} strokeDasharray="8 5"/><rect x={printSettings.bleed+printSettings.safe} y={printSettings.bleed+printSettings.safe} width={pageSize.width-(printSettings.bleed+printSettings.safe)*2} height={pageSize.height-(printSettings.bleed+printSettings.safe)*2} fill="none" stroke="#3fa7ff" strokeWidth={1.5/zoom} strokeDasharray="8 5"/><text x={printSettings.bleed+4} y={printSettings.bleed+18} fontSize={13} fill="#d84e55">裁ち落とし</text><text x={printSettings.bleed+printSettings.safe+4} y={printSettings.bleed+printSettings.safe+18} fontSize={13} fill="#3fa7ff">安全領域</text></g>}{background!=='transparent'&&<rect className="page-mat" width={pageSize.width} height={pageSize.height} fill={background} mask="url(#mat-mask)" pointerEvents="none"/>}
+          {panels.map(panel=>{const fill=panelFill(panel);return fill!=='none'?<path key={'fill-'+panel.id} className="panel-fill" d={pointsToPath(displayPolygonOf(panel))} fill={toneFill(fill)} pointerEvents="none"/>:null;})}
           {!preview&&panels.map((panel,index)=>{const b=displayBoundsOf(panel);return <text key={'num-'+panel.id} className="editor-only panel-number" x={b.left+b.width/2} y={b.top+b.height/2} textAnchor="middle" dominantBaseline="central" fontSize={Math.min(b.width,b.height)*0.45} pointerEvents="none">{index+1}</text>;})}
           {layers.map(entry=>{
             if(entry.kind==='borders')return <g key="borders" className="borders-layer" mask="url(#frame-knockout-mask)">{panelBorder.visible&&(gutter>0
-            ? panels.map(panel=>panelFrameVisible(panel)?<g key={panel.id}>{frameHalo&&isLightColor(panelFrameColor(panel))&&<path className="editor-only panel-frame-halo" d={pointsToPath(displayPolygonOf(panel))} fill="none" stroke={BORDER_HALO} strokeWidth={panelFrameWidth(panel)+3} strokeLinejoin="miter" pointerEvents="none"/>}<path className="panel-frame" d={pointsToPath(displayPolygonOf(panel))} fill="none" stroke={panelFrameColor(panel)} strokeWidth={panelFrameWidth(panel)} strokeLinejoin="miter" pointerEvents="none"/></g>:null)
+            ? panels.map(panel=>panelFrameVisible(panel)?<g key={panel.id}>{frameHalo&&isLightColor(panelFrameColor(panel))&&<path className="editor-only panel-frame-halo" d={pointsToPath(displayPolygonOf(panel))} fill="none" stroke={BORDER_HALO} strokeWidth={panelFrameWidth(panel)+3} strokeLinejoin="miter" pointerEvents="none"/>}<path className="panel-frame" d={panelFramePath(panel,displayPolygonOf(panel))} fill="none" stroke={panelFrameColor(panel)} strokeWidth={panelFrameWidth(panel)} strokeLinejoin={panelFrameStyle(panel)==='rounded'?'round':'miter'} strokeDasharray={panelFrameDash(panel)} pointerEvents="none"/>{panelFrameStyle(panel)==='double'&&<path className="panel-frame panel-frame-inner" d={pointsToPath(insetPoints(displayPolygonOf(panel),panelFrameWidth(panel)*2.2))} fill="none" stroke={panelFrameColor(panel)} strokeWidth={Math.max(1,panelFrameWidth(panel)*0.6)} pointerEvents="none"/>}</g>:null)
             : <>{topology.edges.filter(edge=>edge.kind!=='page-border').map(edge=>{const a=topology.vertices.find(v=>v.id===edge.startVertexId),b=topology.vertices.find(v=>v.id===edge.endVertexId);if(!a||!b)return null;return <g key={edge.id}>{frameHalo&&isLightColor(panelBorder.color)&&<line className="editor-only panel-frame-halo" x1={a.x} y1={a.y} x2={b.x} y2={b.y} fill="none" stroke={BORDER_HALO} strokeWidth={panelBorder.width+3} strokeLinejoin="miter" pointerEvents="none"/>}<line className="panel-edge" x1={a.x} y1={a.y} x2={b.x} y2={b.y} fill="none" stroke={panelBorder.color} strokeWidth={panelBorder.width} strokeLinejoin="miter" pointerEvents="none"/></g>;})}
           {frameHalo&&isLightColor(panelBorder.color)&&<rect className="editor-only panel-frame-halo" x={panelBorder.outerWidth/2} y={panelBorder.outerWidth/2} width={pageSize.width-panelBorder.outerWidth} height={pageSize.height-panelBorder.outerWidth} fill="none" stroke={BORDER_HALO} strokeWidth={panelBorder.outerWidth+3} pointerEvents="none"/>}<rect x={panelBorder.outerWidth/2} y={panelBorder.outerWidth/2} width={pageSize.width-panelBorder.outerWidth} height={pageSize.height-panelBorder.outerWidth} fill="none" stroke={panelBorder.color} strokeWidth={panelBorder.outerWidth} pointerEvents="none"/>
-          {panels.filter(panel=>panel.borderColor!==undefined||panel.borderWidth!==undefined||panel.borderVisible!==undefined).map(panel=>panelFrameVisible(panel)?<g key={panel.id}>{frameHalo&&isLightColor(panelFrameColor(panel))&&<path className="editor-only panel-frame-halo" d={pointsToPath(panel.points)} fill="none" stroke={BORDER_HALO} strokeWidth={panelFrameWidth(panel)+3} strokeLinejoin="miter" pointerEvents="none"/>}<path className="panel-frame" d={pointsToPath(panel.points)} fill="none" stroke={panelFrameColor(panel)} strokeWidth={panelFrameWidth(panel)} strokeLinejoin="miter" pointerEvents="none"/></g>:null)}</>)}
+          {panels.filter(panel=>panel.borderColor!==undefined||panel.borderWidth!==undefined||panel.borderVisible!==undefined||panel.borderStyle!==undefined).map(panel=>panelFrameVisible(panel)?<g key={panel.id}>{frameHalo&&isLightColor(panelFrameColor(panel))&&<path className="editor-only panel-frame-halo" d={pointsToPath(panel.points)} fill="none" stroke={BORDER_HALO} strokeWidth={panelFrameWidth(panel)+3} strokeLinejoin="miter" pointerEvents="none"/>}<path className="panel-frame" d={panelFramePath(panel,panel.points)} fill="none" stroke={panelFrameColor(panel)} strokeWidth={panelFrameWidth(panel)} strokeLinejoin={panelFrameStyle(panel)==='rounded'?'round':'miter'} strokeDasharray={panelFrameDash(panel)} pointerEvents="none"/>{panelFrameStyle(panel)==='double'&&<path className="panel-frame panel-frame-inner" d={pointsToPath(insetPoints(panel.points,panelFrameWidth(panel)*2.2))} fill="none" stroke={panelFrameColor(panel)} strokeWidth={Math.max(1,panelFrameWidth(panel)*0.6)} pointerEvents="none"/>}</g>:null)}</>)}
           {selectedPanel&&!selected&&<path className="editor-only" d={pointsToPath(displayPolygonOf(selectedPanel))} fill="rgba(63,167,255,0.05)" stroke="#3fa7ff" strokeWidth={3/zoom} pointerEvents="none"/>}
           </g>;
             if(entry.kind==='image'){const im=images.find(i=>i.id===entry.id);if(!im||im.hidden)return null;const src=assets.find(asset=>asset.id===im.assetId)?.src??im.src??'';return <g key={im.id} data-layer="image" clipPath={im.panelId?`url(#clip-${im.panelId})`:undefined} opacity={im.opacity} onPointerDown={e=>beginDrag(e,im.id,im.x,im.y)} className={selected===im.id?'selected-object':''}><image filter={(im.grayscale||(im.contrast!==undefined&&im.contrast!==1))?`url(#img-filter-${im.id})`:undefined} href={src} x={im.x} y={im.y} width={im.width} height={im.height} preserveAspectRatio="xMidYMid meet" transform={imageTransform(im)}/></g>;}
-            const b=bubbles.find(item=>item.id===entry.id);if(!b||b.hidden)return null;return <g key={b.id} data-layer="bubble" onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)} onDoubleClick={e=>{if(preview)return;e.stopPropagation();setSelected(b.id);inlineSnapshotRef.current=snapshot();setEditingBubbleId(b.id);}}>{b.doubleFrame&&<path d={bubbleDoubleFramePath(b)} fill="none" stroke={b.strokeColor??'#17191d'} strokeWidth={Math.max(1.5,(b.strokeWidth??3)*0.7)} strokeLinejoin="round" pointerEvents="none"/>}<path clipPath={b.clipToPanel&&b.panelId?`url(#clip-${b.panelId})`:undefined} d={bubbleOutlinePath(b)} fill={b.fill??'#fff'} stroke={b.strokeColor??'#17191d'} strokeWidth={b.strokeWidth??3} strokeLinejoin="round" strokeLinecap={b.strokeStyle==='dotted'?'round':undefined} strokeDasharray={b.strokeStyle==='dotted'?`0.1 ${(b.strokeWidth??3)*2.4}`:undefined}/>{b.thoughtTail&&thoughtTailCircles(b).map((circle,index)=><circle key={index} cx={circle.x} cy={circle.y} r={circle.r} fill={b.fill??'#fff'} stroke={b.strokeColor??'#17191d'} strokeWidth={b.strokeWidth??3}/>)}<g data-layer="bubble-text" clipPath={b.clipToPanel||isFramelessText(b)?undefined:`url(#text-clip-${b.id})`} transform={`translate(${bubbleTextShift(b).x+(b.textOffsetX??0)} ${bubbleTextShift(b).y+(b.textOffsetY??0)})`}>{renderBubbleGlyphs(b)}</g>{selected===b.id&&!preview&&<><rect className="editor-only selection-halo" x={b.x} y={b.y} width={b.width} height={b.height} fill="none"/><rect className="editor-only selection-box" x={b.x} y={b.y} width={b.width} height={b.height} fill="none"/>{!b.locked&&(['n','e','s','w','nw','ne','se','sw'] as const).map(handle=>{const hx=handle.includes('w')?b.x:handle.includes('e')?b.x+b.width:b.x+b.width/2;const hy=handle.includes('n')?b.y:handle.includes('s')?b.y+b.height:b.y+b.height/2;const corner=handle.length===2;const hw=(corner?11:handle==='n'||handle==='s'?24:9)/zoom;const hh=(corner?11:handle==='n'||handle==='s'?9:24)/zoom;const hit=28/zoom;return <g key={handle}><rect className={`editor-only handle-hit bubble-handle-${handle}`} x={hx-hit/2} y={hy-hit/2} width={hit} height={hit} onPointerDown={e=>beginBubbleResize(e,b,handle)}/><rect className={`editor-only bubble-handle bubble-handle-${handle}`} data-handle={handle} x={hx-hw/2} y={hy-hh/2} width={hw} height={hh} rx={Math.min(hw,hh)/2.6} onPointerDown={e=>beginBubbleResize(e,b,handle)}/></g>;})}{!b.locked&&!b.tailHidden&&!b.thoughtTail&&[{x:b.tailX,y:b.tailY},...(b.extraTails??[])].map((_tail,tailIndex)=>{const base=tailBasePoint(b,tailIndex-1);return <g key={'base'+tailIndex}><circle className="editor-only" cx={base.x} cy={base.y} r={16/zoom} fill="transparent" onPointerDown={e=>beginTailBaseDrag(e,b,tailIndex-1)}/><circle className="editor-only tail-base-handle" data-tail-base={tailIndex-1} cx={base.x} cy={base.y} r={6/zoom} pointerEvents="none"/></g>;})}{!b.locked&&!b.tailHidden&&[{x:b.tailX,y:b.tailY},...(b.extraTails??[])].map((tail,tailIndex)=>{const tip=tailTip(b,tail,tailIndex===0);return <g key={tailIndex}><circle className="editor-only" cx={tip.x} cy={tip.y} r={17/zoom} fill="transparent" onPointerDown={e=>beginTailDrag(e,b,tailIndex-1)}/><circle className="editor-only tail-handle" cx={tip.x} cy={tip.y} r={7/zoom} pointerEvents="none"/></g>;})}</>}</g>;
+            if(entry.kind==='effect'){const ef=effects.find(item=>item.id===entry.id);if(!ef||ef.hidden)return null;const clipPanel=ef.panelId?panels.find(panel=>panel.id===ef.panelId):undefined;return <g key={ef.id} data-layer="effect" clipPath={clipPanel?`url(#clip-${clipPanel.id})`:undefined} opacity={ef.opacity??1} onPointerDown={e=>beginDrag(e,ef.id,ef.x,ef.y)}>{effectLines(ef).map((line,index)=><line key={index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke={ef.color??'#111111'} strokeWidth={line.width} strokeLinecap="round"/>)}<rect x={ef.x} y={ef.y} width={ef.width} height={ef.height} fill="transparent"/></g>;}
+            const b=bubbles.find(item=>item.id===entry.id);if(!b||b.hidden)return null;return <g key={b.id} data-layer="bubble" onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)} onDoubleClick={e=>{if(preview)return;e.stopPropagation();setSelected(b.id);flushInlineEdit();inlineSnapshotRef.current=snapshot();inlineSelectAllRef.current=false;setEditingBubble(b.id);}}>{b.doubleFrame&&<path d={bubbleDoubleFramePath(b)} fill="none" stroke={b.strokeColor??'#17191d'} strokeWidth={Math.max(1.5,(b.strokeWidth??3)*0.7)} strokeLinejoin="round" pointerEvents="none"/>}<path clipPath={b.clipToPanel&&b.panelId?`url(#clip-${b.panelId})`:undefined} d={bubbleOutlinePath(b)} fill={b.fill??'#fff'} fillOpacity={b.fillOpacity??1} stroke={b.strokeColor??'#17191d'} strokeWidth={b.strokeWidth??3} strokeLinejoin="round" strokeLinecap={b.strokeStyle==='dotted'?'round':undefined} strokeDasharray={b.strokeStyle==='dotted'?`0.1 ${(b.strokeWidth??3)*1.5}`:undefined}/>{b.thoughtTail&&thoughtTailCircles(b).map((circle,index)=><circle key={index} cx={circle.x} cy={circle.y} r={circle.r} fill={b.fill??'#fff'} fillOpacity={b.fillOpacity??1} stroke={b.strokeColor??'#17191d'} strokeWidth={b.strokeWidth??3}/>)}<g data-layer="bubble-text" clipPath={b.clipToPanel||isFramelessText(b)?undefined:`url(#text-clip-${b.id})`} transform={`translate(${bubbleTextShift(b).x+(b.textOffsetX??0)} ${bubbleTextShift(b).y+(b.textOffsetY??0)})`}>{renderBubbleGlyphs(b)}</g>{selected===b.id&&!preview&&<><rect className="editor-only selection-halo" x={b.x} y={b.y} width={b.width} height={b.height} fill="none"/><rect className="editor-only selection-box" x={b.x} y={b.y} width={b.width} height={b.height} fill="none"/>{!b.locked&&(['n','e','s','w','nw','ne','se','sw'] as const).map(handle=>{const hx=handle.includes('w')?b.x:handle.includes('e')?b.x+b.width:b.x+b.width/2;const hy=handle.includes('n')?b.y:handle.includes('s')?b.y+b.height:b.y+b.height/2;const corner=handle.length===2;const hw=(corner?11:handle==='n'||handle==='s'?24:9)/zoom;const hh=(corner?11:handle==='n'||handle==='s'?9:24)/zoom;const hit=28/zoom;return <g key={handle}><rect className={`editor-only handle-hit bubble-handle-${handle}`} x={hx-hit/2} y={hy-hit/2} width={hit} height={hit} onPointerDown={e=>beginBubbleResize(e,b,handle)}/><rect className={`editor-only bubble-handle bubble-handle-${handle}`} data-handle={handle} x={hx-hw/2} y={hy-hh/2} width={hw} height={hh} rx={Math.min(hw,hh)/2.6} onPointerDown={e=>beginBubbleResize(e,b,handle)}/></g>;})}{!b.locked&&!b.tailHidden&&!b.thoughtTail&&[{x:b.tailX,y:b.tailY},...(b.extraTails??[])].map((_tail,tailIndex)=>{const base=tailBasePoint(b,tailIndex-1);return <g key={'base'+tailIndex}><circle className="editor-only" cx={base.x} cy={base.y} r={16/zoom} fill="transparent" onPointerDown={e=>beginTailBaseDrag(e,b,tailIndex-1)}/><circle className="editor-only tail-base-handle" data-tail-base={tailIndex-1} cx={base.x} cy={base.y} r={6/zoom} pointerEvents="none"/></g>;})}{!b.locked&&!b.tailHidden&&[{x:b.tailX,y:b.tailY},...(b.extraTails??[])].map((tail,tailIndex)=>{const tip=tailTip(b,tail,tailIndex===0);return <g key={tailIndex}><circle className="editor-only" cx={tip.x} cy={tip.y} r={17/zoom} fill="transparent" onPointerDown={e=>beginTailDrag(e,b,tailIndex-1)}/><circle className="editor-only tail-handle" cx={tip.x} cy={tip.y} r={7/zoom} pointerEvents="none"/></g>;})}</>}</g>;
           })}
           {currentPage.page.pageNumber&&<text className="page-number" x={pageSize.width/2} y={pageSize.height-16} textAnchor="middle" fontSize={20} fontFamily="'Noto Sans JP',sans-serif" fill="#333333" pointerEvents="none">{currentPageIndex+1}</text>}
           {!preview&&image&&!image.hidden&&<g className="editor-only">{panningId===image.id&&image.panelId&&<image href={assets.find(asset=>asset.id===image.assetId)?.src??image.src??''} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid meet" opacity={0.35} pointerEvents="none" transform={imageTransform(image)}/>}<rect className="selection-halo" x={image.x} y={image.y} width={image.width} height={image.height} fill="none" transform={`rotate(${image.rotation} ${image.x+image.width/2} ${image.y+image.height/2})`}/><rect className="selection-box" x={image.x} y={image.y} width={image.width} height={image.height} fill="none" transform={`rotate(${image.rotation} ${image.x+image.width/2} ${image.y+image.height/2})`}/>{!image.locked&&handlePositions(image,image.rotation).map(handle=>{const hs=11/zoom;const hit=28/zoom;return <g key={handle.id}><rect className={`handle-hit image-handle-${handle.id}`} x={handle.x-hit/2} y={handle.y-hit/2} width={hit} height={hit} onPointerDown={e=>beginScale(e,image,handle.id)}/><rect className={`image-handle image-handle-${handle.id}`} x={handle.x-hs/2} y={handle.y-hs/2} width={hs} height={hs} rx={hs/2.6} transform={`rotate(${image.rotation} ${handle.x} ${handle.y})`} onPointerDown={e=>beginScale(e,image,handle.id)}/></g>;})}</g>}
-          {editingBubbleId&&!preview&&(()=>{const b=bubbles.find(item=>item.id===editingBubbleId);if(!b)return null;return <foreignObject x={b.x} y={b.y} width={b.width} height={b.height}><textarea className="bubble-inline-edit" autoFocus value={b.text} style={{writingMode:b.vertical?'vertical-rl':'horizontal-tb',fontSize:Math.max(12,b.fontSize*0.92),lineHeight:b.lineSpacing??DEFAULT_LINE_SPACING,fontFamily:glyphFontFamily(b.fontFamily,b.text),fontWeight:b.bold?700:500,fontStyle:b.italic?'italic':'normal',textAlign:b.textAlign==='start'?'left':b.textAlign==='end'?'right':'center'}} onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onBlur={()=>{setEditingBubbleId(null);const entry=inlineSnapshotRef.current;inlineSnapshotRef.current=null;if(entry&&entry.kind==='page'&&JSON.stringify(entry.page.bubbles)!==JSON.stringify(bubbles)){setHistory(h=>[...h.slice(-49),entry]);setFuture([]);setHasUserEdited(true);}}} onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape')e.currentTarget.blur();}} onChange={e=>{const patch=fitBubbleForText(b,e.target.value);setBubbles(prev=>prev.map(item=>item.id===b.id?{...item,...patch}:item));}}/></foreignObject>;})()}
+{!preview&&effect&&!effect.hidden&&<g className="editor-only"><rect className="selection-halo" x={effect.x} y={effect.y} width={effect.width} height={effect.height} fill="none"/><rect className="selection-box" x={effect.x} y={effect.y} width={effect.width} height={effect.height} fill="none"/>{!effect.locked&&(['nw','ne','se','sw'] as const).map(handle=>{const hx=handle.includes('w')?effect.x:effect.x+effect.width;const hy=handle.includes('n')?effect.y:effect.y+effect.height;const hs=11/zoom;const hit=28/zoom;return <g key={handle}><rect className={`handle-hit effect-handle-${handle}`} x={hx-hit/2} y={hy-hit/2} width={hit} height={hit} onPointerDown={e=>beginEffectResize(e,effect,handle)}/><rect className={`image-handle effect-handle-${handle}`} x={hx-hs/2} y={hy-hs/2} width={hs} height={hs} rx={hs/2.6} onPointerDown={e=>beginEffectResize(e,effect,handle)}/></g>;})}</g>}
+          {editingBubbleId&&!preview&&(()=>{const b=bubbles.find(item=>item.id===editingBubbleId);if(!b)return null;return <foreignObject x={b.x} y={b.y} width={b.width} height={b.height}><textarea className="bubble-inline-edit" aria-label="吹き出しの文字を編集" autoFocus value={b.text} onFocus={e=>{if(inlineSelectAllRef.current){inlineSelectAllRef.current=false;e.currentTarget.select();}}} style={{writingMode:b.vertical?'vertical-rl':'horizontal-tb',fontSize:Math.max(12,b.fontSize*0.92),lineHeight:b.lineSpacing??DEFAULT_LINE_SPACING,fontFamily:glyphFontFamily(b.fontFamily,b.text),fontWeight:b.bold?700:500,fontStyle:b.italic?'italic':'normal',textAlign:b.textAlign==='start'?'left':b.textAlign==='end'?'right':'center'}} onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onBlur={()=>{if(editingBubbleIdRef.current!==b.id)return;setEditingBubble(null);flushInlineEdit();}} onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape')e.currentTarget.blur();}} onChange={e=>{const patch=fitBubbleForText(b,e.target.value);setBubbles(prev=>prev.map(item=>item.id===b.id?{...item,...patch}:item));}}/></foreignObject>;})()}
           {splitStart&&splitEnd&&<line className="editor-only" x1={splitStart.x} y1={splitStart.y} x2={splitEnd.x} y2={splitEnd.y} stroke={snapSplitLine(splitStart,splitEnd).snapped?'#3fa7ff':'#d84e55'} strokeWidth="3" strokeDasharray="9 6"/>}
-        </svg></div></div><div className="zoom-float"><button aria-label="縮小" title="縮小" onClick={()=>setZoom(z=>Math.max(.12,Math.round(z/1.18*1000)/1000))}><ZoomOut size={16}/></button><span aria-label="ズーム倍率">{Math.round(zoom*100)}%</span><button aria-label="拡大" title="拡大" onClick={()=>setZoom(z=>Math.min(3,Math.round(z*1.18*1000)/1000))}><ZoomIn size={16}/></button><button aria-label="全体表示" title="全体表示" onClick={()=>fitZoom(pageSize)}>全体</button></div>{!preview&&<footer className="statusbar"><span className="status-dot"/>{notice}<span className="status-right" aria-label="ズーム倍率">{Math.round(zoom*100)}%　|　Ctrl+ホイール：拡大縮小　|　Ctrl+C/V：コピペ　|　矢印キー：微調整　|　Ctrl+Z：元に戻す</span></footer>}
+          {snapGuides.length>0&&!preview&&<g className="editor-only snap-guides" pointerEvents="none">{snapGuides.map((guide,index)=>guide.axis==='x'?<line key={index} x1={guide.position} y1={guide.from} x2={guide.position} y2={guide.to} strokeWidth={1.5/zoom}/>:<line key={index} x1={guide.from} y1={guide.position} x2={guide.to} y2={guide.position} strokeWidth={1.5/zoom}/>)}</g>}{assetDrag&&assetDrag.point&&!preview&&(()=>{const asset=assets.find(a=>a.id===assetDrag.assetId);if(!asset)return null;const fs=14/zoom;if(!assetDrag.insidePage){const lx=Math.max(8,Math.min(pageSize.width-8,assetDrag.point.x));const ly=Math.max(fs+8,Math.min(pageSize.height-8,assetDrag.point.y));return <g className="editor-only asset-drop-ghost" pointerEvents="none"><text className="asset-drop-label" x={lx} y={ly} fontSize={fs} fill="#ff8a8f">ページ外：配置できません</text></g>;}const panel=assetDrag.panelId?panels.find(p=>p.id===assetDrag.panelId):undefined;const placement=placementForAsset(asset,{bounds:panel?displayBoundsOf(panel):undefined,panelImageCount:panel?images.filter(i=>i.panelId===panel.id).length:0,pageSize,dropPoint:assetDrag.point});const label=panel?`${panelLabel(panel)}：${placement.kind==='background'?'背景として配置':placement.kind==='front'?'前素材として配置':'コマに配置'}`:'コマ外に配置';const bounds=panel?displayBoundsOf(panel):null;const lx=bounds?bounds.left+8/zoom:Math.max(8,Math.min(pageSize.width-8,assetDrag.point.x+12/zoom));const ly=bounds?bounds.top+fs+8/zoom:Math.max(fs+8,Math.min(pageSize.height-8,assetDrag.point.y-12/zoom));return <g className="editor-only asset-drop-ghost" pointerEvents="none">{panel&&<path d={pointsToPath(displayPolygonOf(panel))} fill="rgba(63,167,255,0.14)" stroke="#3fa7ff" strokeWidth={3/zoom}/>} <image href={asset.src} x={placement.x} y={placement.y} width={placement.width} height={placement.height} preserveAspectRatio="xMidYMid meet" opacity={0.55} clipPath={panel?`url(#clip-${panel.id})`:undefined}/>{!panel&&<rect x={placement.x} y={placement.y} width={placement.width} height={placement.height} fill="none" stroke="#3fa7ff" strokeWidth={2/zoom} strokeDasharray={`${7/zoom} ${5/zoom}`}/>}<text className="asset-drop-label" x={lx} y={ly} fontSize={fs} fill="#ffffff">{label}</text></g>;})()}
+        </svg></div></div><div className="zoom-float"><button aria-label="縮小" title="縮小" onClick={()=>setZoom(z=>Math.max(.12,Math.round(z/1.18*1000)/1000))}><ZoomOut size={16}/></button><span aria-label="ズーム倍率">{Math.round(zoom*100)}%</span><button aria-label="拡大" title="拡大" onClick={()=>setZoom(z=>Math.min(3,Math.round(z*1.18*1000)/1000))}><ZoomIn size={16}/></button><button aria-label="全体表示" title="全体表示" onClick={()=>fitZoom(pageSize)}>全体</button></div>{!preview&&<footer className="statusbar" role="status" aria-live="polite"><span className="status-dot"/>{notice}<span className="status-right" aria-label="ズーム倍率">{Math.round(zoom*100)}%　|　Ctrl+ホイール：拡大縮小　|　Ctrl+C/V：コピペ　|　矢印キー：微調整　|　Ctrl+Z：元に戻す</span></footer>}
+      {!preview&&!bubble&&!image&&!effect&&!selectedPanel&&<div className="selection-hint"><span>吹き出しやコマを選ぶと設定が出ます</span><button onClick={()=>setLeftTab('text')}>吹き出しを追加</button></div>}
       </main>
-      {!preview&&(bubble||image||selectedPanel)&&<aside key={bubble?'bubble':image?'image':'panel'} className="inspector property-pane"><div className="inspector-head"><strong>{bubble?'吹き出し':image?'画像':panelLabel(selectedPanel!)}</strong><button className="mini-button" aria-label="プロパティを閉じる" onClick={()=>{setSelected(null);setSelectedPanelId(null);}}><X size={14}/></button></div>
-        {bubble?<><section className="property-section"><label>文字</label><textarea value={bubble.text} onChange={e=>updateBubble(fitBubbleForText(bubble,e.target.value))}/><div className="format-row"><button type="button" aria-label="太字" title="太字" aria-pressed={bubble.bold===true} className={bubble.bold?'format-btn active':'format-btn'} onClick={()=>updateBubble({bold:!bubble.bold})}><Bold size={15}/></button><button type="button" aria-label="斜体" title="斜体" aria-pressed={bubble.italic===true} className={bubble.italic?'format-btn active':'format-btn'} onClick={()=>updateBubble({italic:!bubble.italic})}><Italic size={15}/></button><button type="button" aria-label="縦書き" title="縦書き" aria-pressed={bubble.vertical} className={bubble.vertical?'format-btn format-btn-text active':'format-btn format-btn-text'} onClick={()=>updateBubble(fitBubbleForText(bubble,bubble.text,{vertical:!bubble.vertical}))}>縦</button><span className="format-sep"/>{([['start',bubble.vertical?'上':'左',AlignLeft],['center','中央',AlignCenter],['end',bubble.vertical?'下':'右',AlignRight]] as const).map(([value,label,Icon])=><button key={value} type="button" aria-label={`文字揃え ${label}`} title={`文字揃え ${label}`} aria-pressed={(bubble.textAlign??'center')===value} className={(bubble.textAlign??'center')===value?'format-btn active':'format-btn'} onClick={()=>updateBubble({textAlign:value})}><span className={bubble.vertical?'align-icon-vertical':undefined}><Icon size={15}/></span></button>)}</div><div className="font-size-row"><label>文字サイズ</label><input type="range" aria-label="文字サイズスライダー" min="10" max="64" step="1" value={Math.min(64,Math.max(10,bubble.fontSize))} onChange={e=>updateBubble(fitBubbleForText(bubble,bubble.text,{fontSize:Number(e.target.value)}))}/><NumberField min={8} max={96} value={bubble.fontSize} onCommit={value=>updateBubble(fitBubbleForText(bubble,bubble.text,{fontSize:value}))}/></div><div className="font-size-chips">{[16,19,22,26,32,40].map(size=><button key={size} type="button" className={bubble.fontSize===size?'font-size-chip selected':'font-size-chip'} aria-label={`文字サイズ ${size}`} aria-pressed={bubble.fontSize===size} onClick={()=>updateBubble(fitBubbleForText(bubble,bubble.text,{fontSize:size}))}>{size}</button>)}</div><FontPicker value={bubble.fontFamily??ANTIQUE_FONT} onChange={value=>updateBubble({fontFamily:value})}/><div className="field-grid"><div className="field-row"><label>行間</label><NumberField min={0.8} max={2.4} step={0.05} value={bubble.lineSpacing??1.4} onCommit={value=>updateBubble(fitBubbleForText(bubble,bubble.text,{lineSpacing:value}))}/></div><div className="field-row"><label>字間</label><NumberField min={-2} max={12} step={1} value={bubble.letterSpacing??0} onCommit={value=>updateBubble(fitBubbleForText(bubble,bubble.text,{letterSpacing:value}))}/></div></div><button className="action-button" onClick={()=>{updateBubble({...fitBubbleForText({...bubble,manualSize:undefined},bubble.text),manualSize:undefined});setNotice('文字量に合わせて吹き出しの大きさを調整しました');}}>文字量に合わせる</button></section><details className="property-section"><summary>位置・サイズ</summary><div className="field-grid"><div className="field-row"><label>X位置</label><NumberField value={Math.round(bubble.x)} onCommit={value=>updateBubble({x:value})}/></div><div className="field-row"><label>Y位置</label><NumberField value={Math.round(bubble.y)} onCommit={value=>updateBubble({y:value})}/></div><div className="field-row"><label>幅</label><NumberField ariaLabel="吹き出しの幅" min={36} max={2000} value={Math.round(bubble.width)} onCommit={value=>updateBubble({width:value,manualSize:true})}/></div><div className="field-row"><label>高さ</label><NumberField ariaLabel="吹き出しの高さ" min={28} max={2000} value={Math.round(bubble.height)} onCommit={value=>updateBubble({height:value,manualSize:true})}/></div></div><div className="button-grid"><button className="action-button" onClick={()=>{const cx=bubble.x+bubble.width/2,cy=bubble.y+bubble.height/2,width=Math.max(36,bubble.width*0.9),height=Math.max(28,bubble.height*0.9);updateBubble({width,height,x:cx-width/2,y:cy-height/2,manualSize:true});}}>10% 小さく</button><button className="action-button" onClick={()=>{const cx=bubble.x+bubble.width/2,cy=bubble.y+bubble.height/2,width=bubble.width*1.1,height=bubble.height*1.1;updateBubble({width,height,x:cx-width/2,y:cy-height/2,manualSize:true});}}>10% 大きく</button></div><p className="hint">ハンドルでも変えられます（Shiftで縦横比固定）。手で決めた大きさは文字を変えても保たれます。</p></details><section className="property-section"><label>形状</label><div className="shape-grid">{([['oval','丸'],['rounded','角丸'],['rect','四角'],['hex','六角'],['tag','タグ'],['cloud','雲形'],['shout','叫び']] as const).map(([kind,label],index)=><button key={kind} aria-label={label} aria-pressed={bubble.kind===kind} className={bubble.kind===kind?'bubble-choice selected':'bubble-choice'} onClick={()=>updateBubble(fitBubbleForText(bubble,bubble.text,{kind}))}><svg className="bubble-preview" viewBox="-2 -4 104 76"><path d={bubbleOutlinePath({id:'preview',x:10,y:7,width:80,height:48,tailX:34,tailY:66,text:'',fontSize:20,vertical:false,kind,wobble:0.8,wobbleSeed:index*1.37+0.6})} fill="#fff" stroke="#17191d" strokeWidth="2.4" strokeLinejoin="round"/><text x="50" y="36" textAnchor="middle" fontSize="14" fontWeight="700" fontFamily="'Kiwi Maru',sans-serif" fill="#17191d">文字</text></svg><span>{label}</span></button>)}</div>{bubble.kind==='cloud'&&<div className="field-row"><label>もくもくの数</label><NumberField ariaLabel="もくもくの数" min={4} max={20} step={1} value={bubble.cloudBumps??9} onCommit={v=>updateBubble({cloudBumps:v})}/></div>}{bubble.kind==='shout'&&shout&&<><div className="field-row"><label>とげ数</label><NumberField ariaLabel="とげ数" min={6} max={32} step={1} value={bubble.shoutSpikes??16} onCommit={v=>updateBubble({shoutSpikes:v})}/></div><div className="field-row"><label>外側（凸）</label><span className="style-control"><input type="range" aria-label="外側（凸）" min="0.6" max="1.5" step="0.01" value={shout.outer} onChange={e=>{const outer=Number(e.target.value);updateBubble({shoutOuter:outer,shoutInner:Math.min(shout.inner,outer-0.05),shoutDepth:undefined});}}/><span className="range-value">{Math.round(shout.outer*100)}%</span></span></div><div className="field-row"><label>内側（凹）</label><span className="style-control"><input type="range" aria-label="内側（凹）" min="0.25" max={Math.max(0.26,shout.outer-0.05)} step="0.01" value={shout.inner} onChange={e=>updateBubble({shoutOuter:shout.outer,shoutInner:Number(e.target.value),shoutDepth:undefined})}/><span className="range-value">{Math.round(shout.inner*100)}%</span></span></div><p className="hint">外側はとげの先端、内側は谷の位置です（吹き出しの大きさに対する割合）。</p></>}<div className="field-row"><label>本体の鈍角さ</label><span className="style-control"><input type="range" aria-label="本体の鈍角さ" min="0" max="1" step="0.05" value={bubble.bluntness??DEFAULT_BLUNTNESS} onChange={e=>updateBubble({bluntness:Number(e.target.value)})}/><span className="range-value">{Math.round((bubble.bluntness??DEFAULT_BLUNTNESS)*100)}%</span></span></div><p className="hint">上げるほど吹き出しの角が丸く鈍くなります（叫び・雲・六角も）。</p><div className="field-row"><label>輪郭の揺れ</label><input type="range" aria-label="輪郭の揺れ" min="0" max="1" step="0.05" value={bubble.wobble??0} onChange={e=>updateBubble({wobble:Number(e.target.value)})}/></div><div className="toggle-grid"><label className="check-row"><input type="checkbox" checked={bubble.doubleFrame===true} onChange={e=>updateBubble({doubleFrame:e.target.checked})}/> 二重線</label><label className="check-row"><input type="checkbox" checked={bubble.strokeStyle==='dotted'} onChange={e=>updateBubble({strokeStyle:e.target.checked?'dotted':undefined})}/> 点線（ささやき）</label></div></section><section className="property-section"><label>トゲ</label><div className="toggle-grid"><label className="check-row"><input type="checkbox" checked={bubble.tailHidden===true} onChange={e=>updateBubble({tailHidden:e.target.checked})}/> トゲを隠す</label><label className="check-row"><input type="checkbox" checked={bubble.thoughtTail===true} onChange={e=>updateBubble({thoughtTail:e.target.checked})}/> 丸しっぽ</label><label className="check-row"><input type="checkbox" checked={bubble.tailFixed===true} onChange={e=>updateBubble({tailFixed:e.target.checked})}/> トゲ先端を固定</label></div><div className="field-grid"><div className="field-row"><label>トゲ幅</label><NumberField min={8} max={80} value={Math.round(bubble.tailWidth??bubbleTail!.tailWidth)} onCommit={value=>updateBubble({tailWidth:value})}/></div><div className="field-row"><label>トゲ長さ</label><NumberField min={4} max={Math.round(maxTailLength(bubble))} value={Math.round(effectiveTailLength(bubble))} onCommit={value=>{const point=tailPointForLength(bubble,value);updateBubble({tailX:point.x,tailY:point.y,tailLength:undefined});}}/></div></div><div className="field-row"><label>トゲの鈍角さ</label><span className="style-control"><input type="range" aria-label="トゲの鈍角さ" min="0" max="1" step="0.05" value={bubble.tailBluntness??DEFAULT_BLUNTNESS} onChange={e=>updateBubble({tailBluntness:Number(e.target.value)})}/><span className="range-value">{Math.round((bubble.tailBluntness??DEFAULT_BLUNTNESS)*100)}%</span></span></div><p className="hint">上げるほどつけ根が太くなり、先端の角度が鈍くなります。</p>{!bubble.tailHidden&&!bubble.thoughtTail&&<><div className="field-row"><label>つけ根の位置</label><span className="style-control"><input type="range" aria-label="つけ根の位置" min="-40" max="40" step="1" value={Math.round((bubble.tailBaseAngle??0)*180/Math.PI)} onChange={e=>updateBubble({tailBaseAngle:Number(e.target.value)*Math.PI/180})}/><span className="range-value">{Math.round((bubble.tailBaseAngle??0)*180/Math.PI)}°</span><button className="mini-button" aria-label="つけ根を中央に戻す" title="つけ根を中央に戻す" onClick={()=>updateBubble({tailBaseAngle:undefined})}>中央</button></span></div></>}{(bubble.extraTails??[]).map((_tail,index)=><div className="field-row" key={index}><label>{'トゲ'+(index+2)}</label><button className="action-button" onClick={()=>updateBubble({extraTails:(bubble.extraTails??[]).filter((_,i)=>i!==index)})}>削除</button></div>)}<button className="action-button" disabled={(bubble.extraTails??[]).length>=3} onClick={()=>{const cx=bubble.x+bubble.width/2,cy=bubble.y+bubble.height/2;const angle=Math.atan2(bubble.tailY-cy,bubble.tailX-cx)+Math.PI;const r=Math.min(bubble.width,bubble.height)/2+42;updateBubble({extraTails:[...(bubble.extraTails??[]),{x:cx+Math.cos(angle)*r,y:cy+Math.sin(angle)*r}]});}}>トゲを追加</button><p className="hint">青い先端＝向きと長さ、白い輪＝つけ根の位置。トゲは吹き出しの大きさに合わせて伸びすぎない長さで止まります。つけ根を横にずらすと、向きはそのままで付け根だけ寄せられます。</p></section><section className="property-section"><label>色</label><div className="shape-options"><button onClick={()=>updateBubble({fill:'#ffffff',strokeColor:'#17191d',strokeWidth:3,textColor:'#111111'})}>通常</button><button onClick={()=>updateBubble({fill:'#111111',strokeColor:'#111111',strokeWidth:3,textColor:'#ffffff'})}>黒フキ</button><button onClick={()=>updateBubble({kind:'rect',fill:'#ffffff',strokeColor:'#17191d',strokeWidth:2,textColor:'#111111',tailHidden:true})}>ナレーション</button><button onClick={()=>updateBubble({fill:'none',strokeWidth:0,tailHidden:true,textColor:'#111111',textStrokeColor:'#ffffff',textStrokeWidth:Math.max(6,Math.round(bubble.fontSize*0.34))})}>枠なし</button></div><div className="field-row"><label>中の色</label><span className="style-control"><select aria-label="吹き出しの中の色" value={bubble.fill===undefined||bubble.fill==='#ffffff'?'#ffffff':bubble.fill==='#111111'||bubble.fill==='#000000'?'#111111':bubble.fill==='none'?'none':'custom'} onChange={e=>{if(e.target.value!=='custom')updateBubble({fill:e.target.value});}}><option value="#ffffff">白</option><option value="#111111">黒</option><option value="none">なし（透明）</option><option value="custom">カスタム</option></select><input type="color" aria-label="吹き出しの塗り色" value={bubble.fill&&bubble.fill!=='none'?bubble.fill:'#ffffff'} onChange={e=>updateBubble({fill:e.target.value})}/></span></div><div className="field-row"><label>枠線の色</label><input type="color" aria-label="吹き出しの枠線の色" value={bubble.strokeColor??'#17191d'} onChange={e=>updateBubble({strokeColor:e.target.value})}/></div><div className="field-row"><label>枠線の太さ</label><select aria-label="吹き出しの枠線の太さ" value={bubble.strokeWidth??3} onChange={e=>updateBubble({strokeWidth:Number(e.target.value)})}>{[0,2,3,5,8,12].map(w=><option key={w} value={w}>{w+'px'}</option>)}</select></div><div className="field-row"><label>文字色</label><input type="color" aria-label="文字色" value={bubble.textColor??'#111111'} onChange={e=>updateBubble({textColor:e.target.value})}/></div></section><details className="property-section"><summary>詳細</summary><span className="property-sublabel">トゲの形</span><div className="field-row"><label>トゲの曲がり</label><input type="range" min="-1" max="1" step="0.1" value={bubble.tailCurve??0} onChange={e=>updateBubble({tailCurve:Number(e.target.value)})}/></div><span className="property-sublabel">文字のフチ</span><div className="field-row"><label>文字のフチ</label><span className="style-control"><input type="range" aria-label="文字のフチの太さ" min="0" max="24" step="0.5" value={bubble.textStrokeWidth??0} onChange={e=>updateBubble({textStrokeWidth:Number(e.target.value)})}/><input type="color" aria-label="文字のフチ色" value={bubble.textStrokeColor??'#ffffff'} onChange={e=>updateBubble({textStrokeColor:e.target.value})}/></span></div><div className="field-row"><label>二重フチ（外側）</label><span className="style-control"><input type="range" aria-label="二重フチの太さ" min="0" max="16" step="0.5" value={bubble.textStroke2Width??0} onChange={e=>updateBubble({textStroke2Width:Number(e.target.value)})}/><input type="color" aria-label="二重フチの色" value={bubble.textStroke2Color??'#111111'} onChange={e=>updateBubble({textStroke2Color:e.target.value})}/></span></div><p className="hint">文字のフチは太さ0でなし。二重フチは外側にもう1色重ねます（白フチ＋黒フチなど）。</p><span className="property-sublabel">文字の位置</span><div className="field-grid"><div className="field-row"><label>文字X</label><NumberField min={-400} max={400} step={1} value={bubble.textOffsetX??0} onCommit={v=>updateBubble({textOffsetX:v})}/></div><div className="field-row"><label>文字Y</label><NumberField min={-400} max={400} step={1} value={bubble.textOffsetY??0} onCommit={v=>updateBubble({textOffsetY:v})}/></div></div><div className="toggle-grid"><label className="check-row"><input type="checkbox" checked={bubble.clipToPanel===true} disabled={!bubble.panelId} onChange={e=>updateBubble({clipToPanel:e.target.checked})}/> コマで切る</label></div></details></>:image?<section className="property-section"><label>位置・サイズ</label><div className="file-name">{image.name}</div><div className="field-grid">{(['x','y','width','height','rotation'] as const).map(k=><div className="field-row" key={k}><label>{{x:'X位置',y:'Y位置',width:'幅',height:'高さ',rotation:'回転'}[k]}</label><NumberField min={k==='width'||k==='height'?1:undefined} value={Math.round(image[k])} onCommit={value=>updateImage(k,value)}/></div>)}</div><div className="button-grid"><button className="action-button" onClick={()=>updateImage('width',Math.max(1,Math.round(image.width*0.9)))}>10% 小さく</button><button className="action-button" onClick={()=>updateImage('width',Math.round(image.width*1.1))}>10% 大きく</button></div><p className="hint">選択中の画像の四隅のハンドルをドラッグしても変えられます。</p><label className="check-row"><input type="checkbox" checked={image.keepAspectRatio!==false} onChange={e=>updateImageAspect(e.target.checked)}/> 縦横比を固定</label><div className="field-row"><label>不透明度</label><input type="range" min="0" max="1" step="0.05" value={image.opacity} onChange={e=>updateImage('opacity',Number(e.target.value))}/></div><label className="check-row"><input type="checkbox" checked={image.grayscale===true} onChange={e=>commitElements({images:images.map(i=>i.id===image.id?{...i,grayscale:e.target.checked||undefined}:i),bubbles})}/> モノクロ化</label><div className="field-row"><label>コントラスト</label><input type="range" aria-label="コントラスト" min="0.5" max="1.8" step="0.05" value={image.contrast??1} onChange={e=>commitElements({images:images.map(i=>i.id===image.id?{...i,contrast:Number(e.target.value)}:i),bubbles})}/></div></section>:null}
-        {selectedPanel&&!bubble&&!image&&<><section className="property-section"><label>コマ</label><button className="delete-button" onClick={()=>{pendingPanelIdRef.current=selectedPanel.id;imageRef.current?.click();}}><ImagePlus size={15}/> このコマに画像を追加</button>{panelNeighbors(topology,selectedPanel.id).map(neighbor=>{const target=panels.find(p=>p.id===neighbor.panelId);return target?<button key={neighbor.edgeId} className="action-button" onClick={()=>mergeWithNeighbor(neighbor.edgeId)}>{panelLabel(target)}と結合</button>:null;})}</section><section className="property-section"><label>色・枠線</label><div className="field-row"><label>背景色</label><span className="style-control"><select aria-label="このコマ内の背景色" value={selectedPanel.fill===undefined?'default':(selectedPanel.fill==='none'||selectedPanel.fill==='tone'||selectedPanel.fill==='#ffffff'||selectedPanel.fill==='#000000'||selectedPanel.fill==='#808080'?selectedPanel.fill:'custom')} onChange={e=>{const value=e.target.value;if(value==='custom')return;updatePanelStyle(selectedPanel.id,{fill:value==='default'?undefined:value});}}><option value="default">ページ共通の設定に従う</option><option value="none">なし（透明）</option><option value="tone">トーン（ドット）</option><option value="#ffffff">白</option><option value="#000000">黒</option><option value="#808080">グレー</option><option value="custom">カスタム</option></select><input type="color" aria-label="このコマ内の背景色（カスタム）" value={panelFill(selectedPanel)==='none'||panelFill(selectedPanel)==='tone'?'#ffffff':panelFill(selectedPanel)} onChange={e=>updatePanelStyle(selectedPanel.id,{fill:e.target.value})}/></span></div><div className="field-row"><label>枠線の色</label><span className="style-control"><input type="color" aria-label="このコマの枠線の色" value={panelFrameColor(selectedPanel)} onChange={e=>updatePanelStyle(selectedPanel.id,{borderColor:e.target.value})}/><button className="mini-button" onClick={()=>updatePanelStyle(selectedPanel.id,{borderColor:undefined})}>既定</button></span></div><div className="field-row"><label>枠線の太さ</label><span className="style-control"><NumberField ariaLabel="このコマの枠線の太さ" min={0} max={50} step={1} value={selectedPanel.borderWidth??panelBorder.width} onCommit={v=>updatePanelStyle(selectedPanel.id,{borderWidth:v})}/><span className="unit">px</span><button className="mini-button" onClick={()=>updatePanelStyle(selectedPanel.id,{borderWidth:undefined})}>既定</button></span></div><div className="field-row"><label>枠線</label><select aria-label="このコマの枠線表示" value={selectedPanel.borderVisible===undefined?'default':selectedPanel.borderVisible?'show':'hide'} onChange={e=>updatePanelStyle(selectedPanel.id,{borderVisible:e.target.value==='default'?undefined:e.target.value==='show'})}><option value="default">ページ共通の設定に従う</option><option value="show">表示</option><option value="hide">なし</option></select></div><button className="action-button" onClick={()=>updatePanelStyle(selectedPanel.id,{fill:undefined,borderColor:undefined,borderWidth:undefined,borderVisible:undefined})}>見た目をページ既定に戻す</button></section><details className="property-section"><summary>コマのレイヤー</summary><div className="panel-layer-list">{[...groupLayerEntries(images,bubbles,selectedPanel.id)].reverse().filter(entry=>entry.kind==='borders'?[...images,...bubbles].some(item=>item.panelId===selectedPanel.id):true).map(entry=>{if(entry.kind==='borders')return <div key="borders" className="layer-row layer-row-borders"><span className="layer-name">コマ枠</span><div className="layer-btns"><button className="layer-btn" onClick={()=>setPanelBorder({...panelBorder,visible:!panelBorder.visible})}>{panelBorder.visible?'非表示':'表示'}</button></div></div>;const item=[...images,...bubbles].find(i=>i.id===entry.id)!;const im=images.find(i=>i.id===entry.id);return <div key={entry.id} className="layer-row" onClick={()=>{setSelected(entry.id);setSelectedPanelId(null);}}><span className="layer-name">{im?.backgroundFixed?'背景：':''}{im?(im.name||'画像'):layerLabel(entry)}{item.locked?'（ロック中）':''}</span><div className="layer-btns"><button className="layer-btn" onClick={e=>{e.stopPropagation();setLayerFlag(entry.id,{hidden:!item.hidden});}}>{item.hidden?'表示':'非表示'}</button><button className="layer-btn" onClick={e=>{e.stopPropagation();setLayerFlag(entry.id,{locked:!item.locked});}}>{item.locked?'解除':'ロック'}</button></div></div>;})}{!images.some(i=>i.panelId===selectedPanel.id)&&<p className="hint">このコマにはまだ画像がありません。画像を追加すると、背景と前素材を重ねられます。</p>}</div><p className="hint">画像はコマの形状でマスクされます。結合すると境界が消えて1つのコマになり、画像は読み順で先のコマへ移ります。</p></details></>}
+      {!preview&&(bubble||image||effect||selectedPanel)&&<aside key={bubble?'bubble':image?'image':effect?'effect':'panel'} className="inspector property-pane"><div className="inspector-head"><strong>{bubble?'吹き出し':image?'画像':effect?EFFECT_LABELS[effect.kind]:panelLabel(selectedPanel!)}</strong><button className="mini-button" aria-label="プロパティを閉じる" onClick={()=>{setSelected(null);setSelectedPanelId(null);}}><X size={14}/></button></div>
+        {bubble?<><section className="property-section"><label>文字</label><textarea value={bubble.text} onChange={e=>updateBubble(fitBubbleForText(bubble,e.target.value))}/><p className="hint">ルビは ｜漢字《かんじ》 の形で書けます（漢字《かんじ》でも可）。</p>{bubbleAdvice&&<div className="dialogue-meter" aria-label="セリフ量の目安"><div className="dialogue-stats"><span>セリフ {bubbleAdvice.characters}字</span><span>{bubble.vertical?'約':'約'}{bubbleAdvice.estimatedLines}{bubble.vertical?'列':'行'}</span>{bubbleAdvice.occupancy!==null&&<span>コマの約{Math.round(bubbleAdvice.occupancy*100)}%</span>}</div><p>{bubbleAdvice.advice}</p></div>}<div className="field-row"><label>弧状変形</label><span className="style-control"><input type="range" aria-label="弧状変形" min="-1" max="1" step="0.05" value={bubble.textArc??0} onChange={e=>updateBubble({textArc:Number(e.target.value)||undefined})}/><span className="range-value">{Math.round((bubble.textArc??0)*100)}%</span></span></div><div className="field-row"><label>文字ごと角度</label><span className="style-control"><input type="range" aria-label="文字ごと角度" min="-45" max="45" step="1" value={bubble.glyphRotation??0} onChange={e=>updateBubble({glyphRotation:Number(e.target.value)||undefined})}/><span className="range-value">{bubble.glyphRotation??0}°</span></span></div><div className="field-row"><label>角度のばらつき</label><span className="style-control"><input type="range" aria-label="角度のばらつき" min="0" max="30" step="1" value={bubble.glyphRotationJitter??0} onChange={e=>updateBubble({glyphRotationJitter:Number(e.target.value)||undefined})}/><span className="range-value">±{bubble.glyphRotationJitter??0}°</span></span></div><div className="format-row"><button type="button" aria-label="太字" title="太字" aria-pressed={bubble.bold===true} className={bubble.bold?'format-btn active':'format-btn'} onClick={()=>updateBubble({bold:!bubble.bold})}><Bold size={15}/></button><button type="button" aria-label="斜体" title="斜体" aria-pressed={bubble.italic===true} className={bubble.italic?'format-btn active':'format-btn'} onClick={()=>updateBubble({italic:!bubble.italic})}><Italic size={15}/></button><button type="button" aria-label="縦書き" title="縦書き" aria-pressed={bubble.vertical} className={bubble.vertical?'format-btn format-btn-text active':'format-btn format-btn-text'} onClick={()=>updateBubble(fitBubbleForText(bubble,bubble.text,{vertical:!bubble.vertical}))}>縦</button><span className="format-sep"/>{([['start',bubble.vertical?'上':'左',AlignLeft],['center','中央',AlignCenter],['end',bubble.vertical?'下':'右',AlignRight]] as const).map(([value,label,Icon])=><button key={value} type="button" aria-label={`文字揃え ${label}`} title={`文字揃え ${label}`} aria-pressed={(bubble.textAlign??'center')===value} className={(bubble.textAlign??'center')===value?'format-btn active':'format-btn'} onClick={()=>updateBubble({textAlign:value})}><span className={bubble.vertical?'align-icon-vertical':undefined}><Icon size={15}/></span></button>)}</div><div className="font-size-row"><label>文字サイズ</label><input type="range" aria-label="文字サイズスライダー" min="10" max="64" step="1" value={Math.min(64,Math.max(10,bubble.fontSize))} onChange={e=>updateBubble(fitBubbleForText(bubble,bubble.text,{fontSize:Number(e.target.value)}))}/><NumberField min={8} max={96} value={bubble.fontSize} onCommit={value=>updateBubble(fitBubbleForText(bubble,bubble.text,{fontSize:value}))}/></div><div className="font-size-chips">{[16,19,22,26,32,40].map(size=><button key={size} type="button" className={bubble.fontSize===size?'font-size-chip selected':'font-size-chip'} aria-label={`文字サイズ ${size}`} aria-pressed={bubble.fontSize===size} onClick={()=>updateBubble(fitBubbleForText(bubble,bubble.text,{fontSize:size}))}>{size}</button>)}</div><FontPicker value={bubble.fontFamily??ANTIQUE_FONT} onChange={value=>updateBubble({fontFamily:value})}/><div className="field-grid"><div className="field-row"><label>行間</label><NumberField min={0.8} max={2.4} step={0.05} value={bubble.lineSpacing??DEFAULT_LINE_SPACING} onCommit={value=>updateBubble(fitBubbleForText(bubble,bubble.text,{lineSpacing:value}))}/></div><div className="field-row"><label>字間</label><NumberField min={-2} max={12} step={1} value={bubble.letterSpacing??0} onCommit={value=>updateBubble(fitBubbleForText(bubble,bubble.text,{letterSpacing:value}))}/></div></div><button className="action-button" onClick={()=>{updateBubble({...fitBubbleForText({...bubble,manualSize:undefined},bubble.text),manualSize:undefined});setNotice('文字量に合わせて吹き出しの大きさを調整しました');}}>文字量に合わせる</button></section><details className="property-section"><summary>位置・サイズ</summary><div className="field-grid"><div className="field-row"><label>X位置</label><NumberField value={Math.round(bubble.x)} onCommit={value=>updateBubble({x:value})}/></div><div className="field-row"><label>Y位置</label><NumberField value={Math.round(bubble.y)} onCommit={value=>updateBubble({y:value})}/></div><div className="field-row"><label>幅</label><NumberField ariaLabel="吹き出しの幅" min={36} max={2000} value={Math.round(bubble.width)} onCommit={value=>updateBubble({width:value,manualSize:true})}/></div><div className="field-row"><label>高さ</label><NumberField ariaLabel="吹き出しの高さ" min={28} max={2000} value={Math.round(bubble.height)} onCommit={value=>updateBubble({height:value,manualSize:true})}/></div></div><div className="button-grid"><button className="action-button" onClick={()=>{const cx=bubble.x+bubble.width/2,cy=bubble.y+bubble.height/2,width=Math.max(36,bubble.width*0.9),height=Math.max(28,bubble.height*0.9);updateBubble({width,height,x:cx-width/2,y:cy-height/2,manualSize:true});}}>10% 小さく</button><button className="action-button" onClick={()=>{const cx=bubble.x+bubble.width/2,cy=bubble.y+bubble.height/2,width=bubble.width*1.1,height=bubble.height*1.1;updateBubble({width,height,x:cx-width/2,y:cy-height/2,manualSize:true});}}>10% 大きく</button></div><p className="hint">ハンドルでも変えられます（Shiftで縦横比固定）。手で決めた大きさは文字を変えても保たれます。</p></details><section className="property-section"><label>形状</label><div className="shape-grid">{([['oval','丸'],['rounded','角丸'],['rect','四角'],['hex','六角'],['tag','タグ'],['cloud','雲形'],['shout','叫び']] as const).map(([kind,label],index)=><button key={kind} aria-label={label} aria-pressed={bubble.kind===kind} className={bubble.kind===kind?'bubble-choice selected':'bubble-choice'} onClick={()=>updateBubble(fitBubbleForText(bubble,bubble.text,{kind}))}><svg className="bubble-preview" viewBox="-2 -4 104 76"><path d={bubbleOutlinePath({id:'preview',x:10,y:7,width:80,height:48,tailX:34,tailY:66,text:'',fontSize:20,vertical:false,kind,wobble:0.8,wobbleSeed:index*1.37+0.6})} fill="#fff" stroke="#17191d" strokeWidth="2.4" strokeLinejoin="round"/><text x="50" y="36" textAnchor="middle" fontSize="14" fontWeight="700" fontFamily="'Kiwi Maru',sans-serif" fill="#17191d">文字</text></svg><span>{label}</span></button>)}</div>{bubble.kind==='cloud'&&<div className="field-row"><label>もくもくの数</label><NumberField ariaLabel="もくもくの数" min={4} max={20} step={1} value={bubble.cloudBumps??9} onCommit={v=>updateBubble({cloudBumps:v})}/></div>}{bubble.kind==='shout'&&shout&&<><div className="field-row"><label>とげ数</label><NumberField ariaLabel="とげ数" min={6} max={32} step={1} value={bubble.shoutSpikes??16} onCommit={v=>updateBubble({shoutSpikes:v})}/></div><div className="field-row"><label>外側（凸）</label><span className="style-control"><input type="range" aria-label="外側（凸）" min="0.6" max="1.5" step="0.01" value={shout.outer} onChange={e=>{const outer=Number(e.target.value);updateBubble({shoutOuter:outer,shoutInner:Math.min(shout.inner,outer-0.05),shoutDepth:undefined});}}/><span className="range-value">{Math.round(shout.outer*100)}%</span></span></div><div className="field-row"><label>内側（凹）</label><span className="style-control"><input type="range" aria-label="内側（凹）" min="0.25" max={Math.max(0.26,shout.outer-0.05)} step="0.01" value={shout.inner} onChange={e=>updateBubble({shoutOuter:shout.outer,shoutInner:Number(e.target.value),shoutDepth:undefined})}/><span className="range-value">{Math.round(shout.inner*100)}%</span></span></div><p className="hint">外側はとげの先端、内側は谷の位置です（吹き出しの大きさに対する割合）。</p></>}<div className="field-row"><label>アール（丸み）</label><span className="style-control"><input type="range" aria-label="アール（丸み）" min="0" max="1" step="0.05" value={bubble.bluntness??DEFAULT_BLUNTNESS} onChange={e=>updateBubble({bluntness:Number(e.target.value)})}/><span className="range-value">{Math.round((bubble.bluntness??DEFAULT_BLUNTNESS)*100)}%</span></span></div><p className="hint">下げるほど卵型の尖りが残り、上げるほど側面が張って丸みが強くなります。</p><div className="field-row"><label>輪郭の揺れ</label><input type="range" aria-label="輪郭の揺れ" min="0" max="1" step="0.05" value={bubble.wobble??0} onChange={e=>updateBubble({wobble:Number(e.target.value)})}/></div><div className="toggle-grid"><label className="check-row"><input type="checkbox" checked={bubble.doubleFrame===true} onChange={e=>updateBubble({doubleFrame:e.target.checked})}/> 二重線</label><label className="check-row"><input type="checkbox" checked={bubble.strokeStyle==='dotted'} onChange={e=>updateBubble({strokeStyle:e.target.checked?'dotted':undefined})}/> 点線（ささやき）</label><label className="check-row"><input type="checkbox" checked={bubble.strokeStyle==='wavy'} onChange={e=>updateBubble({strokeStyle:e.target.checked?'wavy':undefined})}/> 波線（震え声）</label></div></section><section className="property-section"><label>トゲ</label><div className="toggle-grid"><label className="check-row"><input type="checkbox" checked={bubble.tailHidden===true} onChange={e=>updateBubble({tailHidden:e.target.checked})}/> トゲを隠す</label><label className="check-row"><input type="checkbox" checked={bubble.thoughtTail===true} onChange={e=>updateBubble({thoughtTail:e.target.checked})}/> 丸しっぽ</label><label className="check-row"><input type="checkbox" checked={bubble.tailFixed===true} onChange={e=>updateBubble({tailFixed:e.target.checked})}/> トゲ先端を固定</label></div><div className="field-grid"><div className="field-row"><label>トゲ幅</label><NumberField min={8} max={80} value={Math.round(bubble.tailWidth??bubbleTail!.tailWidth)} onCommit={value=>updateBubble({tailWidth:value})}/></div><div className="field-row"><label>トゲ長さ</label><NumberField min={4} max={Math.round(maxTailLength(bubble))} value={Math.round(effectiveTailLength(bubble))} onCommit={value=>{const point=tailPointForLength(bubble,value);updateBubble({tailX:point.x,tailY:point.y,tailLength:undefined});}}/></div></div><div className="field-row"><label>トゲの鈍角さ</label><span className="style-control"><input type="range" aria-label="トゲの鈍角さ" min="0" max="1" step="0.05" value={bubble.tailBluntness??DEFAULT_TAIL_BLUNTNESS} onChange={e=>updateBubble({tailBluntness:Number(e.target.value)})}/><span className="range-value">{Math.round((bubble.tailBluntness??DEFAULT_TAIL_BLUNTNESS)*100)}%</span></span></div><p className="hint">上げるほどつけ根が太くなり、先端の角度が鈍くなります。</p>{!bubble.tailHidden&&!bubble.thoughtTail&&<><div className="field-row"><label>つけ根の位置</label><span className="style-control"><input type="range" aria-label="つけ根の位置" min="-40" max="40" step="1" value={Math.round((bubble.tailBaseAngle??0)*180/Math.PI)} onChange={e=>updateBubble({tailBaseAngle:Number(e.target.value)*Math.PI/180})}/><span className="range-value">{Math.round((bubble.tailBaseAngle??0)*180/Math.PI)}°</span><button className="mini-button" aria-label="つけ根を中央に戻す" title="つけ根を中央に戻す" onClick={()=>updateBubble({tailBaseAngle:undefined})}>中央</button></span></div></>}{(bubble.extraTails??[]).map((_tail,index)=><div className="field-row" key={index}><label>{'トゲ'+(index+2)}</label><button className="action-button" onClick={()=>updateBubble({extraTails:(bubble.extraTails??[]).filter((_,i)=>i!==index)})}>削除</button></div>)}<button className="action-button" disabled={(bubble.extraTails??[]).length>=3} onClick={addBubbleTail}>トゲを追加</button><p className="hint">青い先端＝向きと長さ、白い輪＝つけ根の位置。トゲは吹き出しの大きさに合わせて伸びすぎない長さで止まります。つけ根を横にずらすと、向きはそのままで付け根だけ寄せられます。</p></section><section className="property-section"><label>色</label><div className="shape-options"><button onClick={()=>updateBubble({fill:'#ffffff',fillOpacity:0.9,strokeColor:'#17191d',strokeWidth:2,textColor:'#111111'})}>通常</button><button onClick={()=>updateBubble({fill:'#111111',fillOpacity:1,strokeColor:'#111111',strokeWidth:2,textColor:'#ffffff'})}>黒フキ</button><button onClick={()=>updateBubble({kind:'rect',fill:'#ffffff',fillOpacity:0.9,strokeColor:'#17191d',strokeWidth:2,textColor:'#111111',tailHidden:true})}>ナレーション</button><button onClick={()=>updateBubble({fill:'none',strokeWidth:0,tailHidden:true,textColor:'#111111',textStrokeColor:'#ffffff',textStrokeWidth:Math.max(6,Math.round(bubble.fontSize*0.34))})}>枠なし</button></div><div className="field-row"><label>中の色</label><span className="style-control"><select aria-label="吹き出しの中の色" value={bubble.fill===undefined||bubble.fill==='#ffffff'?'#ffffff':bubble.fill==='#111111'||bubble.fill==='#000000'?'#111111':bubble.fill==='none'?'none':'custom'} onChange={e=>{if(e.target.value!=='custom')updateBubble({fill:e.target.value});}}><option value="#ffffff">白</option><option value="#111111">黒</option><option value="none">なし（透明）</option><option value="custom">カスタム</option></select><input type="color" aria-label="吹き出しの塗り色" value={bubble.fill&&bubble.fill!=='none'?bubble.fill:'#ffffff'} onChange={e=>updateBubble({fill:e.target.value})}/></span></div><div className="field-row"><label>中の透かし</label><span className="style-control"><input type="range" aria-label="吹き出しの中の不透明度" min="0.3" max="1" step="0.05" value={bubble.fillOpacity??1} onChange={e=>updateBubble({fillOpacity:Number(e.target.value)})}/><span className="range-value">{Math.round((bubble.fillOpacity??1)*100)}%</span></span></div><div className="field-row"><label>枠線の色</label><input type="color" aria-label="吹き出しの枠線の色" value={bubble.strokeColor??'#17191d'} onChange={e=>updateBubble({strokeColor:e.target.value})}/></div><div className="field-row"><label>枠線の太さ</label><select aria-label="吹き出しの枠線の太さ" value={bubble.strokeWidth??3} onChange={e=>updateBubble({strokeWidth:Number(e.target.value)})}>{[0,2,3,5,8,12].map(w=><option key={w} value={w}>{w+'px'}</option>)}</select></div><div className="field-row"><label>文字色</label><input type="color" aria-label="文字色" value={bubble.textColor??'#111111'} onChange={e=>updateBubble({textColor:e.target.value})}/></div></section><details className="property-section"><summary>詳細</summary><span className="property-sublabel">トゲの形</span><div className="field-row"><label>トゲの曲がり</label><input type="range" min="-1" max="1" step="0.1" value={bubble.tailCurve??0} onChange={e=>updateBubble({tailCurve:Number(e.target.value)})}/></div><span className="property-sublabel">文字のフチ</span><div className="field-row"><label>文字のフチ</label><span className="style-control"><input type="range" aria-label="文字のフチの太さ" min="0" max="24" step="0.5" value={bubble.textStrokeWidth??0} onChange={e=>updateBubble({textStrokeWidth:Number(e.target.value)})}/><input type="color" aria-label="文字のフチ色" value={bubble.textStrokeColor??'#ffffff'} onChange={e=>updateBubble({textStrokeColor:e.target.value})}/></span></div><div className="field-row"><label>二重フチ（外側）</label><span className="style-control"><input type="range" aria-label="二重フチの太さ" min="0" max="16" step="0.5" value={bubble.textStroke2Width??0} onChange={e=>updateBubble({textStroke2Width:Number(e.target.value)})}/><input type="color" aria-label="二重フチの色" value={bubble.textStroke2Color??'#111111'} onChange={e=>updateBubble({textStroke2Color:e.target.value})}/></span></div><p className="hint">文字のフチは太さ0でなし。二重フチは外側にもう1色重ねます（白フチ＋黒フチなど）。</p><span className="property-sublabel">文字の位置</span><div className="field-grid"><div className="field-row"><label>文字X</label><NumberField min={-400} max={400} step={1} value={bubble.textOffsetX??0} onCommit={v=>updateBubble({textOffsetX:v})}/></div><div className="field-row"><label>文字Y</label><NumberField min={-400} max={400} step={1} value={bubble.textOffsetY??0} onCommit={v=>updateBubble({textOffsetY:v})}/></div></div><div className="toggle-grid"><label className="check-row"><input type="checkbox" checked={bubble.clipToPanel===true} disabled={!bubble.panelId} onChange={e=>updateBubble({clipToPanel:e.target.checked})}/> コマで切る</label></div></details></>:image?<section className="property-section"><label>位置・サイズ</label><div className="file-name">{image.name}</div><div className="field-grid">{(['x','y','width','height','rotation'] as const).map(k=><div className="field-row" key={k}><label>{{x:'X位置',y:'Y位置',width:'幅',height:'高さ',rotation:'回転'}[k]}</label><NumberField min={k==='width'||k==='height'?1:undefined} value={Math.round(image[k])} onCommit={value=>updateImage(k,value)}/></div>)}</div><div className="button-grid"><button className="action-button" onClick={()=>updateImage('width',Math.max(1,Math.round(image.width*0.9)))}>10% 小さく</button><button className="action-button" onClick={()=>updateImage('width',Math.round(image.width*1.1))}>10% 大きく</button></div><p className="hint">選択中の画像の四隅のハンドルをドラッグしても変えられます。</p><label className="check-row"><input type="checkbox" checked={image.keepAspectRatio!==false} onChange={e=>updateImageAspect(e.target.checked)}/> 縦横比を固定</label><div className="field-row"><label>不透明度</label><input type="range" min="0" max="1" step="0.05" value={image.opacity} onChange={e=>updateImage('opacity',Number(e.target.value))}/></div><label className="check-row"><input type="checkbox" checked={image.grayscale===true} onChange={e=>commitElements({images:images.map(i=>i.id===image.id?{...i,grayscale:e.target.checked||undefined}:i),bubbles})}/> モノクロ化</label><div className="field-row"><label>コントラスト</label><input type="range" aria-label="コントラスト" min="0.5" max="1.8" step="0.05" value={image.contrast??1} onChange={e=>commitElements({images:images.map(i=>i.id===image.id?{...i,contrast:Number(e.target.value)}:i),bubbles})}/></div></section>:null}
+        {selectedPanel&&!bubble&&!image&&!effect&&<><section className="property-section"><label>コマ</label><button className="delete-button" onClick={()=>{pendingPanelIdRef.current=selectedPanel.id;imageRef.current?.click();}}><ImagePlus size={15}/> このコマに画像を追加</button>{panelNeighbors(topology,selectedPanel.id).map(neighbor=>{const target=panels.find(p=>p.id===neighbor.panelId);return target?<button key={neighbor.edgeId} className="action-button" onClick={()=>mergeWithNeighbor(neighbor.edgeId)}>{panelLabel(target)}と結合</button>:null;})}</section><section className="property-section dialogue-allocation"><label>セリフ量とコマ配分</label>{selectedPanelLoad&&<><div className="dialogue-stats"><span>セリフ {selectedPanelLoad.characters}字</span><span>吹き出し {selectedPanelLoad.bubbleCount}</span><span>占有 約{Math.round(selectedPanelLoad.occupancy*100)}%</span>{selectedPanelLoad.faceZoneCoverage>0.02&&<span>顔まわり 約{Math.round(selectedPanelLoad.faceZoneCoverage*100)}%</span>}</div>{selectedAllocation?<><div className="allocation-row"><span>ページ配分</span><strong>{Math.round(selectedAllocation.currentShare*100)}% → {Math.round(selectedAllocation.suggestedShare*100)}%</strong><span>{selectedAllocation.action==='expand'?'広げる候補':selectedAllocation.action==='shrink'?'絞れる候補':'今の配分でよい'}</span></div><div className="allocation-bar" aria-hidden="true"><span style={{width:`${Math.min(100,selectedAllocation.currentShare*100)}%`}}/><i style={{left:`${Math.min(100,selectedAllocation.suggestedShare*100)}%`}}/></div><p className="hint">{selectedAllocation.advice} 配分案はセリフ量からの目安です。境界をドラッグして合わせてください。</p>{allocationSuggestions.length>1&&<details className="allocation-details"><summary>ページ全体の配分案</summary>{allocationSuggestions.map(item=>{const panel=panelReadingOrder.find(p=>p.id===item.panelId);return panel?<div key={item.panelId} className={`allocation-row ${item.panelId===selectedPanel.id?'selected':''}`}><span>{panelLabel(panel)}</span><strong>{Math.round(item.currentShare*100)}% → {Math.round(item.suggestedShare*100)}%</strong><span>{item.characters}字</span></div>:null;})}</details>}</>:<p className="hint">タイトル帯はセリフ配分の対象外です。高さはタイトルの見え方で決めてください。</p>}<button className="action-button" disabled={!selectedPanelMovableBubbles} onClick={()=>repositionPanelBubbles(selectedPanel)}>吹き出しを角へ寄せ直す</button><p className="hint">顔検出ではなく、コマ中央上寄りを避ける配置です。ロック中と枠なし文字は動かしません。</p></>}</section><section className="property-section"><label>色・枠線</label><div className="field-row"><label>背景色</label><span className="style-control"><select aria-label="このコマ内の背景色" value={selectedPanel.fill===undefined?'default':(selectedPanel.fill==='none'||selectedPanel.fill?.startsWith('tone')||selectedPanel.fill==='#ffffff'||selectedPanel.fill==='#000000'||selectedPanel.fill==='#808080'?selectedPanel.fill:'custom')} onChange={e=>{const value=e.target.value;if(value==='custom')return;updatePanelStyle(selectedPanel.id,{fill:value==='default'?undefined:value});}}><option value="default">ページ共通の設定に従う</option><option value="none">なし（透明）</option><option value="tone-light">トーン（薄い）</option><option value="tone">トーン（標準）</option><option value="tone-dark">トーン（濃い）</option><option value="#ffffff">白</option><option value="#000000">黒</option><option value="#808080">グレー</option><option value="custom">カスタム</option></select><input type="color" aria-label="このコマ内の背景色（カスタム）" value={panelFill(selectedPanel)==='none'||panelFill(selectedPanel).startsWith('tone')?'#ffffff':panelFill(selectedPanel)} onChange={e=>updatePanelStyle(selectedPanel.id,{fill:e.target.value})}/></span></div><div className="field-row"><label>枠線の色</label><span className="style-control"><input type="color" aria-label="このコマの枠線の色" value={panelFrameColor(selectedPanel)} onChange={e=>updatePanelStyle(selectedPanel.id,{borderColor:e.target.value})}/><button className="mini-button" onClick={()=>updatePanelStyle(selectedPanel.id,{borderColor:undefined})}>既定</button></span></div><div className="field-row"><label>枠線の太さ</label><span className="style-control"><NumberField ariaLabel="このコマの枠線の太さ" min={0} max={50} step={1} value={selectedPanel.borderWidth??panelBorder.width} onCommit={v=>updatePanelStyle(selectedPanel.id,{borderWidth:v})}/><span className="unit">px</span><button className="mini-button" onClick={()=>updatePanelStyle(selectedPanel.id,{borderWidth:undefined})}>既定</button></span></div><div className="field-row"><label>枠線</label><select aria-label="このコマの枠線表示" value={selectedPanel.borderVisible===undefined?'default':selectedPanel.borderVisible?'show':'hide'} onChange={e=>updatePanelStyle(selectedPanel.id,{borderVisible:e.target.value==='default'?undefined:e.target.value==='show'})}><option value="default">ページ共通の設定に従う</option><option value="show">表示</option><option value="hide">なし</option></select></div><div className="field-row"><label>枠線の種類</label><select aria-label="このコマの枠線の種類" value={selectedPanel.borderStyle??'default'} onChange={e=>updatePanelStyle(selectedPanel.id,{borderStyle:e.target.value==='default'?undefined:e.target.value as Panel['borderStyle']})}><option value="default">ページ共通の設定に従う</option><option value="solid">実線</option><option value="dashed">破線</option><option value="double">二重線</option><option value="rounded">角丸</option></select></div><button className="action-button" onClick={()=>applyPanelStyleToAll(selectedPanel)}>このコマの見た目を全コマに適用</button><button className="action-button" onClick={()=>updatePanelStyle(selectedPanel.id,{fill:undefined,borderColor:undefined,borderWidth:undefined,borderVisible:undefined,borderStyle:undefined})}>見た目をページ既定に戻す</button></section><details className="property-section"><summary>コマのレイヤー</summary><div className="panel-layer-list">{[...groupLayerEntries(images,bubbles,selectedPanel.id)].reverse().filter(entry=>entry.kind==='borders'?[...images,...bubbles].some(item=>item.panelId===selectedPanel.id):true).map(entry=>{if(entry.kind==='borders')return <div key="borders" className="layer-row layer-row-borders"><span className="layer-type layer-type-borders">枠</span><span className="layer-name">コマ枠</span><div className="layer-btns"><button className="layer-btn" onClick={()=>setPanelBorder({...panelBorder,visible:!panelBorder.visible})}>{panelBorder.visible?'非表示':'表示'}</button></div></div>;const item=[...images,...bubbles].find(i=>i.id===entry.id)!;const im=images.find(i=>i.id===entry.id);return <div key={entry.id} className="layer-row" onClick={()=>{setSelected(entry.id);setSelectedPanelId(null);}}><span className="layer-name">{im?.backgroundFixed?'背景：':''}{im?(im.name||'画像'):layerLabel(entry)}{item.locked?'（ロック中）':''}</span><div className="layer-btns"><button className="layer-btn" onClick={e=>{e.stopPropagation();setLayerFlag(entry.id,{hidden:!item.hidden});}}>{item.hidden?'表示':'非表示'}</button><button className="layer-btn" onClick={e=>{e.stopPropagation();setLayerFlag(entry.id,{locked:!item.locked});}}>{item.locked?'解除':'ロック'}</button></div></div>;})}{!images.some(i=>i.panelId===selectedPanel.id)&&<p className="hint">このコマにはまだ画像がありません。画像を追加すると、背景と前素材を重ねられます。</p>}</div><p className="hint">画像はコマの形状でマスクされます。結合すると境界が消えて1つのコマになり、画像は読み順で先のコマへ移ります。</p></details></>}
         {image&&<><section className="property-section"><label>配置</label><div className="button-grid"><button className="action-button" onClick={()=>fitImage('cover')} disabled={!image.panelId}>コマに合わせる</button><button className="action-button" onClick={()=>fitImage('contain')} disabled={!image.panelId}>コマ内に収める</button></div>{image.panelId&&!image.backgroundFixed&&<><span className="property-sublabel">コマ内配置</span><div className="button-grid button-grid-3"><button className="action-button" onClick={()=>alignPanelImage('left')}>左に配置</button><button className="action-button" onClick={()=>alignPanelImage('center')}>中央に配置</button><button className="action-button" onClick={()=>alignPanelImage('right')}>右に配置</button></div></>}<span className="property-sublabel">所属コマ</span><select value={image.panelId??''} onChange={e=>updateImagePanel(e.target.value)}><option value="">コマ外（マスクなし）</option>{panelReadingOrder.map(p=><option key={p.id} value={p.id}>{panelLabel(p)}</option>)}</select>{!image.panelId&&<><span className="property-sublabel">コマ外配置</span><div className="button-grid button-grid-3"><button className="action-button" onClick={()=>alignSelectedSprite('left')}>左に配置</button><button className="action-button" onClick={()=>alignSelectedSprite('center')}>中央に配置</button><button className="action-button" onClick={()=>alignSelectedSprite('right')}>右に配置</button></div></>}</section><details className="property-section"><summary>画像の操作</summary><div className="button-grid"><button className="action-button" onClick={()=>{replaceModeRef.current='frame';replaceRef.current?.click();}}>画像を差し替え</button><button className="action-button" onClick={()=>{replaceModeRef.current='keepRect';replaceRef.current?.click();}}>位置・サイズ保持で差し替え</button><button className="action-button" onClick={toggleImageFlip}>左右反転{image.flipX?'（反転中）':''}</button><button className="action-button" onClick={duplicateImagePlacement}><ImagePlus size={15}/> 別コマにも配置</button>{image.panelId&&<button className="action-button" onClick={toggleBackgroundFixed}>{image.backgroundFixed?'背景固定を解除':'コマ背景として固定'}</button>}</div><p className="hint">コマを選ぶと、元画像を変更せずに表示範囲だけをクリッピングします。コマ外の画像はドラッグ時に下辺と左・中央・右へ吸着します。画像に覆われたコマはAlt+クリックで選択できます。</p></details></>}
-        {(bubble||image)&&<div className="property-bottom"><button className="delete-button" onClick={remove}><Trash2 size={15}/> 選択要素を削除</button></div>}
+        {effect&&<section className="property-section"><label>{EFFECT_LABELS[effect.kind]}</label>
+          <div className="field-row"><label>本数</label><span className="style-control"><input type="range" aria-label="効果線の本数" min="8" max="200" step="2" value={effect.density??60} onChange={e=>updateEffect({density:Number(e.target.value)})}/><span className="range-value">{effect.density??60}</span></span></div>
+          {effect.kind==='concentration'?<div className="field-row"><label>中心の空き</label><span className="style-control"><input type="range" aria-label="中心の空き" min="0.05" max="0.85" step="0.01" value={effect.innerRadius??0.32} onChange={e=>updateEffect({innerRadius:Number(e.target.value)})}/><span className="range-value">{Math.round((effect.innerRadius??0.32)*100)}%</span></span></div>
+          :<div className="field-row"><label>角度</label><span className="style-control"><input type="range" aria-label="流線の角度" min="-90" max="90" step="1" value={effect.angle??0} onChange={e=>updateEffect({angle:Number(e.target.value)})}/><span className="range-value">{effect.angle??0}°</span></span></div>}
+          <div className="field-row"><label>線の太さ</label><span className="style-control"><input type="range" aria-label="効果線の太さ" min="0.5" max="8" step="0.5" value={effect.lineWidth??2} onChange={e=>updateEffect({lineWidth:Number(e.target.value)})}/><span className="range-value">{effect.lineWidth??2}</span></span></div>
+          <div className="field-row"><label>色</label><input type="color" aria-label="効果線の色" value={effect.color??'#111111'} onChange={e=>updateEffect({color:e.target.value})}/></div>
+          <div className="field-row"><label>不透明度</label><input type="range" aria-label="効果線の不透明度" min="0.1" max="1" step="0.05" value={effect.opacity??1} onChange={e=>updateEffect({opacity:Number(e.target.value)})}/></div>
+          <button className="action-button" onClick={()=>updateEffect({seed:Math.random()})}>線の並びを変える</button>
+          <p className="hint">ドラッグで移動、四隅のハンドルで範囲を変えられます。コマに属する効果線はコマの形で切り取られます。</p>
+        </section>}
+        {(bubble||image||effect)&&<div className="property-bottom"><button className="delete-button" onClick={remove}><Trash2 size={15}/> 選択要素を削除</button></div>}
       </aside>}
     </div>
-    <input ref={projectRef} type="file" accept="application/json,.json" hidden onChange={e=>{const f=e.target.files?.[0];if(f)load(f);e.currentTarget.value='';}}/><input ref={imageRef} type="file" accept="image/*" multiple hidden onChange={e=>{if(e.target.files?.length)void addImageFiles(e.target.files,pendingPanelIdRef.current);e.currentTarget.value='';}}/><input ref={folderRef} type="file" accept="image/*" multiple hidden {...({webkitdirectory:''} as Record<string,string>)} onChange={e=>{if(e.target.files?.length)void addAssetsOnly(e.target.files);e.currentTarget.value='';}}/><input ref={replaceRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];if(f)void replaceSelectedImage(f);e.currentTarget.value='';}}/>
+    <input ref={projectRef} type="file" accept="application/json,.json" hidden onChange={e=>{const f=e.target.files?.[0];if(f)load(f);e.currentTarget.value='';}}/><input ref={imageRef} type="file" accept="image/*" multiple hidden onChange={e=>{if(e.target.files?.length)void addImageFiles(e.target.files,pendingPanelIdRef.current);e.currentTarget.value='';}}/><input ref={assetFilesRef} type="file" accept="image/*" multiple hidden onChange={e=>{if(e.target.files?.length)void addAssetsOnly(e.target.files);e.currentTarget.value='';}}/><input ref={folderRef} type="file" accept="image/*" multiple hidden {...({webkitdirectory:''} as Record<string,string>)} onChange={e=>{if(e.target.files?.length)void addAssetsOnly(e.target.files);e.currentTarget.value='';}}/><input ref={replaceRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];if(f)void replaceSelectedImage(f);e.currentTarget.value='';}}/>
   </div>;
 }
 function Tool({active,icon,label,title,onClick}:{active:boolean;icon:ReactNode;label:string;title?:string;onClick:()=>void}){return <button className={`rail-tool ${active?'active':''}`} title={title} onClick={onClick}>{icon}<span>{label}</span></button>;}

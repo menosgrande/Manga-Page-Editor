@@ -157,3 +157,31 @@ describe('panel presets', () => {
     expect(applied.images[0]).toEqual({ ...original, panelId: null });
   });
 });
+
+describe('title-band preset and emphasis ratios', () => {
+  it('タイトル＋2×2 reserves a frameless title strip over four even panels', () => {
+    counter = 0;
+    const preset = PANEL_PRESETS.find((p) => p.name === 'タイトル＋2×2')!;
+    const panels = presetPanels(preset, size, createId);
+    expect(panels).toHaveLength(5);
+    const [title, ...rest] = panels;
+    expect(title.borderVisible).toBe(false);
+    expect(panelBounds(title.points).height).toBeCloseTo(size.height * 0.13, 5);
+    const areas = rest.map((panel) => {
+      const b = panelBounds(panel.points);
+      return b.width * b.height;
+    });
+    expect(Math.max(...areas) / Math.min(...areas)).toBeCloseTo(1, 5);
+    const topology = buildPanelTopology(panels, size).topology;
+    expect(validatePanelTopology(topology, { requireFullPageCoverage: true })).toEqual([]);
+  });
+
+  it('emphasis presets give the large panel about 1.4x, not 1.6x+', () => {
+    counter = 0;
+    const preset = PANEL_PRESETS.find((p) => p.name === '上大・下小')!;
+    const panels = presetPanels(preset, size, createId);
+    const heights = panels.map((panel) => panelBounds(panel.points).height);
+    expect(Math.max(...heights) / Math.min(...heights)).toBeLessThan(1.45);
+    expect(Math.max(...heights) / Math.min(...heights)).toBeGreaterThan(1.25);
+  });
+});

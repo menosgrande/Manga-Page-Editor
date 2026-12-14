@@ -75,7 +75,7 @@ describe('ui navigation flow', () => {
     const railButtons = [...el.querySelectorAll('.left-rail button')].map(
       (b) => b.getAttribute('aria-label') ?? b.textContent?.trim(),
     );
-    expect(railButtons.slice(0, 3)).toEqual(['タブ レイヤー', 'タブ コマ割り', 'タブ ページ']);
+    expect(railButtons.slice(0, 4)).toEqual(['タブ レイヤー', 'タブ 素材', 'タブ コマ割り', 'タブ ページ']);
     // Layers is the home tab: panel open, image-add entry inside it.
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('レイヤー');
     expect(el.querySelector('.layer-add')).toBeTruthy();
@@ -139,7 +139,7 @@ describe('ui navigation flow', () => {
   it('chooses the export size in the save-time PNG menu', async () => {
     const el = await renderApp();
     expect(el.querySelector('.export-menu')).toBeNull();
-    await click(buttonByLabel(el, 'PNG出力'));
+    await click(buttonByLabel(el, '出力設定'));
     const menu = el.querySelector('.export-menu');
     expect(menu).toBeTruthy();
     expect(menu?.textContent).toContain('1600×2262px');
