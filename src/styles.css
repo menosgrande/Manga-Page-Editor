@@ -705,3 +705,16 @@ details.property-section[open]>summary{margin-bottom:4px}
 
 :focus-visible{outline:2px solid #7fb2e5;outline-offset:2px}
 .layer-row:focus-visible{outline:2px solid #7fb2e5;outline-offset:-2px}
+
+/* Staged guide + quiet panel numbers (2026-12-14 usability) */
+.stage-guide{position:absolute;left:14px;top:52px;z-index:55;display:flex;align-items:center;gap:10px;background:rgba(20,20,24,.88);color:#eee;padding:8px 12px;border-radius:10px;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.stage-guide ol{display:flex;gap:12px;list-style:none;margin:0;padding:0}
+.stage-guide li{display:flex;align-items:center;gap:5px;color:#8b93a3}
+.stage-guide li.current{color:#fff;font-weight:700}
+.stage-guide li.done{color:#7fc98f}
+.stage-guide-num{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;border:1px solid currentColor;font-size:10px}
+.stage-guide li.done .stage-guide-num{background:#2e5b3a;border-color:#2e5b3a;color:#dff3e4}
+.stage-guide button{cursor:pointer;border:1px solid #4a5264;background:#2b303c;color:#fff;border-radius:7px;padding:5px 10px;font:inherit}
+.stage-guide .stage-guide-close{border:0;background:none;color:#9aa3b2;padding:2px 4px}
+.panel-number{opacity:.4}
+.page-wrap{outline:1px solid rgba(0,0,0,.55)}

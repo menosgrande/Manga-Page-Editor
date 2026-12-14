@@ -162,6 +162,39 @@ export function placeBubbleInPanel(
 }
 
 /**
+ * Initial position for a fresh bubble added from the panel action:
+ * near the panel center, where the user is looking, so typing can
+ * start immediately and the bubble is dragged to its final corner
+ * afterwards. Successive bubbles cascade a little so they do not
+ * stack exactly on top of each other. (The corner placement above
+ * remains the explicit re-seat repair, not the starting point.)
+ */
+export function centerBubbleInPanel(
+  bubble: Bubble,
+  bounds: PanelBounds,
+  existingCount = 0,
+  inset = PANEL_EDGE_INSET,
+): Bubble {
+  const step = existingCount % 4;
+  const cx = bounds.left + bounds.width / 2 + step * 28;
+  const cy = bounds.top + bounds.height / 2 + step * 20;
+  const clamp = (value: number, min: number, max: number) =>
+    Math.max(min, Math.min(value, Math.max(min, max)));
+  const x = clamp(cx - bubble.width / 2, bounds.left + inset, bounds.right - bubble.width - inset);
+  const y = clamp(cy - bubble.height / 2, bounds.top + inset, bounds.bottom - bubble.height - inset);
+  const dx = x - bubble.x;
+  const dy = y - bubble.y;
+  return {
+    ...bubble,
+    x,
+    y,
+    tailX: bubble.tailX + dx,
+    tailY: bubble.tailY + dy,
+    extraTails: bubble.extraTails?.map((tail) => ({ ...tail, x: tail.x + dx, y: tail.y + dy })),
+  };
+}
+
+/**
  * Re-seat a panel's framed bubbles in reading-order corners. This is
  * an explicit repair action, not an automatic rearrangement: locked
  * bubbles stay where they are and act as obstacles, frameless text is

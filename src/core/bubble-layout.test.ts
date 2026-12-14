@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   anchoredBubblePosition,
+  centerBubbleInPanel,
   bubbleFaceZoneCoverage,
   placeBubbleInPanel,
   repositionBubblesInPanel,
@@ -127,5 +128,26 @@ describe('anchoredBubblePosition', () => {
     expect(grown.y).toBeGreaterThanOrEqual(bounds.top);
     expect(grown.x + 390).toBeLessThanOrEqual(bounds.right);
     expect(grown.y + 290).toBeLessThanOrEqual(bounds.bottom);
+  });
+});
+
+describe('centerBubbleInPanel', () => {
+  it('centers a fresh bubble in the panel and carries the tail along', () => {
+    const placed = centerBubbleInPanel(bubble(), bounds, 0);
+    expect(placed.x + placed.width / 2).toBe(200);
+    expect(placed.y + placed.height / 2).toBe(150);
+    expect(placed.tailX - placed.x).toBe(200 - 150);
+    expect(placed.tailY - placed.y).toBe(280 - 100);
+  });
+  it('cascades successive bubbles instead of stacking them', () => {
+    const first = centerBubbleInPanel(bubble(), bounds, 0);
+    const second = centerBubbleInPanel(bubble({ id: 'b2' }), bounds, 1);
+    expect(second.x).toBeGreaterThan(first.x);
+    expect(second.y).toBeGreaterThan(first.y);
+  });
+  it('clamps a bubble larger than the panel inside the frame', () => {
+    const placed = centerBubbleInPanel(bubble({ width: 500, height: 400 }), bounds, 0);
+    expect(placed.x).toBe(bounds.left + 8);
+    expect(placed.y).toBe(bounds.top + 8);
   });
 });

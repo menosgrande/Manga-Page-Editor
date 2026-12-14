@@ -172,10 +172,11 @@ describe('inspector density', () => {
     const el = await renderApp();
     await selectBubble(el);
     const labels = [...el.querySelectorAll('.inspector .property-section > label')].map((node) => node.textContent);
-    expect(labels).toEqual(['文字', '形状', 'トゲ', '色']);
-    // Position/size folds away too; format controls sit in one toolbar row.
+    expect(labels).toEqual(['文字', '形状', 'トゲ', 'サイズ', '色']);
+    // Shape/tail/size stay open up front; the font list and the
+    // detail controls fold away by default.
     const summaries = [...el.querySelectorAll('.inspector details.property-section > summary')].map((node) => node.textContent);
-    expect(summaries).toEqual(['位置・サイズ', '詳細']);
+    expect(summaries).toEqual(['フォント', '詳細']);
     expect(el.querySelector('button[aria-label="太字"]')).toBeTruthy();
     expect(el.querySelector('button[aria-label="斜体"]')).toBeTruthy();
     expect(el.querySelector('button[aria-label="文字揃え 中央"]')).toBeTruthy();

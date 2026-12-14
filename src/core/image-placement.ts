@@ -378,6 +378,26 @@ export function groundedPlacement(aspect: number, bounds: Bounds): Placement {
   };
 }
 
+/**
+ * The one target rule for every image entry point (material-library
+ * click, file picker, paste, drag & drop, the panel "add image"
+ * buttons): an explicitly pointed-at panel wins (the panel under the
+ * drop point, the panel whose button was pressed), otherwise the
+ * selected panel, otherwise the page itself (null). There is no
+ * first-empty-panel fallback: the same action must land in the same
+ * place no matter which entry point was used, and an unselected state
+ * means a page placement, never a guess at some other panel.
+ */
+export function resolveImagePlacementTarget(
+  explicitPanelId: string | null | undefined,
+  selectedPanelId: string | null | undefined,
+  panelIds: readonly string[],
+): string | null {
+  if (explicitPanelId && panelIds.includes(explicitPanelId)) return explicitPanelId;
+  if (selectedPanelId && panelIds.includes(selectedPanelId)) return selectedPanelId;
+  return null;
+}
+
 export type AssetPlacementKind = 'cover' | 'front' | 'background' | 'loose';
 export type AssetPlacement = Placement & {
   kind: AssetPlacementKind;

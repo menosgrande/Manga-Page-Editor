@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampPan, containFit, coverFit, coversBounds, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, placementForAsset, pointInPlacement, scaleFromHandle, zoomAtPoint } from './image-placement';
+import { clampPan, containFit, coverFit, coversBounds, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, placementForAsset, pointInPlacement, resolveImagePlacementTarget, scaleFromHandle, zoomAtPoint } from './image-placement';
 import { buildPanelTopology, splitPanelTopology } from './topology';
 import type { Panel } from './types';
 
@@ -216,5 +216,23 @@ describe('placementForAsset (shared initial-fit rule)', () => {
     const withPoint = placementForAsset(opaque, { bounds, panelImageCount: 0, pageSize, dropPoint: { x: 120, y: 80 } });
     const without = placementForAsset(opaque, { bounds, panelImageCount: 0, pageSize });
     expect(withPoint).toEqual(without);
+  });
+});
+
+describe('resolveImagePlacementTarget', () => {
+  const panels = ['p1', 'p2'];
+  it('explicit panel wins over the selected panel', () => {
+    expect(resolveImagePlacementTarget('p2', 'p1', panels)).toBe('p2');
+  });
+  it('selected panel is the target when nothing is explicit', () => {
+    expect(resolveImagePlacementTarget(null, 'p1', panels)).toBe('p1');
+    expect(resolveImagePlacementTarget(undefined, 'p2', panels)).toBe('p2');
+  });
+  it('no selection means page placement, never a first-empty guess', () => {
+    expect(resolveImagePlacementTarget(null, null, panels)).toBeNull();
+  });
+  it('stale ids fall through to the next rule', () => {
+    expect(resolveImagePlacementTarget('gone', 'p1', panels)).toBe('p1');
+    expect(resolveImagePlacementTarget('gone', 'also-gone', panels)).toBeNull();
   });
 });
