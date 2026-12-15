@@ -654,3 +654,126 @@ export function clampTailPoint(bubble: Bubble, point: TailPoint, origin?: TailPo
   if (clamped === distance) return { x: px, y: py };
   return { x: cx + ux * clamped, y: cy + uy * clamped };
 }
+
+/**
+ * Orbit tail drag (クルクル＋境界スナップ): dragging the tail tip
+ * normally only rotates the tail around the outline — the length stays
+ * at its short default so it never stretches by accident. Only when
+ * the pointer is dragged past a boundary outside the bubble does the
+ * state snap (like a Windows window snap) into "extended", where the
+ * length follows the pointer; bringing the pointer back inside snaps
+ * it short again. The extend and retract boundaries differ
+ * (hysteresis) so the state does not flicker near the boundary.
+ */
+export type TailOrbitState = {
+  extended: boolean;
+  /** Length kept while orbiting / returned to on retract. */
+  shortLength: number;
+  /** Last drag direction, kept when the pointer crosses the center. */
+  direction: TailPoint;
+};
+
+/** Length a tail returns to when it snaps back from extended. */
+export const DEFAULT_SHORT_TAIL_LENGTH = 14;
+/** Tails at most this long count as "short" and keep their length. */
+const SHORT_TAIL_MAX = 28;
+
+function tailLengthOf(bubble: Bubble, tailIndex: number): number {
+  if (tailIndex < 0) return effectiveTailLength(bubble);
+  const tail = bubble.extraTails?.[tailIndex];
+  if (!tail) return DEFAULT_SHORT_TAIL_LENGTH;
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const dx = tail.x - (bubble.x + rx);
+  const dy = tail.y - (bubble.y + ry);
+  const distance = Math.hypot(dx, dy);
+  const radius = distance > 1e-4
+    ? ellipseRadiusAt(rx, ry, dx / distance, dy / distance)
+    : Math.min(rx, ry);
+  return clampTailLength(bubble, distance - radius);
+}
+
+/** How far past the short tip the pointer must go to snap extended. */
+export function tailOrbitExtendMargin(bubble: Bubble): number {
+  return Math.max(22, Math.min(40, Math.min(bubble.width, bubble.height) * 0.22));
+}
+
+/** Pointer must come back within this of the short tip to snap short. */
+const TAIL_ORBIT_RETRACT_MARGIN = 6;
+
+export function tailOrbitStateFor(bubble: Bubble, tailIndex = -1): TailOrbitState {
+  const current = tailLengthOf(bubble, tailIndex);
+  // A thought bubble's circle trail is long by design; its current
+  // length is the baseline instead of the wedge short default.
+  const shortLength = bubble.thoughtTail || current <= SHORT_TAIL_MAX
+    ? current
+    : DEFAULT_SHORT_TAIL_LENGTH;
+  const tip = tailIndex < 0
+    ? tailTip(bubble)
+    : tailTip(bubble, bubble.extraTails?.[tailIndex] ?? { x: bubble.tailX, y: bubble.tailY }, false);
+  const dx = tip.x - (bubble.x + bubble.width / 2);
+  const dy = tip.y - (bubble.y + bubble.height / 2);
+  const distance = Math.hypot(dx, dy);
+  return {
+    extended: current > shortLength + 4,
+    shortLength,
+    direction: distance > 1e-4 ? { x: dx / distance, y: dy / distance } : { x: 0, y: 1 },
+  };
+}
+
+export type TailOrbitResult = {
+  point: TailPoint;
+  extended: boolean;
+  /** True on the move where the state snapped extended/short. */
+  snapped: boolean;
+  length: number;
+  direction: TailPoint;
+};
+
+export function orbitTailPoint(bubble: Bubble, pointer: TailPoint, state: TailOrbitState): TailOrbitResult {
+  const rx = Math.max(1, bubble.width / 2);
+  const ry = Math.max(1, bubble.height / 2);
+  const cx = bubble.x + rx;
+  const cy = bubble.y + ry;
+  const dx = pointer.x - cx;
+  const dy = pointer.y - cy;
+  const distance = Math.hypot(dx, dy);
+  // Near the center the angle is meaningless; keep the last direction
+  // instead of letting the tail spin wildly.
+  const direction = distance >= 6
+    ? { x: dx / distance, y: dy / distance }
+    : state.direction;
+  const radius = ellipseRadiusAt(rx, ry, direction.x, direction.y);
+  const beyond = distance - radius;
+  let extended = state.extended;
+  let snapped = false;
+  if (!extended && beyond > state.shortLength + tailOrbitExtendMargin(bubble)) {
+    extended = true;
+    snapped = true;
+  } else if (extended && beyond < state.shortLength + TAIL_ORBIT_RETRACT_MARGIN) {
+    extended = false;
+    snapped = true;
+  }
+  const length = extended
+    ? clampTailLength(bubble, Math.max(state.shortLength, beyond))
+    : state.shortLength;
+  const tipDistance = radius + length;
+  return {
+    point: { x: cx + direction.x * tipDistance, y: cy + direction.y * tipDistance },
+    extended,
+    snapped,
+    length,
+    direction,
+  };
+}
+
+/** Dashed boundary shown while dragging: crossing it snaps extended. */
+export function tailOrbitBoundary(bubble: Bubble, state: TailOrbitState): { cx: number; cy: number; rx: number; ry: number } {
+  const grow = state.shortLength + tailOrbitExtendMargin(bubble);
+  return {
+    cx: bubble.x + bubble.width / 2,
+    cy: bubble.y + bubble.height / 2,
+    rx: Math.max(1, bubble.width / 2) + grow,
+    ry: Math.max(1, bubble.height / 2) + grow,
+  };
+}

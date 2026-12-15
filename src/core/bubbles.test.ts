@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleDoubleFramePath, bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, clampTailPoint, thoughtTailCircles, shoutRadii, maxTailLength, preserveTailLengths, DEFAULT_TAIL_BLUNTNESS, defaultCloudBumps } from './bubbles';
+import { bubbleDoubleFramePath, bubbleOutlinePath, effectiveTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, clampTailPoint, thoughtTailCircles, shoutRadii, maxTailLength, preserveTailLengths, orbitTailPoint, tailOrbitStateFor, tailOrbitExtendMargin, DEFAULT_SHORT_TAIL_LENGTH, DEFAULT_TAIL_BLUNTNESS, defaultCloudBumps } from './bubbles';
 import type { Bubble } from './types';
 
 const bubble: Bubble = {
@@ -363,5 +363,85 @@ describe('trembling voice (wavy outline)', () => {
       return changes;
     };
     expect(signChanges(wavyRadii)).toBeGreaterThan(signChanges(solidRadii) + 20);
+  });
+});
+
+describe('orbit tail drag (クルクル＋境界スナップ)', () => {
+  // Center (210,155), radii 110x55, tail straight down, short length.
+  const short: Bubble = { ...bubble, tailX: 210, tailY: 155 + 55 + 13, tailLength: 13 };
+
+  it('orbits around the outline at the short length without stretching', () => {
+    const state = tailOrbitStateFor(short);
+    expect(state.extended).toBe(false);
+    expect(state.shortLength).toBe(13);
+    // Pointer inside the bubble, to the right: direction only changes.
+    const right = orbitTailPoint(short, { x: 280, y: 155 }, state);
+    expect(right.extended).toBe(false);
+    expect(right.snapped).toBe(false);
+    expect(right.length).toBe(13);
+    expect(right.point.x).toBeCloseTo(210 + 110 + 13);
+    expect(right.point.y).toBeCloseTo(155);
+    // Pointer a little outside the outline still does not stretch.
+    const near = orbitTailPoint(short, { x: 210, y: 155 + 55 + 20 }, state);
+    expect(near.extended).toBe(false);
+    expect(near.length).toBe(13);
+  });
+
+  it('snaps extended past the boundary and short again back inside, with hysteresis', () => {
+    const margin = tailOrbitExtendMargin(short);
+    let state = tailOrbitStateFor(short);
+    const out = orbitTailPoint(short, { x: 210, y: 155 + 55 + 13 + margin + 30 }, state);
+    expect(out.extended).toBe(true);
+    expect(out.snapped).toBe(true);
+    expect(out.length).toBeCloseTo(13 + margin + 30);
+    state = { ...state, extended: out.extended, direction: out.direction };
+    // Between the retract and extend boundaries the state holds.
+    const between = orbitTailPoint(short, { x: 210, y: 155 + 55 + 13 + margin - 4 }, state);
+    expect(between.extended).toBe(true);
+    expect(between.snapped).toBe(false);
+    const back = orbitTailPoint(short, { x: 210, y: 180 }, state);
+    expect(back.extended).toBe(false);
+    expect(back.snapped).toBe(true);
+    expect(back.length).toBe(13);
+  });
+
+  it('caps the extended length at the maximum', () => {
+    const state = tailOrbitStateFor(short);
+    const far = orbitTailPoint(short, { x: 210, y: 900 }, state);
+    expect(far.extended).toBe(true);
+    expect(far.length).toBe(maxTailLength(short));
+  });
+
+  it('starts extended for an already-long tail and retracts to the short default', () => {
+    const long: Bubble = { ...bubble, tailX: 210, tailY: 155 + 55 + 90, tailLength: 90 };
+    const state = tailOrbitStateFor(long);
+    expect(state.extended).toBe(true);
+    expect(state.shortLength).toBe(DEFAULT_SHORT_TAIL_LENGTH);
+    // Orbiting at the same radius keeps the long length.
+    const side = orbitTailPoint(long, { x: 210 + 110 + 90, y: 155 }, state);
+    expect(side.extended).toBe(true);
+    expect(side.length).toBeCloseTo(90);
+    const back = orbitTailPoint(long, { x: 210, y: 170 }, state);
+    expect(back.extended).toBe(false);
+    expect(back.length).toBe(DEFAULT_SHORT_TAIL_LENGTH);
+  });
+
+  it('applies the same orbit to extra tails', () => {
+    const withExtra: Bubble = { ...short, extraTails: [{ x: 210 - 110 - 13, y: 155, baseAngle: 0.2 }] };
+    const state = tailOrbitStateFor(withExtra, 0);
+    expect(state.extended).toBe(false);
+    expect(state.shortLength).toBeCloseTo(13);
+    const up = orbitTailPoint(withExtra, { x: 210, y: 90 }, state);
+    expect(up.length).toBeCloseTo(13);
+    expect(up.point.y).toBeLessThan(155 - 55);
+  });
+
+  it('keeps a thought bubble trail length as its baseline', () => {
+    const thought: Bubble = { ...bubble, kind: 'cloud', thoughtTail: true, tailX: 210, tailY: 155 + 55 + 96, tailLength: 96 };
+    const state = tailOrbitStateFor(thought);
+    expect(state.extended).toBe(false);
+    expect(state.shortLength).toBeGreaterThan(DEFAULT_SHORT_TAIL_LENGTH);
+    const side = orbitTailPoint(thought, { x: 300, y: 155 }, state);
+    expect(side.length).toBeCloseTo(state.shortLength);
   });
 });
