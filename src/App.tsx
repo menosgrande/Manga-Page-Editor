@@ -653,6 +653,16 @@ export default function App() {
   // (drop point / panel button), else the selected panel, else page.
   const resolveTargetPanel = (explicitPanelId?:string|null):Panel|undefined =>
     panels.find(panel=>panel.id===resolveImagePlacementTarget(explicitPanelId,selectedPanelId,panels.map(panel=>panel.id)));
+  // Entry ownership (2026-12-15): an image brought in without a panel
+  // in mind belongs to the first empty panel in reading order, never
+  // loose on the page. Explicit placement (drop on the gutter, the
+  // コマ外配置 buttons) stays available as the deliberate exception.
+  const firstEmptyPanel = ():Panel|undefined => {
+    const occupied=new Set(images.map(i=>i.panelId));
+    return readingOrderPanels(panels).find(panel=>!occupied.has(panel.id));
+  };
+  const resolveEntryPanel = (explicitPanelId?:string|null):Panel|undefined =>
+    resolveTargetPanel(explicitPanelId) ?? firstEmptyPanel();
   const loadImageItem = async (file:File,targetPanel:Panel|undefined,existing:ImageItem[],dropPoint?:Point):Promise<{asset:ImageAsset;item:ImageItem}> => {
     // Files brought in from outside join the material library, so the
     // image stays available (and saved) even if its placement is deleted.
@@ -682,7 +692,18 @@ export default function App() {
     const targetPanel=resolveTargetPanel(targetPanelId);
     try{
       if(imageFiles.length===1){
-        const loaded=await loadImageItem(imageFiles[0],targetPanel,images,dropPoint);
+        // A drop point outside every panel is a deliberate page
+        // placement; without one, fall back to the first empty panel
+        // and keep the file as material when there is none.
+        const entryPanel=targetPanel ?? (dropPoint?undefined:firstEmptyPanel());
+        if(!entryPanel&&!dropPoint){
+          const asset=await loadAsset(imageFiles[0],true);
+          setAssets(current=>[...current,asset]);
+          pendingPanelIdRef.current=null;
+          setNotice(`空きコマがないため「${imageFiles[0].name}」を素材に追加しました（配置していません）`);
+          return;
+        }
+        const loaded=await loadImageItem(imageFiles[0],entryPanel,images,dropPoint);
         setAssets(current=>[...current,loaded.asset]);
         pendingPanelIdRef.current=null;
         commitPlacedImages([loaded.item]);
@@ -1307,13 +1328,16 @@ export default function App() {
   };
   const setLayerFlag=(id:string,patch:{hidden?:boolean;locked?:boolean})=>{commitElements({images:images.map(i=>i.id===id?{...i,...patch}:i),bubbles:bubbles.map(b=>b.id===id?{...b,...patch}:b),effects:effects.map(e=>e.id===id?{...e,...patch}:e)});};
   const placeAsset=(asset:ImageAsset)=>{
-    // Same target rule as file add / paste / drop: the selected panel
-    // if one is selected, otherwise the page. No first-empty guess,
-    // so clicking a material lands exactly like adding the file.
-    const panel=resolveTargetPanel(null);
+    // Same target rule as single file add: the selected panel if one
+    // is selected, otherwise the first empty panel in reading order.
+    // With no empty panel the material stays unplaced instead of
+    // landing loose on the page; dragging onto the gutter remains
+    // the explicit way to place outside a panel.
+    const panel=resolveEntryPanel(null);
+    if(!panel){setNotice(`空きコマがないため「${asset.name}」を配置しませんでした（コマを選ぶとそこへ配置できます）`);return;}
     const item=itemForAsset(asset,panel,images);
     commitPlacedImages([item]);
-    setNotice(panel?`「${asset.name}」をコマに配置しました${item.backgroundFixed?'（背景）':''}`:`「${asset.name}」を配置しました`);
+    setNotice(`「${asset.name}」を${panelLabel(panel)}に配置しました${item.backgroundFixed?'（背景）':''}`);
   };
   const placeAssetAt=(asset:ImageAsset,panel:Panel|undefined,point:Point)=>{
     // Drag placement: the panel under the pointer (or loose on the
@@ -1368,8 +1392,8 @@ export default function App() {
   const pasteElement=(at?:Point)=>{
     const clip=clipboardRef.current;if(!clip){setNotice('コピーされた要素がありません');return;}
     const maxZ=Math.max(0,...images.map((i,index)=>effectiveZ('image',index,i.zIndex)),...bubbles.map((b,index)=>effectiveZ('bubble',index,b.zIndex)),...effects.map((e,index)=>effectiveZ('effect',index,e.zIndex)));
-    if(clip.kind==='effect'){const src=clip.data as EffectItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:EffectItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles,effects:[...effects,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
-    if(clip.kind==='bubble'){const src=clip.data as Bubble;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:Bubble={...src,id:uid(),x:src.x+dx,y:src.y+dy,tailX:src.tailX+dx,tailY:src.tailY+dy,extraTails:(src.extraTails??[]).map(t=>({...t,x:t.x+dx,y:t.y+dy})),groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles:[...bubbles,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
+    if(clip.kind==='effect'){const src=clip.data as EffectItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:EffectItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,panelId:at?(panels.find(panel=>pointInPanel(panel,at))?.id??null):src.panelId,groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles,effects:[...effects,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
+    if(clip.kind==='bubble'){const src=clip.data as Bubble;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:Bubble={...src,id:uid(),x:src.x+dx,y:src.y+dy,tailX:src.tailX+dx,tailY:src.tailY+dy,extraTails:(src.extraTails??[]).map(t=>({...t,x:t.x+dx,y:t.y+dy})),panelId:at?(panels.find(panel=>pointInPanel(panel,at))?.id??null):src.panelId,groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles:[...bubbles,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
     const src=clip.data as ImageItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:ImageItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,groupId:undefined,zIndex:maxZ+1};commitElements({images:[...images,copy],bubbles});setSelected(copy.id);setSelectedPanelId(null);
   };
   const createBubbleAt=(p:Point,isText:boolean)=>{
@@ -1628,7 +1652,7 @@ export default function App() {
         </section><div className="page-tab-options"><label className="check-row"><input type="checkbox" checked={currentPage.page.pageNumber===true} onChange={e=>{const v=e.target.checked;setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,pageNumber:v||undefined}})));setHasUserEdited(true);}}/> ページ番号（ノンブル）</label><label className="check-row"><input type="checkbox" checked={showGuides} onChange={e=>setShowGuides(e.target.checked)}/> 印刷ガイド（裁ち落とし・安全領域）</label><div className="field-row"><label>塗り足し幅</label><span className="style-control"><input type="number" aria-label="塗り足し幅" min="0" max="200" step="1" value={printSettings.bleed} onChange={e=>{const bleed=Math.max(0,Math.min(200,Number(e.target.value)||0));setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,print:{bleed,safe:pg.page.print?.safe??26}}})));setHasUserEdited(true);}}/><span className="range-value">px</span></span></div><div className="field-row"><label>安全領域幅</label><span className="style-control"><input type="number" aria-label="安全領域幅" min="0" max="400" step="1" value={printSettings.safe} onChange={e=>{const safe=Math.max(0,Math.min(400,Number(e.target.value)||0));setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,print:{bleed:pg.page.print?.bleed??12,safe}}})));setHasUserEdited(true);}}/><span className="range-value">px</span></span></div><p className="hint">ページ寸法は塗り足し込みです。赤い線が仕上がり（裁ち落とし位置）、青い線の内側が安全領域です。</p><label className="check-row"><input type="checkbox" checked={spreadView} onChange={e=>setSpreadView(e.target.checked)}/> 見開き表示</label></div><div className={spreadView?'page-list spread':'page-list'}>{pages.map((pg,i)=>(<button key={pg.id} className={pg.id===currentPageId?'page-thumb active':'page-thumb'} onClick={()=>switchPage(pg.id)} aria-label={`ページ${i+1}へ移動`}><svg viewBox={`0 0 ${pg.page.width} ${pg.page.height}`} className="page-thumb-svg" aria-hidden="true"><rect width={pg.page.width} height={pg.page.height} fill={pg.page.background==='transparent'?'#ffffff':pg.page.background}/>{pg.panels.map(panel=><path key={panel.id} d={pointsToPath(pg.topology&&(pg.page.panelBorder?.gutter??0)>0?panelDisplayPolygon(pg.topology,panel.id,pg.page.panelBorder!.gutter):panel.points)} fill="#dfe6ee" stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/100}/>)}{pg.images.filter(image=>!image.hidden).map(image=>{const src=assets.find(asset=>asset.id===image.assetId)?.src??image.src;return src?<image key={image.id} href={src} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid slice" opacity={image.opacity}/>:<rect key={image.id} x={image.x} y={image.y} width={image.width} height={image.height} fill="#7fb2e5" opacity={.75}/>;})}{pg.bubbles.filter(bubble=>!bubble.hidden).map(bubble=><path key={bubble.id} d={bubbleOutlinePath(bubble)} fill={bubble.fill??'#ffffff'} stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/220}/>)}</svg><span>{i+1}</span></button>))}</div><div className="page-strip-actions"><button onClick={applyLayoutToAllPages} disabled={pages.length<2}>コマ割り・画像群を全ページへ適用</button><button onClick={addPage}>ページ追加</button><button onClick={duplicateCurrentPage}>複製</button><button onClick={deleteCurrentPage} disabled={pages.length<=1} className={confirmDeletePageId===currentPageId?'danger-arm':undefined}>{confirmDeletePageId===currentPageId?'本当に削除？':'削除'}</button><button onClick={()=>moveCurrentPage(-1)} disabled={currentPageIndex===0} aria-label="ページを前へ">←</button><button onClick={()=>moveCurrentPage(1)} disabled={currentPageIndex===pages.length-1} aria-label="ページを後へ">→</button></div>
 </div>}
           {leftTab==='assets'&&<div className="assets-tab">
-            <div className="button-grid"><button className="action-button" onClick={()=>{pendingPanelIdRef.current=null;imageRef.current?.click();}}>画像を追加</button><button className="action-button" onClick={()=>folderRef.current?.click()}>フォルダから素材へ</button></div><p className="hint">「画像を追加」は選択中のコマ（未選択ならページ）に配置し、素材にも残ります。「フォルダから素材へ」は配置せず素材だけに取り込みます。</p>
+            <div className="button-grid"><button className="action-button" onClick={()=>{pendingPanelIdRef.current=null;imageRef.current?.click();}}>画像を追加</button><button className="action-button" onClick={()=>folderRef.current?.click()}>フォルダから素材へ</button></div><p className="hint">「画像を追加」は選択中のコマ（未選択なら読み順で最初の空きコマ）に配置し、素材にも残ります。空きコマがない場合は素材だけに残ります。「フォルダから素材へ」は配置せず素材だけに取り込みます。</p>
             <button className="action-button" disabled={!unusedAssetCount} onClick={placeAssetsInOrder}>未使用素材を空きコマへ順に配置{unusedAssetCount>0?`（${unusedAssetCount}）`:''}</button>
             {assets.length===0?<p className="hint">画像やフォルダから素材を登録すると、クリックやドラッグでコマへ配置できます。未配置の素材も保存・自動保存に残ります。</p>:<>
               <p className="hint">クリックで推奨先へ、ドラッグで好きなコマやコマ間へ配置できます。</p>

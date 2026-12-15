@@ -85,7 +85,7 @@ describe('left tab sidebar', () => {
     expect(el.querySelectorAll('.asset-item').length).toBe(1);
     expect(el.querySelector('.asset-item')?.textContent).toContain('未使用');
     await clickLabel(el, '素材 test.png を配置');
-    expect(el.querySelector('.statusbar')?.textContent).toContain('コマに配置しました');
+    expect(el.querySelector('.statusbar')?.textContent).toContain('に配置しました');
     expect(el.querySelectorAll('svg.page-svg image').length).toBeGreaterThanOrEqual(1);
   });
 
