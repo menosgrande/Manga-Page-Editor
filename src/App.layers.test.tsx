@@ -72,6 +72,8 @@ async function createBubble(el: HTMLElement, x: number, y: number) {
     svg?.dispatchEvent(pointer('pointerdown', x, y));
   });
   await act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'v', bubbles: true })); });
+  // Placement keeps the text tab open; open layers explicitly.
+  await clickTool('レイヤー');
 }
 
 function itemRows(el: HTMLElement): HTMLElement[] {

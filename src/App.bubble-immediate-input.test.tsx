@@ -118,6 +118,7 @@ describe('bubble placement immediate text input', () => {
       editor?.blur();
     });
     expect(inlineEditor(el)).toBeNull();
+    await click(buttonByLabel(el, 'タブ レイヤー'));
     expect(el.querySelector('.layer-list')?.textContent).toContain('やあ');
     expect(el.querySelector('.layer-list')?.textContent).not.toContain('文字を入力');
 
@@ -139,6 +140,7 @@ describe('bubble placement immediate text input', () => {
       editor?.blur();
     });
     expect(inlineEditor(el)).toBeNull();
+    await click(buttonByLabel(el, 'タブ レイヤー'));
     expect(el.querySelector('.layer-list')?.textContent).toContain('文字を入力');
     await undo();
     expect(el.querySelectorAll('[data-layer="bubble"]')).toHaveLength(0);
@@ -190,6 +192,7 @@ describe('bubble placement immediate text input', () => {
     // Arm the bubble tool again and place a second bubble elsewhere.
     await placeFromCatalog(el, 520, 700);
     expect(el.querySelectorAll('[data-layer="bubble"]')).toHaveLength(2);
+    await click(buttonByLabel(el, 'タブ レイヤー'));
     expect(el.querySelector('.layer-list')?.textContent).toContain('ひとつめ');
     const editor = inlineEditor(el);
     expect(editor?.value).toBe('文字を入力');

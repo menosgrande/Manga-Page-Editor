@@ -158,6 +158,7 @@ describe('basic operations (real-material verification)', () => {
     await clickSvg(el, 180, 800);
     await setBubbleText('ふたつめ');
 
+    await clickButtonByText(el, 'レイヤー');
     const layers = el.querySelector('.left-panel')?.textContent ?? '';
     expect(layers).toContain('ひとつめ');
     expect(layers).toContain('ふたつめ');

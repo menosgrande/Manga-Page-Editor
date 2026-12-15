@@ -310,13 +310,14 @@ describe('image entry points land identically', () => {
     return results;
   }
 
-  it('empty panel + transparent cutout covers identically via all 6 routes', async () => {
+  it('empty panel + transparent cutout grounds inside identically via all 6 routes', async () => {
     const results = await allRoutes(true, false);
     for (const result of results) {
       expect(result).toEqual(results[0]);
       expect(result.clip).toContain('clip-p-left');
-      expect(result.width).toBeGreaterThanOrEqual(392);
-      expect(result.height).toBeGreaterThanOrEqual(1115);
+      // Front material grounded inside the panel, never cover-cropped.
+      expect(result.width).toBeLessThanOrEqual(392);
+      expect(result.y + result.height).toBeCloseTo(1123, 0);
     }
   });
 
@@ -325,9 +326,9 @@ describe('image entry points land identically', () => {
     for (const result of results) {
       expect(result).toEqual(results[0]);
       expect(result.clip).toContain('clip-p-left');
-      // Grounded front material: 85% of the framed panel height
-      // (1115 with gutter), bottom on the panel bottom (1123).
-      expect(result.height).toBeCloseTo(1115 * 0.85, 0);
+      // Grounded front material inside the panel width, bottom on the
+      // panel bottom (1123).
+      expect(result.width).toBeLessThanOrEqual(392);
       expect(result.y + result.height).toBeCloseTo(1123, 0);
     }
   });

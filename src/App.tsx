@@ -12,7 +12,7 @@ import { fitBubbleToText, bubbleTextBox, requiredBubbleExtent, layoutBubbleText,
 import { anchoredBubblePosition, centerBubbleInPanel, repositionBubblesInPanel, snapBubbleToPanelEdges } from './core/bubble-layout';
 import { bubbleDialogueAdvice, panelDialogueLoad, suggestPanelAllocations } from './core/dialogue-layout';
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
-import { alignSprite, clampPan, containFit, coverFit, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
+import { alignSprite, clampPan, containFit, coverFit, coversBounds, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
 import { clearAutosave, loadAutosave, saveAutosave, type AutosaveRecord } from './core/autosave';
 import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
 import { effectLines, EFFECT_LABELS } from './core/effects';
@@ -605,7 +605,7 @@ export default function App() {
     if(tool==='bubble'||tool==='text'){
       const isText=tool==='text';
       const b=makeBubble(p,isText);
-      flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');return;
+      flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab(prev=>prev==='text'?'text':'layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');return;
     }
     if(tool==='image'){pendingPanelIdRef.current=resolveImagePlacementTarget(panelAtDropPoint(p)?.id,selectedPanelId,panels.map(panel=>panel.id));imageRef.current?.click();return;}
     let hitPanel:string|null=null;
@@ -681,14 +681,33 @@ export default function App() {
     if(!imageFiles.length){setNotice('画像ファイルがありません');return;}
     const targetPanel=resolveTargetPanel(targetPanelId);
     try{
-      const loaded:{asset:ImageAsset;item:ImageItem}[]=[];
-      for(const file of imageFiles){
-        loaded.push(await loadImageItem(file,targetPanel,[...images,...loaded.map(entry=>entry.item)],dropPoint));
+      if(imageFiles.length===1){
+        const loaded=await loadImageItem(imageFiles[0],targetPanel,images,dropPoint);
+        setAssets(current=>[...current,loaded.asset]);
+        pendingPanelIdRef.current=null;
+        commitPlacedImages([loaded.item]);
+        setNotice(imageFiles[0].name+' を追加しました');
+        return;
       }
-      setAssets(current=>[...current,...loaded.map(entry=>entry.asset)]);
+      // Bulk add: one file per empty panel in reading order (starting at
+      // the pointed-at/selected panel when it is empty). Files beyond the
+      // empty panels stay in the material library unplaced instead of
+      // stacking outside the panels.
+      const occupied=new Set(images.map(i=>i.panelId));
+      const empty=readingOrderPanels(panels).filter(panel=>!occupied.has(panel.id));
+      const start=targetPanel?empty.findIndex(panel=>panel.id===targetPanel.id):-1;
+      const ordered=start>0?[...empty.slice(start),...empty.slice(0,start)]:empty;
+      const assets:ImageAsset[]=[];const items:ImageItem[]=[];
+      for(const [index,file] of imageFiles.entries()){
+        const asset=await loadAsset(file,true);assets.push(asset);
+        const panel=ordered[index];
+        if(panel)items.push(itemForAsset(asset,panel,[...images,...items]));
+      }
+      setAssets(current=>[...current,...assets]);
       pendingPanelIdRef.current=null;
-      commitPlacedImages(loaded.map(entry=>entry.item));
-      setNotice(imageFiles.length===1?imageFiles[0].name+' を追加しました':imageFiles.length+' 枚の画像を追加しました');
+      commitPlacedImages(items);
+      const remaining=imageFiles.length-items.length;
+      setNotice(items.length?`${items.length}枚を空きコマへ順に配置しました${remaining>0?`（あふれた${remaining}枚は素材に残しました）`:''}`:`空きコマがないため${imageFiles.length}枚を素材に追加しました`);
     }catch{setNotice('画像の読み込みに失敗しました');}
   };
   const onCanvasDragOver = (e:React.DragEvent<HTMLDivElement>) => {
@@ -1355,7 +1374,7 @@ export default function App() {
   };
   const createBubbleAt=(p:Point,isText:boolean)=>{
     const b=makeBubble(p,isText);
-    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab(prev=>prev==='text'?'text':'layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');
   };
   // Panel add: near the panel center at the size the placeholder
   // text needs, so typing starts immediately with no adjustment;
@@ -1366,7 +1385,7 @@ export default function App() {
     const made=makeBubble({x:bd.left+bd.width/2,y:bd.top+bd.height/2},isText);
     const b=centerBubbleInPanel({...made,panelId:panel.id},bd,bubbles.filter(item=>item.panelId===panel.id&&!item.hidden).length);
     const load=panelDialogueLoad(panel.id,bd,[...bubbles,b],panelAllocationArea(panel));
-    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab(prev=>prev==='text'?'text':'layers');openFreshBubbleEditor(b);
     setNotice(load.level==='dense'||load.level==='overloaded'
       ? 'このコマはセリフ量が多めです。入力できますが、コマを広げるか分ける候補です'
       : 'そのまま文字を入力できます');
@@ -1384,7 +1403,7 @@ export default function App() {
   const createTitle=()=>{
     const bandPanel=panels.find(isTitleBandPanel);
     const b=titleBubble(pageSize,bandPanel?displayBoundsOf(bandPanel):null,bandPanel?.id??null);
-    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('タイトルを入力できます');
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab(prev=>prev==='text'?'text':'layers');openFreshBubbleEditor(b);setNotice('タイトルを入力できます');
   };
   const nudgeSelected=(dx:number,dy:number)=>{
     if(!selected)return;
@@ -1435,7 +1454,7 @@ export default function App() {
     return <g key={b.id} transform={`translate(${bubbleTextShift(b).x+(b.textOffsetX??0)} ${bubbleTextShift(b).y+(b.textOffsetY??0)})`}>{bubbleGlyphs(b).map((glyph,index)=><text key={index} {...glyphProps(b,glyph,index)} fill="#000000" stroke="#000000" strokeWidth={width}>{glyph.text}</text>)}</g>;
   };
   const layerLabel=(entry:{id:string;kind:string})=>{if(entry.kind==='borders')return 'コマ枠';if(entry.kind==='effect'){const ef=effects.find(e=>e.id===entry.id);return ef?EFFECT_LABELS[ef.kind]:'効果線';}if(entry.kind==='image'){const index=images.findIndex(i=>i.id===entry.id);const panel=panels.find(p=>p.id===images[index]?.panelId);return '画像'+(index+1)+(panel?'（'+panelLabel(panel)+'）':'');}const index=bubbles.findIndex(b=>b.id===entry.id);const text=bubbles[index]?stripRubyNotation(bubbles[index].text).replace(/\s+/g,'').slice(0,8):undefined;return text?'「'+text+'」':'吹き出し'+(index+1);};
-  const updateImage=(key:keyof ImageItem,value:number)=>{if(!image||image.locked)return;const next=images.map(i=>{if(i.id!==image.id)return i;if(key==='width'&&i.keepAspectRatio!==false)return {...i,width:value,height:value/(i.width/i.height)};if(key==='height'&&i.keepAspectRatio!==false)return {...i,height:value,width:value*(i.width/i.height)};return {...i,[key]:value};});commitElements({images:next,bubbles});};
+  const updateImage=(key:keyof ImageItem,value:number)=>{if(!image||image.locked)return;const next=images.map(i=>{if(i.id!==image.id)return i;if(key==='width'||key==='height'){const bounds=imageBounds(i);const covering=bounds&&i.rotation===0&&coversBounds(i,bounds);if(i.keepAspectRatio!==false){const factor=(key==='width'?value/i.width:value/i.height);if(!(factor>0))return i;if(covering)return {...i,...zoomAtPoint(i,{x:i.x+i.width/2,y:i.y+i.height/2},factor,bounds)};return {...i,width:i.width*factor,height:i.height*factor};}if(covering&&bounds)return {...i,[key]:Math.max(value,key==='width'?bounds.width:bounds.height)};}return {...i,[key]:value};});commitElements({images:next,bubbles});};
   const updateImageAspect=(enabled:boolean)=>{if(!image||image.locked)return;commitElements({images:images.map(i=>i.id===image.id?{...i,keepAspectRatio:enabled}:i),bubbles});};
   const updateImagePanel=(panelId:string)=>{if(!image||image.locked)return;commitElements({images:images.map(i=>i.id===image.id?{...i,panelId:panelId||null,backgroundFixed:panelId?i.backgroundFixed:undefined}:i),bubbles});};
   const toggleBackgroundFixed=()=>{
