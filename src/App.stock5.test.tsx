@@ -115,6 +115,7 @@ describe('stock 5', () => {
   it('colors and disables the layer arrow at the front/back ends', async () => {
     const el = await renderApp();
     await placeBubble(el);
+    await clickButton('タブ レイヤー');
     const up = () => el.querySelector('.layer-row button[aria-label="前面へ"]') as HTMLButtonElement;
     const down = () => el.querySelector('.layer-row button[aria-label="背面へ"]') as HTMLButtonElement;
     // Only layer above the borders: already frontmost.

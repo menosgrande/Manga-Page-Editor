@@ -154,13 +154,28 @@ describe('placementForAsset (shared initial-fit rule)', () => {
   const opaque = { width: 400, height: 400, hasAlpha: false };
   const cutout = { width: 200, height: 400, hasAlpha: true };
 
-  it('covers an empty panel regardless of transparency', () => {
-    for (const asset of [opaque, cutout]) {
-      const placed = placementForAsset(asset, { bounds, panelImageCount: 0, pageSize });
-      expect(placed.kind).toBe('cover');
-      expect(placed.coverMode).toBe(true);
-      expect(coversBounds(placed, bounds)).toBe(true);
-    }
+  it('covers an empty panel with an opaque image', () => {
+    const placed = placementForAsset(opaque, { bounds, panelImageCount: 0, pageSize });
+    expect(placed.kind).toBe('cover');
+    expect(placed.coverMode).toBe(true);
+    expect(coversBounds(placed, bounds)).toBe(true);
+  });
+
+  it('grounds a transparent cutout inside an empty panel instead of cover-cropping it', () => {
+    const placed = placementForAsset(cutout, { bounds, panelImageCount: 0, pageSize });
+    expect(placed.kind).toBe('front');
+    expect(placed.coverMode).toBeUndefined();
+    expect(placed.y + placed.height).toBe(bounds.bottom);
+    expect(placed.x).toBeGreaterThanOrEqual(bounds.left);
+    expect(placed.x + placed.width).toBeLessThanOrEqual(bounds.right);
+  });
+
+  it('shrinks a wide cutout to fit inside the panel width', () => {
+    const wide = { width: 1600, height: 400, hasAlpha: true };
+    const placed = placementForAsset(wide, { bounds, panelImageCount: 0, pageSize });
+    expect(placed.kind).toBe('front');
+    expect(placed.width).toBeLessThanOrEqual(bounds.width);
+    expect(placed.y + placed.height).toBe(bounds.bottom);
   });
 
   it('grounds a transparent cutout in front inside an occupied panel', () => {
@@ -218,14 +233,13 @@ describe('placementForAsset (shared initial-fit rule)', () => {
     expect(withPoint).toEqual(without);
   });
 
-  // The full exception matrix (PR #79 review): the only non-cover
-  // panel case is occupied + transparent, which is deliberate front
-  // material. Every other panel combination covers, and the drop
+  // The full exception matrix: transparent cutouts are front material
+  // in any panel (empty or occupied), opaque images cover. The drop
   // point never changes a panel fit, so all entry points agree.
   it('matches the empty/occupied x transparent/opaque matrix', () => {
     const matrix = [
       { asset: opaque, count: 0, kind: 'cover', covers: true },
-      { asset: cutout, count: 0, kind: 'cover', covers: true },
+      { asset: cutout, count: 0, kind: 'front', covers: false },
       { asset: opaque, count: 1, kind: 'background', covers: true },
       { asset: cutout, count: 1, kind: 'front', covers: false },
       { asset: opaque, count: 3, kind: 'background', covers: true },

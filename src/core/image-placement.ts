@@ -368,7 +368,10 @@ export function snapSprite(
  * panel's bottom edge, centered, at 85% of the panel height.
  */
 export function groundedPlacement(aspect: number, bounds: Bounds): Placement {
-  const height = bounds.height * 0.85;
+  // Grounded on the panel's bottom edge at 85% of its height, but never
+  // wider than the panel: a wide cutout shrinks to fit inside instead of
+  // spilling over the frame.
+  const height = Math.min(bounds.height * 0.85, (bounds.width * 0.92) / aspect);
   const width = height * aspect;
   return {
     x: bounds.left + (bounds.width - width) / 2,
@@ -429,11 +432,13 @@ export function placementForAsset(
 ): AssetPlacement {
   const aspect = asset.width / asset.height;
   if (target.bounds) {
-    if (!target.panelImageCount) {
-      return { ...coverFit(aspect, target.bounds), kind: 'cover', coverMode: true };
-    }
+    // A transparent cutout is front material even in an empty panel:
+    // grounding it inside the panel beats cover-cropping its head off.
     if (asset.hasAlpha) {
       return { ...groundedPlacement(aspect, target.bounds), kind: 'front' };
+    }
+    if (!target.panelImageCount) {
+      return { ...coverFit(aspect, target.bounds), kind: 'cover', coverMode: true };
     }
     return { ...coverFit(aspect, target.bounds), kind: 'background', coverMode: true, backgroundFixed: true };
   }
