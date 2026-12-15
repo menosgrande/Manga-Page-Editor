@@ -10,7 +10,8 @@ import type { Project } from './core/types';
 // 2026-12-14 user test: the same image landed differently depending on
 // the entry point (material library, file picker, panel button, drag
 // & drop, paste). These tests lock every entry point to one result:
-// selected panel -> cover in that panel; no selection -> page.
+// selected panel -> cover in that panel; no selection -> first empty
+// panel in reading order (2026-12-15 entry ownership).
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -343,14 +344,14 @@ describe('image entry points land identically', () => {
     }
   });
 
-  it('with no panel selected, library click places on the page, not in the first empty panel', async () => {
+  it('with no panel selected, library click places in the first empty panel in reading order', async () => {
     const el = await renderSeeded();
     await clickButton(el, (b) => b.getAttribute('aria-label') === 'タブ 素材', 'assets tab');
     await clickButton(el, (b) => b.getAttribute('aria-label') === '素材 art.png を配置', 'asset card');
     const rect = placedRect(el);
-    expect(rect.clip).toBeNull();
-    expect(rect.x + rect.width / 2).toBeCloseTo(400);
-    expect(rect.y + rect.height / 2).toBeCloseTo(565.5);
+    // Reading order is right-to-left, so the right panel is first.
+    expect(rect.clip).toContain('clip-p-right');
+    expect(rect.x + rect.width / 2).toBeCloseTo(598, 0);
   });
 });
 
