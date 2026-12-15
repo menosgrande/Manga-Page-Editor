@@ -720,3 +720,11 @@ details.property-section[open]>summary{margin-bottom:4px}
 .stage-guide .stage-guide-close{border:0;background:none;color:#9aa3b2;padding:2px 4px}
 .panel-number{opacity:.4}
 .page-wrap{outline:1px solid rgba(0,0,0,.55)}
+
+/* Orbit tail drag: dashed boundary that snaps the tail extended when
+   crossed, orange handle + pulse ring as the カチッ feedback. */
+.tail-orbit-boundary{fill:none;stroke:#4c8dff;stroke-width:2;stroke-dasharray:7 7;opacity:.75;vector-effect:non-scaling-stroke}
+.tail-orbit-boundary-extended{stroke:#e8830c}
+.tail-handle-extended{fill:#e8830c}
+.tail-snap-pulse{fill:none;stroke:#e8830c;stroke-width:3;vector-effect:non-scaling-stroke;transform-box:fill-box;transform-origin:center;animation:tail-snap-pulse .35s ease-out forwards}
+@keyframes tail-snap-pulse{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(1.9)}}
