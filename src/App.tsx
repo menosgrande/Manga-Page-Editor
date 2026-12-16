@@ -4,7 +4,7 @@ import { insetPoints, pointsToPath, roundedPointsToPath, snapSplitLine } from '.
 import { snapRectEdges, snapRectMove, type SnapGuide, type SnapRect } from './core/snap';
 import { buildPanelTopology, mergeTopologyEdge, moveTopologyBoundary, panelNeighbors, splitPanelTopology, topologyToPanels, validatePanelTopology } from './core/topology';
 import { clampPanelArea, fitPanelsToArea, panelsBounds } from './core/panel-area';
-import { bubbleDoubleFramePath, bubbleOutlinePath, defaultTailMetrics, effectiveTailLength, maxTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, clampTailPoint, thoughtTailCircles, shoutRadii, preserveTailLengths, DEFAULT_BLUNTNESS, DEFAULT_TAIL_BLUNTNESS } from './core/bubbles';
+import { bubbleDoubleFramePath, bubbleOutlinePath, defaultTailMetrics, effectiveTailLength, maxTailLength, tailPointForLength, tailTip, tailBasePoint, tailBaseOffsetForPoint, orbitTailPoint, tailOrbitStateFor, tailOrbitBoundary, type TailOrbitState, thoughtTailCircles, shoutRadii, preserveTailLengths, DEFAULT_BLUNTNESS, DEFAULT_TAIL_BLUNTNESS } from './core/bubbles';
 import { ANTIQUE_FONT, fontFaceCssForSvg, glyphFontFamily } from './core/fonts';
 import { FontPicker } from './FontPicker';
 import { canMoveInGroup, effectiveZ, groupLayerEntries, layerEntries, layerPanelId, movedZInGroup, reorderedZInGroup } from './core/layers';
@@ -13,7 +13,7 @@ import { fitBubbleToText, bubbleTextBox, requiredBubbleExtent, layoutBubbleText,
 import { anchoredBubblePosition, centerBubbleInPanel, repositionBubblesInPanel, snapBubbleToPanelEdges } from './core/bubble-layout';
 import { bubbleDialogueAdvice, panelDialogueLoad, suggestPanelAllocations } from './core/dialogue-layout';
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
-import { alignSprite, clampPan, containFit, coverFit, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
+import { alignSprite, clampPan, containFit, coverFit, coversBounds, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
 import { clearAutosave, loadAutosave, saveAutosave, type AutosaveRecord } from './core/autosave';
 import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelArea, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
 import { effectLines, EFFECT_LABELS } from './core/effects';
@@ -273,7 +273,9 @@ export default function App() {
   const projectRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{id:string;start:Point;x:number;y:number;before:PageData}|null>(null);
   const boundaryDragRef = useRef<{id:string;start:Point;before:PanelTopology;beforePanels:PageData}|null>(null);
-  const tailDragRef = useRef<{id:string;start:Point;tailX:number;tailY:number;tailIndex:number;before:PageData}|null>(null);
+  const tailDragRef = useRef<{id:string;start:Point;tailX:number;tailY:number;tailIndex:number;before:PageData;orbit:TailOrbitState}|null>(null);
+  const [tailDragUi,setTailDragUi] = useState<{id:string;tailIndex:number;extended:boolean;orbit:TailOrbitState}|null>(null);
+  const [tailSnapPulse,setTailSnapPulse] = useState<{x:number;y:number;key:number}|null>(null);
   const tailBaseDragRef = useRef<{id:string;tailIndex:number;before:PageData}|null>(null);
   const scaleDragRef = useRef<{id:string;handle:HandleId;before:PageData}|null>(null);
   const bubbleResizeRef = useRef<{id:string;handle:string;start:Point;orig:{x:number;y:number;width:number;height:number};before:PageData}|null>(null);
@@ -607,7 +609,7 @@ export default function App() {
     if(tool==='bubble'||tool==='text'){
       const isText=tool==='text';
       const b=makeBubble(p,isText);
-      flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');return;
+      flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab(prev=>prev==='text'?'text':'layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');return;
     }
     if(tool==='image'){pendingPanelIdRef.current=resolveImagePlacementTarget(panelAtDropPoint(p)?.id,selectedPanelId,panels.map(panel=>panel.id));imageRef.current?.click();return;}
     let hitPanel:string|null=null;
@@ -655,6 +657,16 @@ export default function App() {
   // (drop point / panel button), else the selected panel, else page.
   const resolveTargetPanel = (explicitPanelId?:string|null):Panel|undefined =>
     panels.find(panel=>panel.id===resolveImagePlacementTarget(explicitPanelId,selectedPanelId,panels.map(panel=>panel.id)));
+  // Entry ownership (2026-12-15): an image brought in without a panel
+  // in mind belongs to the first empty panel in reading order, never
+  // loose on the page. Explicit placement (drop on the gutter, the
+  // コマ外配置 buttons) stays available as the deliberate exception.
+  const firstEmptyPanel = ():Panel|undefined => {
+    const occupied=new Set(images.map(i=>i.panelId));
+    return readingOrderPanels(panels).find(panel=>!occupied.has(panel.id));
+  };
+  const resolveEntryPanel = (explicitPanelId?:string|null):Panel|undefined =>
+    resolveTargetPanel(explicitPanelId) ?? firstEmptyPanel();
   const loadImageItem = async (file:File,targetPanel:Panel|undefined,existing:ImageItem[],dropPoint?:Point):Promise<{asset:ImageAsset;item:ImageItem}> => {
     // Files brought in from outside join the material library, so the
     // image stays available (and saved) even if its placement is deleted.
@@ -683,14 +695,44 @@ export default function App() {
     if(!imageFiles.length){setNotice('画像ファイルがありません');return;}
     const targetPanel=resolveTargetPanel(targetPanelId);
     try{
-      const loaded:{asset:ImageAsset;item:ImageItem}[]=[];
-      for(const file of imageFiles){
-        loaded.push(await loadImageItem(file,targetPanel,[...images,...loaded.map(entry=>entry.item)],dropPoint));
+      if(imageFiles.length===1){
+        // A drop point outside every panel is a deliberate page
+        // placement; without one, fall back to the first empty panel
+        // and keep the file as material when there is none.
+        const entryPanel=targetPanel ?? (dropPoint?undefined:firstEmptyPanel());
+        if(!entryPanel&&!dropPoint){
+          const asset=await loadAsset(imageFiles[0],true);
+          setAssets(current=>[...current,asset]);
+          pendingPanelIdRef.current=null;
+          setNotice(`空きコマがないため「${imageFiles[0].name}」を素材に追加しました（配置していません）`);
+          return;
+        }
+        const loaded=await loadImageItem(imageFiles[0],entryPanel,images,dropPoint);
+        setAssets(current=>[...current,loaded.asset]);
+        pendingPanelIdRef.current=null;
+        commitPlacedImages([loaded.item]);
+        setNotice(imageFiles[0].name+' を追加しました');
+        return;
       }
-      setAssets(current=>[...current,...loaded.map(entry=>entry.asset)]);
+      // Bulk add: one file per empty panel in reading order (starting at
+      // the pointed-at/selected panel when it is empty). Files beyond the
+      // empty panels stay in the material library unplaced instead of
+      // stacking outside the panels.
+      const occupied=new Set(images.map(i=>i.panelId));
+      const empty=readingOrderPanels(panels).filter(panel=>!occupied.has(panel.id));
+      const start=targetPanel?empty.findIndex(panel=>panel.id===targetPanel.id):-1;
+      const ordered=start>0?[...empty.slice(start),...empty.slice(0,start)]:empty;
+      const assets:ImageAsset[]=[];const items:ImageItem[]=[];
+      for(const [index,file] of imageFiles.entries()){
+        const asset=await loadAsset(file,true);assets.push(asset);
+        const panel=ordered[index];
+        if(panel)items.push(itemForAsset(asset,panel,[...images,...items]));
+      }
+      setAssets(current=>[...current,...assets]);
       pendingPanelIdRef.current=null;
-      commitPlacedImages(loaded.map(entry=>entry.item));
-      setNotice(imageFiles.length===1?imageFiles[0].name+' を追加しました':imageFiles.length+' 枚の画像を追加しました');
+      commitPlacedImages(items);
+      const remaining=imageFiles.length-items.length;
+      setNotice(items.length?`${items.length}枚を空きコマへ順に配置しました${remaining>0?`（あふれた${remaining}枚は素材に残しました）`:''}`:`空きコマがないため${imageFiles.length}枚を素材に追加しました`);
     }catch{setNotice('画像の読み込みに失敗しました');}
   };
   const onCanvasDragOver = (e:React.DragEvent<HTMLDivElement>) => {
@@ -754,7 +796,7 @@ export default function App() {
     const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const matrix=svg.getScreenCTM();if(!matrix)return;
     const q=p.matrixTransform(matrix.inverse());
     const tip=tailIndex<0?tailTip(b):tailTip(b,b.extraTails?.[tailIndex]??{x:b.tailX,y:b.tailY},false);
-    tailDragRef.current={id:b.id,start:{x:q.x,y:q.y},tailX:tip.x,tailY:tip.y,tailIndex,before:currentPage};
+    const orbit=tailOrbitStateFor(b,tailIndex);tailDragRef.current={id:b.id,start:{x:q.x,y:q.y},tailX:tip.x,tailY:tip.y,tailIndex,before:currentPage,orbit};setTailDragUi({id:b.id,tailIndex,extended:orbit.extended,orbit});setNotice('トゲはクルクル回して向きを調整。外へ引っ張ると伸びます');
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const beginTailDrag = (e:PointerEvent<SVGCircleElement>,b:Bubble,tailIndex=-1) => {
@@ -875,7 +917,23 @@ export default function App() {
     const tailBaseDrag=tailBaseDragRef.current;
     if(tailBaseDrag){setBubbles(v=>v.map(b=>{if(b.id!==tailBaseDrag.id)return b;const offset=tailBaseOffsetForPoint(b,p,tailBaseDrag.tailIndex);if(tailBaseDrag.tailIndex<0)return {...b,tailBaseAngle:offset};const extras=[...(b.extraTails??[])];if(extras[tailBaseDrag.tailIndex])extras[tailBaseDrag.tailIndex]={...extras[tailBaseDrag.tailIndex],baseAngle:offset};return {...b,extraTails:extras};}));return;}
     const tailDrag=tailDragRef.current;
-    if(tailDrag){const dx=p.x-tailDrag.start.x,dy=p.y-tailDrag.start.y;setBubbles(v=>v.map(b=>{if(b.id!==tailDrag.id)return b;const clamped=clampTailPoint(b,{x:tailDrag.tailX+dx,y:tailDrag.tailY+dy},{x:tailDrag.tailX,y:tailDrag.tailY});if(tailDrag.tailIndex<0)return {...b,tailX:clamped.x,tailY:clamped.y,tailLength:undefined};const extras=[...(b.extraTails??[])];extras[tailDrag.tailIndex]=clamped;return {...b,extraTails:extras};}));return;}
+    if(tailDrag){
+      // Orbit drag: normally only the direction changes at the short
+      // length; crossing the boundary snaps extended, coming back
+      // inside snaps short (hysteresis lives in orbitTailPoint).
+      const target=bubbles.find(b=>b.id===tailDrag.id);
+      if(target){
+        const result=orbitTailPoint(target,p,tailDrag.orbit);
+        tailDrag.orbit={...tailDrag.orbit,extended:result.extended,direction:result.direction};
+        if(result.snapped){
+          setTailSnapPulse({x:result.point.x,y:result.point.y,key:Date.now()});
+          setTailDragUi({id:tailDrag.id,tailIndex:tailDrag.tailIndex,extended:result.extended,orbit:tailDrag.orbit});
+          setNotice(result.extended?'カチッ：トゲを伸ばしました（内側に戻すと短くなります）':'カチッ：トゲを短く戻しました');
+        }
+        setBubbles(v=>v.map(b=>{if(b.id!==tailDrag.id)return b;if(tailDrag.tailIndex<0)return {...b,tailX:result.point.x,tailY:result.point.y,tailLength:undefined};const extras=[...(b.extraTails??[])];if(extras[tailDrag.tailIndex])extras[tailDrag.tailIndex]={...extras[tailDrag.tailIndex],...result.point};return {...b,extraTails:extras};}));
+      }
+      return;
+    }
     const boundaryDrag=boundaryDragRef.current;
     if(boundaryDrag){
       const boundary=boundaryDrag.before.boundaries.find(item=>item.id===boundaryDrag.id);
@@ -963,7 +1021,7 @@ export default function App() {
     const tailBaseDrag=tailBaseDragRef.current;
     if(tailBaseDrag){tailBaseDragRef.current=null;if(snapshotChanged(tailBaseDrag.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(tailBaseDrag.before)]);setFuture([]);setHasUserEdited(true);setNotice('とげのつけ根を調整しました');}}
     const tailDrag=tailDragRef.current;
-    if(tailDrag){tailDragRef.current=null;if(snapshotChanged(tailDrag.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(tailDrag.before)]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}}
+    if(tailDrag){tailDragRef.current=null;setTailDragUi(null);if(snapshotChanged(tailDrag.before)){setHistory(h=>[...h.slice(-49),pageHistoryEntry(tailDrag.before)]);setFuture([]);setHasUserEdited(true);setNotice('吹き出しのトゲ先端を調整しました');}}
     const drag=dragRef.current;
     if(drag){
       dragRef.current=null;
@@ -1093,7 +1151,7 @@ export default function App() {
   useEffect(()=>{if(!openSplit)return;const onDown=(event:MouseEvent)=>{if(!(event.target as HTMLElement).closest('.split-button-wrap'))setOpenSplit(null);};window.addEventListener('mousedown',onDown);return()=>window.removeEventListener('mousedown',onDown);},[openSplit]);
   const updateBackground=(value:string)=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setBackground(value);setHasUserEdited(true);};
   const updatePageBorder=(patch:Partial<PanelBorderSettings>)=>{setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPanelBorder(v=>({...v,...patch}));setHasUserEdited(true);};
-  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key!=='Escape')return;if(preview){setPreview(false);}else if(presetModalOpen){setPresetModalOpen(false);setPendingPreset(null);}else if(exportMenuOpen){setExportMenuOpen(false);}else if(contextMenu){setContextMenu(null);}else if(openSplit){setOpenSplit(null);}else if(pendingPreset){setPendingPreset(null);setPresetImageAssignments({});}else if(presetOpen){setPresetOpen(false);}else if(groupingId){setGroupingId(null);}else if(tool!=='select'){setTool('select');}else{setSelected(null);setSelectedPanelId(null);}};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[preview,presetModalOpen,exportMenuOpen,contextMenu,openSplit,pendingPreset,presetOpen,groupingId,tool]);
+  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key!=='Escape')return;if(preview){setPreview(false);}else if(presetModalOpen){setPresetModalOpen(false);setPendingPreset(null);}else if(exportMenuOpen){setExportMenuOpen(false);}else if(contextMenu){setContextMenu(null);}else if(openSplit){setOpenSplit(null);}else if(pendingPreset){setPendingPreset(null);setPresetImageAssignments({});}else if(presetOpen){setPresetOpen(false);}else if(groupingId){setGroupingId(null);}else if(tool!=='select'){if(tool==='bubble'||tool==='text')setNotice('配置をキャンセルしました');setTool('select');}else{setSelected(null);setSelectedPanelId(null);}};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[preview,presetModalOpen,exportMenuOpen,contextMenu,openSplit,pendingPreset,presetOpen,groupingId,tool]);
   const applyPreset=(preset:PanelPreset)=>{
     let next:PageData;
     try{const assignments=pendingPreset?.id===preset.id?presetImageAssignments:suggestPresetImageAssignments(currentPage,preset);next=applyPresetToPage(currentPage,preset,uid,assignments);}catch(error){setNotice(error instanceof Error?error.message:'プリセットを適用できませんでした');return;}
@@ -1290,13 +1348,16 @@ export default function App() {
   };
   const setLayerFlag=(id:string,patch:{hidden?:boolean;locked?:boolean})=>{commitElements({images:images.map(i=>i.id===id?{...i,...patch}:i),bubbles:bubbles.map(b=>b.id===id?{...b,...patch}:b),effects:effects.map(e=>e.id===id?{...e,...patch}:e)});};
   const placeAsset=(asset:ImageAsset)=>{
-    // Same target rule as file add / paste / drop: the selected panel
-    // if one is selected, otherwise the page. No first-empty guess,
-    // so clicking a material lands exactly like adding the file.
-    const panel=resolveTargetPanel(null);
+    // Same target rule as single file add: the selected panel if one
+    // is selected, otherwise the first empty panel in reading order.
+    // With no empty panel the material stays unplaced instead of
+    // landing loose on the page; dragging onto the gutter remains
+    // the explicit way to place outside a panel.
+    const panel=resolveEntryPanel(null);
+    if(!panel){setNotice(`空きコマがないため「${asset.name}」を配置しませんでした（コマを選ぶとそこへ配置できます）`);return;}
     const item=itemForAsset(asset,panel,images);
     commitPlacedImages([item]);
-    setNotice(panel?`「${asset.name}」をコマに配置しました${item.backgroundFixed?'（背景）':''}`:`「${asset.name}」を配置しました`);
+    setNotice(`「${asset.name}」を${panelLabel(panel)}に配置しました${item.backgroundFixed?'（背景）':''}`);
   };
   const placeAssetAt=(asset:ImageAsset,panel:Panel|undefined,point:Point)=>{
     // Drag placement: the panel under the pointer (or loose on the
@@ -1351,13 +1412,13 @@ export default function App() {
   const pasteElement=(at?:Point)=>{
     const clip=clipboardRef.current;if(!clip){setNotice('コピーされた要素がありません');return;}
     const maxZ=Math.max(0,...images.map((i,index)=>effectiveZ('image',index,i.zIndex)),...bubbles.map((b,index)=>effectiveZ('bubble',index,b.zIndex)),...effects.map((e,index)=>effectiveZ('effect',index,e.zIndex)));
-    if(clip.kind==='effect'){const src=clip.data as EffectItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:EffectItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles,effects:[...effects,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
-    if(clip.kind==='bubble'){const src=clip.data as Bubble;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:Bubble={...src,id:uid(),x:src.x+dx,y:src.y+dy,tailX:src.tailX+dx,tailY:src.tailY+dy,extraTails:(src.extraTails??[]).map(t=>({...t,x:t.x+dx,y:t.y+dy})),groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles:[...bubbles,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
+    if(clip.kind==='effect'){const src=clip.data as EffectItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:EffectItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,panelId:at?(panels.find(panel=>pointInPanel(panel,at))?.id??null):src.panelId,groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles,effects:[...effects,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
+    if(clip.kind==='bubble'){const src=clip.data as Bubble;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:Bubble={...src,id:uid(),x:src.x+dx,y:src.y+dy,tailX:src.tailX+dx,tailY:src.tailY+dy,extraTails:(src.extraTails??[]).map(t=>({...t,x:t.x+dx,y:t.y+dy})),panelId:at?(panels.find(panel=>pointInPanel(panel,at))?.id??null):src.panelId,groupId:undefined,zIndex:maxZ+1};commitElements({images,bubbles:[...bubbles,copy]});setSelected(copy.id);setSelectedPanelId(null);return;}
     const src=clip.data as ImageItem;const dx=at?at.x-(src.x+src.width/2):24;const dy=at?at.y-(src.y+src.height/2):24;const copy:ImageItem={...src,id:uid(),x:src.x+dx,y:src.y+dy,groupId:undefined,zIndex:maxZ+1};commitElements({images:[...images,copy],bubbles});setSelected(copy.id);setSelectedPanelId(null);
   };
   const createBubbleAt=(p:Point,isText:boolean)=>{
     const b=makeBubble(p,isText);
-    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab(prev=>prev==='text'?'text':'layers');openFreshBubbleEditor(b);setNotice('そのまま文字を入力できます');
   };
   // Panel add: near the panel center at the size the placeholder
   // text needs, so typing starts immediately with no adjustment;
@@ -1368,7 +1429,7 @@ export default function App() {
     const made=makeBubble({x:bd.left+bd.width/2,y:bd.top+bd.height/2},isText);
     const b=centerBubbleInPanel({...made,panelId:panel.id},bd,bubbles.filter(item=>item.panelId===panel.id&&!item.hidden).length);
     const load=panelDialogueLoad(panel.id,bd,[...bubbles,b],panelAllocationArea(panel));
-    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab(prev=>prev==='text'?'text':'layers');openFreshBubbleEditor(b);
     setNotice(load.level==='dense'||load.level==='overloaded'
       ? 'このコマはセリフ量が多めです。入力できますが、コマを広げるか分ける候補です'
       : 'そのまま文字を入力できます');
@@ -1386,7 +1447,7 @@ export default function App() {
   const createTitle=()=>{
     const bandPanel=panels.find(isTitleBandPanel);
     const b=titleBubble(pageSize,bandPanel?displayBoundsOf(bandPanel):null,bandPanel?.id??null);
-    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab('layers');openFreshBubbleEditor(b);setNotice('タイトルを入力できます');
+    flushInlineEdit();commit({panels,images,bubbles:[...bubbles,b]});setSelected(b.id);setSelectedPanelId(null);setTool('select');setLeftTab(prev=>prev==='text'?'text':'layers');openFreshBubbleEditor(b);setNotice('タイトルを入力できます');
   };
   const nudgeSelected=(dx:number,dy:number)=>{
     if(!selected)return;
@@ -1437,7 +1498,7 @@ export default function App() {
     return <g key={b.id} transform={`translate(${bubbleTextShift(b).x+(b.textOffsetX??0)} ${bubbleTextShift(b).y+(b.textOffsetY??0)})`}>{bubbleGlyphs(b).map((glyph,index)=><text key={index} {...glyphProps(b,glyph,index)} fill="#000000" stroke="#000000" strokeWidth={width}>{glyph.text}</text>)}</g>;
   };
   const layerLabel=(entry:{id:string;kind:string})=>{if(entry.kind==='borders')return 'コマ枠';if(entry.kind==='effect'){const ef=effects.find(e=>e.id===entry.id);return ef?EFFECT_LABELS[ef.kind]:'効果線';}if(entry.kind==='image'){const index=images.findIndex(i=>i.id===entry.id);const panel=panels.find(p=>p.id===images[index]?.panelId);return '画像'+(index+1)+(panel?'（'+panelLabel(panel)+'）':'');}const index=bubbles.findIndex(b=>b.id===entry.id);const text=bubbles[index]?stripRubyNotation(bubbles[index].text).replace(/\s+/g,'').slice(0,8):undefined;return text?'「'+text+'」':'吹き出し'+(index+1);};
-  const updateImage=(key:keyof ImageItem,value:number)=>{if(!image||image.locked)return;const next=images.map(i=>{if(i.id!==image.id)return i;if(key==='width'&&i.keepAspectRatio!==false)return {...i,width:value,height:value/(i.width/i.height)};if(key==='height'&&i.keepAspectRatio!==false)return {...i,height:value,width:value*(i.width/i.height)};return {...i,[key]:value};});commitElements({images:next,bubbles});};
+  const updateImage=(key:keyof ImageItem,value:number)=>{if(!image||image.locked)return;const next=images.map(i=>{if(i.id!==image.id)return i;if(key==='width'||key==='height'){const bounds=imageBounds(i);const covering=bounds&&i.rotation===0&&coversBounds(i,bounds);if(i.keepAspectRatio!==false){const factor=(key==='width'?value/i.width:value/i.height);if(!(factor>0))return i;if(covering)return {...i,...zoomAtPoint(i,{x:i.x+i.width/2,y:i.y+i.height/2},factor,bounds)};return {...i,width:i.width*factor,height:i.height*factor};}if(covering&&bounds)return {...i,[key]:Math.max(value,key==='width'?bounds.width:bounds.height)};}return {...i,[key]:value};});commitElements({images:next,bubbles});};
   const updateImageAspect=(enabled:boolean)=>{if(!image||image.locked)return;commitElements({images:images.map(i=>i.id===image.id?{...i,keepAspectRatio:enabled}:i),bubbles});};
   const updateImagePanel=(panelId:string)=>{if(!image||image.locked)return;commitElements({images:images.map(i=>i.id===image.id?{...i,panelId:panelId||null,backgroundFixed:panelId?i.backgroundFixed:undefined}:i),bubbles});};
   const toggleBackgroundFixed=()=>{
@@ -1627,7 +1688,7 @@ export default function App() {
         </section><div className="page-tab-options"><label className="check-row"><input type="checkbox" checked={currentPage.page.pageNumber===true} onChange={e=>{const v=e.target.checked;setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,pageNumber:v||undefined}})));setHasUserEdited(true);}}/> ページ番号（ノンブル）</label><label className="check-row"><input type="checkbox" checked={showGuides} onChange={e=>setShowGuides(e.target.checked)}/> 印刷ガイド（裁ち落とし・安全領域）</label><div className="field-row"><label>塗り足し幅</label><span className="style-control"><input type="number" aria-label="塗り足し幅" min="0" max="200" step="1" value={printSettings.bleed} onChange={e=>{const bleed=Math.max(0,Math.min(200,Number(e.target.value)||0));setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,print:{bleed,safe:pg.page.print?.safe??26}}})));setHasUserEdited(true);}}/><span className="range-value">px</span></span></div><div className="field-row"><label>安全領域幅</label><span className="style-control"><input type="number" aria-label="安全領域幅" min="0" max="400" step="1" value={printSettings.safe} onChange={e=>{const safe=Math.max(0,Math.min(400,Number(e.target.value)||0));setPages(prev=>prev.map(pg=>({...pg,page:{...pg.page,print:{bleed:pg.page.print?.bleed??12,safe}}})));setHasUserEdited(true);}}/><span className="range-value">px</span></span></div><p className="hint">ページ寸法は塗り足し込みです。赤い線が仕上がり（裁ち落とし位置）、青い線の内側が安全領域です。</p><label className="check-row"><input type="checkbox" checked={spreadView} onChange={e=>setSpreadView(e.target.checked)}/> 見開き表示</label></div><div className={spreadView?'page-list spread':'page-list'}>{pages.map((pg,i)=>(<button key={pg.id} className={pg.id===currentPageId?'page-thumb active':'page-thumb'} onClick={()=>switchPage(pg.id)} aria-label={`ページ${i+1}へ移動`}><svg viewBox={`0 0 ${pg.page.width} ${pg.page.height}`} className="page-thumb-svg" aria-hidden="true"><rect width={pg.page.width} height={pg.page.height} fill={pg.page.background==='transparent'?'#ffffff':pg.page.background}/>{pg.panels.map(panel=><path key={panel.id} d={pointsToPath(pg.topology&&(pg.page.panelBorder?.gutter??0)>0?panelDisplayPolygon(pg.topology,panel.id,pg.page.panelBorder!.gutter):panel.points)} fill="#dfe6ee" stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/100}/>)}{pg.images.filter(image=>!image.hidden).map(image=>{const src=assets.find(asset=>asset.id===image.assetId)?.src??image.src;return src?<image key={image.id} href={src} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid slice" opacity={image.opacity}/>:<rect key={image.id} x={image.x} y={image.y} width={image.width} height={image.height} fill="#7fb2e5" opacity={.75}/>;})}{pg.bubbles.filter(bubble=>!bubble.hidden).map(bubble=><path key={bubble.id} d={bubbleOutlinePath(bubble)} fill={bubble.fill??'#ffffff'} stroke="#3a414c" strokeWidth={Math.max(pg.page.width,pg.page.height)/220}/>)}</svg><span>{i+1}</span></button>))}</div><div className="page-strip-actions"><button onClick={applyLayoutToAllPages} disabled={pages.length<2}>コマ割り・画像群を全ページへ適用</button><button onClick={addPage}>ページ追加</button><button onClick={duplicateCurrentPage}>複製</button><button onClick={deleteCurrentPage} disabled={pages.length<=1} className={confirmDeletePageId===currentPageId?'danger-arm':undefined}>{confirmDeletePageId===currentPageId?'本当に削除？':'削除'}</button><button onClick={()=>moveCurrentPage(-1)} disabled={currentPageIndex===0} aria-label="ページを前へ">←</button><button onClick={()=>moveCurrentPage(1)} disabled={currentPageIndex===pages.length-1} aria-label="ページを後へ">→</button></div>
 </div>}
           {leftTab==='assets'&&<div className="assets-tab">
-            <div className="button-grid"><button className="action-button" onClick={()=>{pendingPanelIdRef.current=null;imageRef.current?.click();}}>画像を追加</button><button className="action-button" onClick={()=>folderRef.current?.click()}>フォルダから素材へ</button></div><p className="hint">「画像を追加」は選択中のコマ（未選択ならページ）に配置し、素材にも残ります。「フォルダから素材へ」は配置せず素材だけに取り込みます。</p>
+            <div className="button-grid"><button className="action-button" onClick={()=>{pendingPanelIdRef.current=null;imageRef.current?.click();}}>画像を追加</button><button className="action-button" onClick={()=>folderRef.current?.click()}>フォルダから素材へ</button></div><p className="hint">「画像を追加」は選択中のコマ（未選択なら読み順で最初の空きコマ）に配置し、素材にも残ります。空きコマがない場合は素材だけに残ります。「フォルダから素材へ」は配置せず素材だけに取り込みます。</p>
             <button className="action-button" disabled={!unusedAssetCount} onClick={placeAssetsInOrder}>未使用素材を空きコマへ順に配置{unusedAssetCount>0?`（${unusedAssetCount}）`:''}</button>
             {assets.length===0?<p className="hint">画像やフォルダから素材を登録すると、クリックやドラッグでコマへ配置できます。未配置の素材も保存・自動保存に残ります。</p>:<>
               <p className="hint">クリックで推奨先へ、ドラッグで好きなコマやコマ間へ配置できます。</p>
@@ -1714,7 +1775,7 @@ export default function App() {
           </g>;
             if(entry.kind==='image'){const im=images.find(i=>i.id===entry.id);if(!im||im.hidden)return null;const src=assets.find(asset=>asset.id===im.assetId)?.src??im.src??'';return <g key={im.id} data-layer="image" clipPath={im.panelId?`url(#clip-${im.panelId})`:undefined} opacity={im.opacity} onPointerDown={e=>beginDrag(e,im.id,im.x,im.y)} className={selected===im.id?'selected-object':''}><image filter={(im.grayscale||(im.contrast!==undefined&&im.contrast!==1))?`url(#img-filter-${im.id})`:undefined} href={src} x={im.x} y={im.y} width={im.width} height={im.height} preserveAspectRatio="xMidYMid meet" transform={imageTransform(im)}/></g>;}
             if(entry.kind==='effect'){const ef=effects.find(item=>item.id===entry.id);if(!ef||ef.hidden)return null;const clipPanel=ef.panelId?panels.find(panel=>panel.id===ef.panelId):undefined;return <g key={ef.id} data-layer="effect" clipPath={clipPanel?`url(#clip-${clipPanel.id})`:undefined} opacity={ef.opacity??1} onPointerDown={e=>beginDrag(e,ef.id,ef.x,ef.y)}>{effectLines(ef).map((line,index)=><line key={index} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke={ef.color??'#111111'} strokeWidth={line.width} strokeLinecap="round"/>)}<rect x={ef.x} y={ef.y} width={ef.width} height={ef.height} fill="transparent"/></g>;}
-            const b=bubbles.find(item=>item.id===entry.id);if(!b||b.hidden)return null;return <g key={b.id} data-layer="bubble" onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)} onDoubleClick={e=>{if(preview)return;e.stopPropagation();setSelected(b.id);flushInlineEdit();inlineSnapshotRef.current=snapshot();inlineSelectAllRef.current=false;setEditingBubble(b.id);}}>{b.doubleFrame&&<path d={bubbleDoubleFramePath(b)} fill="none" stroke={b.strokeColor??'#17191d'} strokeWidth={Math.max(1.5,(b.strokeWidth??3)*0.7)} strokeLinejoin="round" pointerEvents="none"/>}<path clipPath={b.clipToPanel&&b.panelId?`url(#clip-${b.panelId})`:undefined} d={bubbleOutlinePath(b)} fill={b.fill??'#fff'} fillOpacity={b.fillOpacity??1} stroke={b.strokeColor??'#17191d'} strokeWidth={b.strokeWidth??3} strokeLinejoin="round" strokeLinecap={b.strokeStyle==='dotted'?'round':undefined} strokeDasharray={b.strokeStyle==='dotted'?`0.1 ${(b.strokeWidth??3)*1.5}`:undefined}/>{b.thoughtTail&&thoughtTailCircles(b).map((circle,index)=><circle key={index} cx={circle.x} cy={circle.y} r={circle.r} fill={b.fill??'#fff'} fillOpacity={b.fillOpacity??1} stroke={b.strokeColor??'#17191d'} strokeWidth={b.strokeWidth??3}/>)}<g data-layer="bubble-text" clipPath={b.clipToPanel||isFramelessText(b)?undefined:`url(#text-clip-${b.id})`} transform={`translate(${bubbleTextShift(b).x+(b.textOffsetX??0)} ${bubbleTextShift(b).y+(b.textOffsetY??0)})`}>{renderBubbleGlyphs(b)}</g>{selected===b.id&&!preview&&<><rect className="editor-only selection-halo" x={b.x} y={b.y} width={b.width} height={b.height} fill="none"/><rect className="editor-only selection-box" x={b.x} y={b.y} width={b.width} height={b.height} fill="none"/>{!b.locked&&(['n','e','s','w','nw','ne','se','sw'] as const).map(handle=>{const hx=handle.includes('w')?b.x:handle.includes('e')?b.x+b.width:b.x+b.width/2;const hy=handle.includes('n')?b.y:handle.includes('s')?b.y+b.height:b.y+b.height/2;const corner=handle.length===2;const hw=(corner?11:handle==='n'||handle==='s'?24:9)/zoom;const hh=(corner?11:handle==='n'||handle==='s'?9:24)/zoom;const hit=28/zoom;return <g key={handle}><rect className={`editor-only handle-hit bubble-handle-${handle}`} x={hx-hit/2} y={hy-hit/2} width={hit} height={hit} onPointerDown={e=>beginBubbleResize(e,b,handle)}/><rect className={`editor-only bubble-handle bubble-handle-${handle}`} data-handle={handle} x={hx-hw/2} y={hy-hh/2} width={hw} height={hh} rx={Math.min(hw,hh)/2.6} onPointerDown={e=>beginBubbleResize(e,b,handle)}/></g>;})}{!b.locked&&!b.tailHidden&&!b.thoughtTail&&[{x:b.tailX,y:b.tailY},...(b.extraTails??[])].map((_tail,tailIndex)=>{const base=tailBasePoint(b,tailIndex-1);return <g key={'base'+tailIndex}><circle className="editor-only" cx={base.x} cy={base.y} r={16/zoom} fill="transparent" onPointerDown={e=>beginTailBaseDrag(e,b,tailIndex-1)}/><circle className="editor-only tail-base-handle" data-tail-base={tailIndex-1} cx={base.x} cy={base.y} r={6/zoom} pointerEvents="none"/></g>;})}{!b.locked&&!b.tailHidden&&[{x:b.tailX,y:b.tailY},...(b.extraTails??[])].map((tail,tailIndex)=>{const tip=tailTip(b,tail,tailIndex===0);return <g key={tailIndex}><circle className="editor-only" cx={tip.x} cy={tip.y} r={17/zoom} fill="transparent" onPointerDown={e=>beginTailDrag(e,b,tailIndex-1)}/><circle className="editor-only tail-handle" cx={tip.x} cy={tip.y} r={7/zoom} pointerEvents="none"/></g>;})}</>}</g>;
+            const b=bubbles.find(item=>item.id===entry.id);if(!b||b.hidden)return null;return <g key={b.id} data-layer="bubble" onPointerDown={e=>beginDrag(e,b.id,b.x,b.y)} onDoubleClick={e=>{if(preview)return;e.stopPropagation();setSelected(b.id);flushInlineEdit();inlineSnapshotRef.current=snapshot();inlineSelectAllRef.current=false;setEditingBubble(b.id);}}>{b.doubleFrame&&<path d={bubbleDoubleFramePath(b)} fill="none" stroke={b.strokeColor??'#17191d'} strokeWidth={Math.max(1.5,(b.strokeWidth??3)*0.7)} strokeLinejoin="round" pointerEvents="none"/>}<path clipPath={b.clipToPanel&&b.panelId?`url(#clip-${b.panelId})`:undefined} d={bubbleOutlinePath(b)} fill={b.fill??'#fff'} fillOpacity={b.fillOpacity??1} stroke={b.strokeColor??'#17191d'} strokeWidth={b.strokeWidth??3} strokeLinejoin="round" strokeLinecap={b.strokeStyle==='dotted'?'round':undefined} strokeDasharray={b.strokeStyle==='dotted'?`0.1 ${(b.strokeWidth??3)*1.5}`:undefined}/>{b.thoughtTail&&thoughtTailCircles(b).map((circle,index)=><circle key={index} cx={circle.x} cy={circle.y} r={circle.r} fill={b.fill??'#fff'} fillOpacity={b.fillOpacity??1} stroke={b.strokeColor??'#17191d'} strokeWidth={b.strokeWidth??3}/>)}<g data-layer="bubble-text" clipPath={b.clipToPanel||isFramelessText(b)?undefined:`url(#text-clip-${b.id})`} transform={`translate(${bubbleTextShift(b).x+(b.textOffsetX??0)} ${bubbleTextShift(b).y+(b.textOffsetY??0)})`}>{renderBubbleGlyphs(b)}</g>{selected===b.id&&!preview&&<><rect className="editor-only selection-halo" x={b.x} y={b.y} width={b.width} height={b.height} fill="none"/><rect className="editor-only selection-box" x={b.x} y={b.y} width={b.width} height={b.height} fill="none"/>{!b.locked&&(['n','e','s','w','nw','ne','se','sw'] as const).map(handle=>{const hx=handle.includes('w')?b.x:handle.includes('e')?b.x+b.width:b.x+b.width/2;const hy=handle.includes('n')?b.y:handle.includes('s')?b.y+b.height:b.y+b.height/2;const corner=handle.length===2;const hw=(corner?11:handle==='n'||handle==='s'?24:9)/zoom;const hh=(corner?11:handle==='n'||handle==='s'?9:24)/zoom;const hit=28/zoom;return <g key={handle}><rect className={`editor-only handle-hit bubble-handle-${handle}`} x={hx-hit/2} y={hy-hit/2} width={hit} height={hit} onPointerDown={e=>beginBubbleResize(e,b,handle)}/><rect className={`editor-only bubble-handle bubble-handle-${handle}`} data-handle={handle} x={hx-hw/2} y={hy-hh/2} width={hw} height={hh} rx={Math.min(hw,hh)/2.6} onPointerDown={e=>beginBubbleResize(e,b,handle)}/></g>;})}{!b.locked&&!b.tailHidden&&!b.thoughtTail&&[{x:b.tailX,y:b.tailY},...(b.extraTails??[])].map((_tail,tailIndex)=>{const base=tailBasePoint(b,tailIndex-1);return <g key={'base'+tailIndex}><circle className="editor-only" cx={base.x} cy={base.y} r={16/zoom} fill="transparent" onPointerDown={e=>beginTailBaseDrag(e,b,tailIndex-1)}/><circle className="editor-only tail-base-handle" data-tail-base={tailIndex-1} cx={base.x} cy={base.y} r={6/zoom} pointerEvents="none"/></g>;})}{tailDragUi?.id===b.id&&(()=>{const boundary=tailOrbitBoundary(b,tailDragUi.orbit);return <ellipse className={`editor-only tail-orbit-boundary${tailDragUi.extended?' tail-orbit-boundary-extended':''}`} cx={boundary.cx} cy={boundary.cy} rx={boundary.rx} ry={boundary.ry} pointerEvents="none"/>;})()}{tailDragUi?.id===b.id&&tailSnapPulse&&<circle key={tailSnapPulse.key} className="editor-only tail-snap-pulse" cx={tailSnapPulse.x} cy={tailSnapPulse.y} r={14/zoom} pointerEvents="none"/>}{!b.locked&&!b.tailHidden&&[{x:b.tailX,y:b.tailY},...(b.extraTails??[])].map((tail,tailIndex)=>{const tip=tailTip(b,tail,tailIndex===0);const extended=tailDragUi?.id===b.id&&tailDragUi.tailIndex===tailIndex-1&&tailDragUi.extended;return <g key={tailIndex}><circle className="editor-only" cx={tip.x} cy={tip.y} r={17/zoom} fill="transparent" onPointerDown={e=>beginTailDrag(e,b,tailIndex-1)}/><circle className={`editor-only tail-handle${extended?' tail-handle-extended':''}`} data-tail-handle={tailIndex-1} cx={tip.x} cy={tip.y} r={7/zoom} pointerEvents="none"/></g>;})}</>}</g>;
           })}
           {currentPage.page.pageNumber&&<text className="page-number" x={pageSize.width/2} y={pageSize.height-16} textAnchor="middle" fontSize={20} fontFamily="'Noto Sans JP',sans-serif" fill="#333333" pointerEvents="none">{currentPageIndex+1}</text>}
           {!preview&&image&&!image.hidden&&<g className="editor-only">{panningId===image.id&&image.panelId&&<image href={assets.find(asset=>asset.id===image.assetId)?.src??image.src??''} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid meet" opacity={0.35} pointerEvents="none" transform={imageTransform(image)}/>}<rect className="selection-halo" x={image.x} y={image.y} width={image.width} height={image.height} fill="none" transform={`rotate(${image.rotation} ${image.x+image.width/2} ${image.y+image.height/2})`}/><rect className="selection-box" x={image.x} y={image.y} width={image.width} height={image.height} fill="none" transform={`rotate(${image.rotation} ${image.x+image.width/2} ${image.y+image.height/2})`}/>{!image.locked&&handlePositions(image,image.rotation).map(handle=>{const hs=11/zoom;const hit=28/zoom;return <g key={handle.id}><rect className={`handle-hit image-handle-${handle.id}`} x={handle.x-hit/2} y={handle.y-hit/2} width={hit} height={hit} onPointerDown={e=>beginScale(e,image,handle.id)}/><rect className={`image-handle image-handle-${handle.id}`} x={handle.x-hs/2} y={handle.y-hs/2} width={hs} height={hs} rx={hs/2.6} transform={`rotate(${image.rotation} ${handle.x} ${handle.y})`} onPointerDown={e=>beginScale(e,image,handle.id)}/></g>;})}</g>}
