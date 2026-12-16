@@ -98,6 +98,18 @@ describe('floating mini-bar and preset folding', () => {
     expect(el.querySelectorAll('[data-layer="bubble"]')).toHaveLength(1);
   });
 
+  it('flips the mini-bar below a bubble near the top edge', async () => {
+    const el = await renderApp();
+    const svg = el.querySelector('svg.page-svg');
+    await click(buttonByLabel(el, 'テキスト'));
+    await click(buttonByLabel(el, '丸'));
+    await act(async () => { svg?.dispatchEvent(pointer('pointerdown', 400, 70)); });
+    const bar = el.querySelector('.floating-minibar') as HTMLElement;
+    expect(bar).toBeTruthy();
+    // 上端では吹き出しに被らず下側へ出る（topが吹き出し上端より下）
+    expect(parseFloat(bar.style.top)).toBeGreaterThan(50);
+  });
+
   it('shows five frequent presets first and folds the rest', async () => {
     const el = await renderApp();
     await click(buttonByLabel(el, 'タブ コマ割り'));
