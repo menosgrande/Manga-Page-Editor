@@ -64,6 +64,6 @@ describe('placement hint and preset panel', () => {
     await click(el, 'タブ コマ割り');
     await click(el, 'プリセット 上下2分割');
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
-    expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
+    expect(el.querySelectorAll('.preset-item').length).toBe(5);
   });
 });

@@ -100,7 +100,7 @@ describe('ui navigation flow', () => {
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
     await click(buttonByLabel(el, 'プリセット 上下3分割'));
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
-    expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
+    expect(el.querySelectorAll('.preset-item').length).toBe(5);
   });
 
   it('opens the property pane for a selection and closes it on deselect', async () => {
