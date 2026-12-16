@@ -107,10 +107,11 @@ export type EffectItem = {
   seed?: number;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
 };
+export type PanelArea = { x: number; y: number; width: number; height: number };
 export type PanelBorderSettings = { color: string; visible: boolean; width: number; outerWidth: number; gutter: number; fill: string; borderStyle?: 'solid' | 'dashed' | 'double' | 'rounded' };
 export type PageData = {
   id: string;
-  page: { width: number; height: number; background: string; panelBorder?: PanelBorderSettings; backgroundAssetId?: string; pageNumber?: boolean; /** Print settings in page px: bleed included in the page size, safe margin inside the trim line. */ print?: { bleed: number; safe: number } };
+  page: { width: number; height: number; background: string; panelBorder?: PanelBorderSettings; backgroundAssetId?: string; pageNumber?: boolean; /** Print settings in page px: bleed included in the page size, safe margin inside the trim line. */ print?: { bleed: number; safe: number }; /** Panel-layout area; undefined = whole page. Contents move only on fit. */ panelArea?: PanelArea };
   panels: Panel[]; images: ImageItem[]; bubbles: Bubble[]; effects?: EffectItem[]; topology?: PanelTopology;
 };
 export type Project = {
