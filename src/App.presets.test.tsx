@@ -89,13 +89,13 @@ describe('panel presets', () => {
     const el = await renderApp();
     expect(panelCount()).toBe(1);
     await clickButton('タブ コマ割り');
-    expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
+    expect(el.querySelectorAll('.preset-item').length).toBe(5);
     await clickButton('プリセット 2×2');
     expect(panelCount()).toBe(4);
     expect(el.querySelector('.statusbar')?.textContent).toContain('プリセット「2×2」を適用しました');
     // The presets panel stays open so another preset can be tried.
     expect(el.querySelector('.left-panel-head')?.textContent).toContain('コマ割り');
-    expect(el.querySelectorAll('.preset-item').length).toBeGreaterThanOrEqual(40);
+    expect(el.querySelectorAll('.preset-item').length).toBe(5);
   });
 
   it('confirms before replacing a layout with content, keeps bubbles, and undoes', async () => {

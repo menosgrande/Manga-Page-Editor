@@ -728,3 +728,17 @@ details.property-section[open]>summary{margin-bottom:4px}
 .tail-handle-extended{fill:#e8830c}
 .tail-snap-pulse{fill:none;stroke:#e8830c;stroke-width:3;vector-effect:non-scaling-stroke;transform-box:fill-box;transform-origin:center;animation:tail-snap-pulse .35s ease-out forwards}
 @keyframes tail-snap-pulse{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(1.9)}}
+
+/* Floating mini-bar near the selection (2026-12-16): duplicate/delete/
+   layer order, plus bubble shape and font size, without going to the
+   right pane (which is now detail-only). */
+.page-wrap{position:relative}
+.floating-minibar{position:absolute;z-index:58;display:flex;align-items:center;gap:4px;padding:4px 6px;background:rgba(24,27,33,.94);border:1px solid #3d4452;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.4);white-space:nowrap}
+.floating-minibar button,.floating-minibar select{height:26px;border:1px solid transparent;border-radius:7px;background:transparent;color:#e2e7f0;font:inherit;font-size:11.5px;padding:0 8px;cursor:pointer}
+.floating-minibar select{background:#252a32;border-color:#3a414c}
+.floating-minibar button:hover:not(:disabled){background:#2e3541}
+.floating-minibar button:disabled{opacity:.35;cursor:not-allowed}
+.floating-minibar button.danger{color:#f0a3a8}
+.minibar-value{font-size:11px;color:#aeb8c6;min-width:20px;text-align:center;font-variant-numeric:tabular-nums}
+.boundary-dim{position:absolute;z-index:58;pointer-events:none;background:rgba(20,20,24,.92);color:#fff;font-size:12px;font-weight:700;padding:4px 9px;border-radius:999px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.preset-toggle{width:100%;margin:2px 0 10px}
