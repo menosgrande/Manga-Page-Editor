@@ -160,23 +160,54 @@ export const PANEL_PRESETS: PanelPreset[] = [
   ] },
 ];
 
-/** Panels in manga reading order: top row first, right-to-left per row. */
+/**
+ * Panels in manga reading order, by recursive XY-cut: a clean horizontal
+ * cut separates rows (top row first); otherwise a clean vertical cut
+ * separates columns (right column first, finished before moving left).
+ * Row-bucketing by rounded top used to interleave a tall left panel
+ * between the two right panels, and a small top offset could flip
+ * left/right. Layouts with no clean cut fall back to top-then-right.
+ */
 export function readingOrderPanels(panels: Panel[]): Panel[] {
   if (panels.length < 2) return [...panels];
-  const bounds = panels.map((panel) => panelBounds(panel.points));
-  const pageTop = Math.min(...bounds.map((item) => item.top));
-  const pageBottom = Math.max(...bounds.map((item) => item.bottom));
-  // Use a page-relative row tolerance. A fixed pixel threshold changes
-  // behavior when the same layout is used on small or large custom pages.
-  const rowTolerance = Math.max(1, (pageBottom - pageTop) * 0.035);
-  return [...panels].sort((a, b) => {
-    const ba = panelBounds(a.points);
-    const bb = panelBounds(b.points);
-    const rowA = Math.round((ba.top - pageTop) / rowTolerance);
-    const rowB = Math.round((bb.top - pageTop) / rowTolerance);
-    if (rowA !== rowB) return rowA - rowB;
-    return bb.left - ba.left;
+  type Item = { panel: Panel; left: number; right: number; top: number; bottom: number };
+  const items: Item[] = panels.map((panel) => {
+    const b = panelBounds(panel.points);
+    return { panel, left: b.left, right: b.left + b.width, top: b.top, bottom: b.top + b.height };
   });
+  const eps = 2;
+  const cut = (group: Item[]): Item[] => {
+    if (group.length < 2) return group;
+    // Horizontal cut: topmost line no panel crosses.
+    const hCandidates = [...new Set(group.map((i) => i.bottom))].sort((a, b) => a - b);
+    for (const y of hCandidates) {
+      const top = group.filter((i) => i.bottom <= y + eps);
+      const bottom = group.filter((i) => i.top >= y - eps);
+      if (top.length && bottom.length && top.length + bottom.length === group.length) {
+        return [...cut(top), ...cut(bottom)];
+      }
+    }
+    // Vertical cut: rightmost line no panel crosses; right side first.
+    const vCandidates = [...new Set(group.map((i) => i.left))].sort((a, b) => b - a);
+    for (const x of vCandidates) {
+      const right = group.filter((i) => i.left >= x - eps);
+      const left = group.filter((i) => i.right <= x + eps);
+      if (right.length && left.length && right.length + left.length === group.length) {
+        return [...cut(right), ...cut(left)];
+      }
+    }
+    // No clean cut (overlapping or diagonal layouts): nearest-row order.
+    const pageTop = Math.min(...group.map((i) => i.top));
+    const pageBottom = Math.max(...group.map((i) => i.bottom));
+    const rowTolerance = Math.max(1, (pageBottom - pageTop) * 0.035);
+    return [...group].sort((a, b) => {
+      const rowA = Math.round((a.top - pageTop) / rowTolerance);
+      const rowB = Math.round((b.top - pageTop) / rowTolerance);
+      if (rowA !== rowB) return rowA - rowB;
+      return b.left - a.left;
+    });
+  };
+  return cut(items).map((i) => i.panel);
 }
 
 export function presetPanels(

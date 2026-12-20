@@ -19,6 +19,7 @@ import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, typ
 import { effectLines, EFFECT_LABELS } from './core/effects';
 import { createBlankPage, duplicatePage } from './core/pages';
 import { createZip, type ZipEntry } from './core/zip';
+import { checkExportCanvasSize, isNonEmptyBlob } from './core/export-guard';
 import { createPsd } from './core/psd';
 import { applyPresetToPage, PANEL_PRESETS, presetPanels, readingOrderPanels, suggestPresetImageAssignments, type PanelPreset } from './core/presets';
 
@@ -1190,7 +1191,7 @@ export default function App() {
     if(event.key.toLowerCase()==='p'&&!mod){setPresetOpen(v=>!v);setPendingPreset(null);return;}
     };window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown);},[undo,redo,remove,selected,pages,currentPageIndex,images,bubbles]);
   useEffect(()=>{const onKeyUp=(event:KeyboardEvent)=>{if(event.key.startsWith('Arrow'))finishNudge();};window.addEventListener('keyup',onKeyUp);return()=>window.removeEventListener('keyup',onKeyUp);},[images,bubbles]);
-  const download=(blob:Blob,name:string)=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  const download=(blob:Blob,name:string):boolean=>{if(!isNonEmptyBlob(blob))return false;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);return true;};
   const save=()=>{try{download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'manga-project.json');setNotice('プロジェクトを保存しました');}catch{setNotice('保存に失敗しました');}};
   const applyProject=(source:unknown)=>{const {project:p,repairs}=normalizeProjectWithReport(source);const preparedPages=prepareProjectPages(p);setPages(preparedPages);setCurrentPageId(preparedPages[0].id);setCustomSize({width:preparedPages[0].page.width,height:preparedPages[0].page.height});setAssets(p.assets);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setRecoveryCorrupted(false);setNotice(repairs.length?`プロジェクトを読み込みました（修復：${repairs.join('、')}）`:'プロジェクトを読み込みました');fitZoom({width:preparedPages[0].page.width,height:preparedPages[0].page.height});};
   const load=(file:File)=>{if(file.size>64*1024*1024){setNotice('ファイルが大きすぎます（64MBまで読み込めます）');return;}const r=new FileReader();r.onerror=()=>setNotice('ファイルを読み取れませんでした');r.onload=()=>{let parsed:unknown;try{parsed=JSON.parse(String(r.result));}catch{setNotice('JSONとして読み取れませんでした（ファイルが破損している可能性があります）');return;}try{applyProject(parsed);}catch(error){setNotice(`読み込めませんでした：${error instanceof Error?error.message:'不明なエラー'}`);}};r.readAsText(file);};
@@ -1206,6 +1207,7 @@ export default function App() {
   // once, with every failed face named, instead of the success message
   // overwriting a warning raised mid-export.
   const fontEmbedFailuresRef=useRef<Set<string>>(new Set());
+  const exportErrorRef=useRef<string>('');
   const takeFontEmbedWarning=():string=>{const labels=[...fontEmbedFailuresRef.current];fontEmbedFailuresRef.current.clear();return labels.length?`フォントを埋め込めませんでした（${labels.join('、')}）。代替フォントで出力しました`:'';};
   const buildExportSvg=async(mutate?:(clone:SVGSVGElement)=>void):Promise<string|null>=>{
     if(!svgRef.current)return null;
@@ -1233,18 +1235,20 @@ export default function App() {
     const viewBox=(svgRef.current.getAttribute('viewBox')??'').split(/\s+/).map(Number);
     const bleed=exportTrim?Math.min(printSettings.bleed,Math.floor(Math.min(viewBox[2],viewBox[3])/2)-1):0;
     const width=viewBox[2]-bleed*2,height=viewBox[3]-bleed*2;
+    const sizeCheck=checkExportCanvasSize(width,height,exportScale);
+    if(!sizeCheck.ok){exportErrorRef.current=sizeCheck.error??'出力サイズが上限を超えています';return null;}
     return new Promise(resolve=>{
       const url=URL.createObjectURL(new Blob([svgText],{type:'image/svg+xml'}));
       const img=new Image();
-      img.onload=()=>{const c=document.createElement('canvas');c.width=width*exportScale;c.height=height*exportScale;const ctx=c.getContext('2d');if(!ctx){URL.revokeObjectURL(url);resolve(null);return;}ctx.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);resolve(c);};
-      img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};
+      img.onload=()=>{const c=document.createElement('canvas');c.width=sizeCheck.width;c.height=sizeCheck.height;const ctx=c.getContext('2d');if(!ctx||c.width!==sizeCheck.width||c.height!==sizeCheck.height){exportErrorRef.current='キャンバスを確保できませんでした。出力倍率を下げてください';URL.revokeObjectURL(url);resolve(null);return;}ctx.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);resolve(c);};
+      img.onerror=()=>{exportErrorRef.current='ページ画像の生成に失敗しました';URL.revokeObjectURL(url);resolve(null);};
       img.src=url;
     });
   };
   const renderSvgPng=async(mutate?:(clone:SVGSVGElement)=>void):Promise<Blob|null>=>{
     const canvas=await renderSvgCanvas(mutate);
     if(!canvas)return null;
-    return new Promise(resolve=>canvas.toBlob(b=>resolve(b&&b.size>0?b:null),'image/png'));
+    return new Promise(resolve=>canvas.toBlob(b=>{if(!isNonEmptyBlob(b))exportErrorRef.current='PNGデータが空でした。出力倍率を下げて再試行してください';resolve(isNonEmptyBlob(b)?b:null);},'image/png'));
   };
   const renderCurrentPng=()=>renderSvgPng();
   const exportCurrentPng=async(filename:string):Promise<boolean>=>{const blob=await renderCurrentPng();if(!blob)return false;download(blob,filename);return true;};
@@ -1308,9 +1312,44 @@ export default function App() {
     const fontWarning=takeFontEmbedWarning();
     setNotice(fontWarning?`PSD（レイヤー付き）を出力しました。${fontWarning}`:'PSD（レイヤー付き）を出力しました');
   };
-  const exportPng=()=>{fontEmbedFailuresRef.current.clear();exportCurrentPng('manga-page.png').then(ok=>{if(!ok){fontEmbedFailuresRef.current.clear();setNotice('PNG出力に失敗しました');return;}const fontWarning=takeFontEmbedWarning();setNotice(fontWarning?`PNGを出力しました。${fontWarning}`:'PNGを出力しました');});};
+  const exportPng=()=>{fontEmbedFailuresRef.current.clear();exportErrorRef.current='';exportCurrentPng('manga-page.png').then(ok=>{if(!ok){fontEmbedFailuresRef.current.clear();setNotice(exportErrorRef.current||'PNG出力に失敗しました');return;}const fontWarning=takeFontEmbedWarning();setNotice(fontWarning?`PNGを出力しました。${fontWarning}`:'PNGを出力しました');});};
   const [exportingAll,setExportingAll] = useState(false);
-  const exportAllPng=async()=>{if(exportingAll||pages.length<2)return;fontEmbedFailuresRef.current.clear();setExportingAll(true);const originalId=currentPageId;const entries:ZipEntry[]=[];let failures=0;for(let i=0;i<pages.length;i++){setCurrentPageId(pages[i].id);setSelected(null);setSelectedPanelId(null);await new Promise(r=>window.setTimeout(r,180));const blob=await renderCurrentPng();if(blob)entries.push({name:`manga-page-${String(i+1).padStart(2,'0')}.png`,data:new Uint8Array(await blob.arrayBuffer())});else failures++;}setCurrentPageId(originalId);setExportingAll(false);if(entries.length)download(createZip(entries),'manga-pages.zip');const fontWarning=takeFontEmbedWarning();const baseNotice=failures?`全ページPNG出力：${failures}ページ失敗しました`:'全ページのPNGをZIPで出力しました';setNotice(fontWarning?`${baseNotice}。${fontWarning}`:baseNotice);};
+  const waitForPageRender=async(target:{page:{width:number;height:number}}):Promise<void>=>{
+    const deadline=Date.now()+3000;
+    for(;;){
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      const vb=(svgRef.current?.getAttribute('viewBox')??'').split(/\s+/).map(Number);
+      if(vb[2]===target.page.width&&vb[3]===target.page.height){
+        try{await document.fonts.ready;}catch{/* font loading state only */}
+        return;
+      }
+      if(Date.now()>deadline)return;
+    }
+  };
+  const exportAllPng=async()=>{
+    if(exportingAll||pages.length<2)return;
+    fontEmbedFailuresRef.current.clear();exportErrorRef.current='';
+    setExportingAll(true);
+    const originalId=currentPageId;
+    const entries:ZipEntry[]=[];let failures=0;
+    try{
+      for(let i=0;i<pages.length;i++){
+        setCurrentPageId(pages[i].id);setSelected(null);setSelectedPanelId(null);
+        await waitForPageRender(pages[i]);
+        const blob=await renderCurrentPng();
+        if(isNonEmptyBlob(blob))entries.push({name:`manga-page-${String(i+1).padStart(2,'0')}.png`,data:new Uint8Array(await blob.arrayBuffer())});
+        else failures++;
+      }
+    }catch{
+      failures++;
+    }finally{
+      setCurrentPageId(originalId);setExportingAll(false);
+    }
+    if(entries.length)download(createZip(entries),'manga-pages.zip');
+    const fontWarning=takeFontEmbedWarning();
+    const baseNotice=failures?`全ページPNG出力：${failures}ページ失敗しました${exportErrorRef.current?`（${exportErrorRef.current}）`:''}`:'全ページのPNGをZIPで出力しました';
+    setNotice(fontWarning?`${baseNotice}。${fontWarning}`:baseNotice);
+  };
   const bubble=bubbles.find(b=>b.id===selected),image=images.find(i=>i.id===selected),effect=effects.find(e=>e.id===selected);
   const bubbleTail=bubble?defaultTailMetrics(bubble):null;
   const shout=bubble?shoutRadii(bubble):null;

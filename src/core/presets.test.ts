@@ -59,6 +59,30 @@ describe('panel presets', () => {
     }
   });
 
+  it('reading order finishes the right column before a tall left panel', () => {
+    const panel = (id: string, x: number, y: number, w: number, h: number) => ({
+      id,
+      strokeWidth: 5,
+      points: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }],
+    });
+    const panels = [
+      panel('left-tall', 0, 0, 400, 1131),
+      panel('right-bottom', 400, 565, 400, 566),
+      panel('right-top', 400, 0, 400, 565),
+    ];
+    expect(readingOrderPanels(panels).map((p) => p.id)).toEqual(['right-top', 'right-bottom', 'left-tall']);
+  });
+
+  it('reading order does not flip when the right panel top is slightly lower', () => {
+    const panel = (id: string, x: number, y: number, w: number, h: number) => ({
+      id,
+      strokeWidth: 5,
+      points: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }],
+    });
+    const panels = [panel('left', 0, 0, 400, 600), panel('right', 400, 25, 400, 600)];
+    expect(readingOrderPanels(panels).map((p) => p.id)).toEqual(['right', 'left']);
+  });
+
   it('suggests the former order only as an editable starting assignment', () => {
     counter = 0;
     const base: PageData = {
