@@ -14,7 +14,8 @@ import { anchoredBubblePosition, centerBubbleInPanel, repositionBubblesInPanel, 
 import { bubbleDialogueAdvice, panelDialogueLoad, suggestPanelAllocations } from './core/dialogue-layout';
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
 import { alignSprite, clampPan, containFit, coverFit, coversBounds, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
-import { clearAutosave, loadAutosave, saveAutosave, type AutosaveRecord } from './core/autosave';
+import { clearAutosave, listAutosaveHistory, listAutosaveSlots, loadAutosave, saveAutosave, saveAutosaveHistory, type AutosaveHistoryEntry, type AutosaveRecord, type AutosaveSlotInfo } from './core/autosave';
+import { blobToDataUrl, EXTERNAL_API_VERSION, EXTERNAL_METHODS, externalError, externalSuccess, parseExportPngParams, parseExternalRequest, parseLoadProjectParams } from './core/external-api';
 import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelArea, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
 import { effectLines, EFFECT_LABELS } from './core/effects';
 import { createBlankPage, duplicatePage } from './core/pages';
@@ -255,8 +256,15 @@ export default function App() {
   const autosaveFailedRef = useRef(false);
   const [autosaveAlert,setAutosaveAlert] = useState<string|null>(null);
   const [hasUserEdited,setHasUserEdited] = useState(false);
+  // Which autosave slot edits go to. External injection switches this to
+  // its own slot so it can never overwrite the user's main autosave.
+  const [autosaveSlotId,setAutosaveSlotId] = useState('main');
+  const [autosaveSlots,setAutosaveSlots] = useState<AutosaveSlotInfo[]>([]);
+  const [autosaveHistory,setAutosaveHistory] = useState<AutosaveHistoryEntry[]>([]);
+  const refreshAutosaveLists=()=>{listAutosaveSlots().then(setAutosaveSlots).catch(()=>{});listAutosaveHistory().then(setAutosaveHistory).catch(()=>{});};
   const [zoom,setZoom] = useState(.62);
   const initialFitRef = useRef(false);
+  const initialFitRafRef = useRef(0);
   const [exportScale,setExportScaleState] = useState(()=>{try{const v=Number(localStorage.getItem('mpe-export-scale'));return [1,2,3,4].includes(v)?v:2;}catch{return 2;}});
   const setExportScale=(v:number)=>{setExportScaleState(v);try{localStorage.setItem('mpe-export-scale',String(v));}catch{}};
   const [exportMenuOpen,setExportMenuOpen] = useState(false);
@@ -419,7 +427,7 @@ export default function App() {
   const resizePage = (nextSize:{width:number;height:number}) => {
     if(nextSize.width===pageSize.width&&nextSize.height===pageSize.height)return;
     const resized=resizePageContents(panels,images,bubbles,pageSize,nextSize,gutter,effects);
-    setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setCustomSize(nextSize);setPanels(resized.panels);setTopology(resized.topology);setImages(resized.images);setBubbles(resized.bubbles);setEffects(resized.effects);setHasUserEdited(true);setNotice('ページサイズを変更しました');fitZoom(nextSize);
+    setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setCustomSize(nextSize);setPanels(resized.panels);setTopology(resized.topology);setImages(resized.images);setBubbles(resized.bubbles);setEffects(resized.effects);setHasUserEdited(true);setNotice('ページサイズを変更しました');cancelAnimationFrame(initialFitRafRef.current);fitZoom(nextSize);
   };
   const changeGutter = (nextGutter:number) => {
     if(nextGutter===gutter)return;
@@ -1111,8 +1119,9 @@ export default function App() {
   const remove=()=>{if(!selected)return;if([...images,...bubbles,...effects].find(item=>item.id===selected)?.locked){setNotice('ロック中は削除できません');return;}commitElements({images:images.filter(i=>i.id!==selected),bubbles:bubbles.filter(b=>b.id!==selected),effects:effects.filter(effect=>effect.id!==selected)});setSelected(null);};
   
   useEffect(()=>{if(initialProject){setAutosaveReady(true);return;}let cancelled=false;loadAutosave().then(record=>{if(cancelled)return;setAutosaveReady(true);if(!record){setRecoveryResolved(true);return;}setRecoveryRecord(record);let valid=false;try{valid=Number.isFinite(record.savedAt)&&typeof record.project==='object'&&record.project!==null;if(valid)normalizeProject(record.project);}catch{valid=false;}if(valid){setNotice('前回の自動保存データがあります');}else{setRecoveryCorrupted(true);setNotice('自動保存データが破損しています');}}).catch(()=>{if(!cancelled){setRecoveryResolved(true);setAutosaveReady(true);setNotice('自動保存データを読み取れませんでした');}});return()=>{cancelled=true;};},[]);
-  useEffect(()=>{if(!autosaveReady||!recoveryResolved||!hasUserEdited)return;const timer=window.setTimeout(()=>{saveAutosave(project).then(()=>{if(autosaveFailedRef.current){autosaveFailedRef.current=false;setAutosaveAlert(null);setNotice('自動保存を再開しました');}}).catch((error:unknown)=>{if(autosaveFailedRef.current)return;autosaveFailedRef.current=true;const name=error instanceof Error?error.name:'';const quota=name==='QuotaExceededError'||(error instanceof Error&&/quota/i.test(error.message));const msg=quota?'自動保存できません（ブラウザの保存容量不足）。「保存」でファイルにバックアップしてください':'自動保存に失敗しました。「保存」でファイルにバックアップしてください';setAutosaveAlert(msg);setNotice(msg);});},900);return()=>window.clearTimeout(timer);},[project,autosaveReady,recoveryResolved,hasUserEdited]);
+  useEffect(()=>{if(!autosaveReady||!recoveryResolved||!hasUserEdited)return;const timer=window.setTimeout(()=>{saveAutosave(project,{slotId:autosaveSlotId}).then(()=>{if(autosaveFailedRef.current){autosaveFailedRef.current=false;setAutosaveAlert(null);setNotice('自動保存を再開しました');}}).catch((error:unknown)=>{if(autosaveFailedRef.current)return;autosaveFailedRef.current=true;const name=error instanceof Error?error.name:'';const quota=name==='QuotaExceededError'||(error instanceof Error&&/quota/i.test(error.message));const msg=quota?'自動保存できません（ブラウザの保存容量不足）。「保存」でファイルにバックアップしてください':'自動保存に失敗しました。「保存」でファイルにバックアップしてください';setAutosaveAlert(msg);setNotice(msg);});},900);return()=>window.clearTimeout(timer);},[project,autosaveReady,recoveryResolved,hasUserEdited,autosaveSlotId]);
   const [leftTab,setLeftTab] = useState<'presets'|'pages'|'layers'|'assets'|'text'|null>(()=>typeof window!=='undefined'&&window.innerWidth<=860?null:'layers');
+  useEffect(()=>{if(leftTab==='pages')refreshAutosaveLists();},[leftTab]);
   // Before any catalog pick, B / context-menu placement keeps the plain
   // standard oval; choosing from the catalog replaces it.
   const [pendingBubble,setPendingBubble] = useState<BubbleCatalogItem>({name:'標準',group:'基本',kind:'oval',size:[175,255],tail:[-0.55,0.84],tailLength:38,preset:{wobble:0.9,wobbleSeed:1.2,tailWidth:12,tailCurve:0.25}});
@@ -1140,7 +1149,7 @@ export default function App() {
   useEffect(()=>{const el=canvasScrollRef.current;if(!el)return;const wrap=el.querySelector('.page-wrap') as HTMLElement|null;if(!wrap)return;el.scrollLeft=Math.max(0,(wrap.offsetWidth-el.clientWidth)/2);el.scrollTop=Math.max(0,(wrap.offsetHeight-el.clientHeight)/2);},[leftTab]);
   // Open at whole-page fit instead of a fixed 62% that left the page small
   // in the middle of the workspace.
-  useEffect(()=>{if(initialFitRef.current)return;initialFitRef.current=true;const raf=requestAnimationFrame(()=>fitZoom({width:PAGE_W,height:PAGE_H}));return ()=>cancelAnimationFrame(raf);},[]);
+  useEffect(()=>{if(initialFitRef.current)return;initialFitRef.current=true;initialFitRafRef.current=requestAnimationFrame(()=>fitZoom({width:PAGE_W,height:PAGE_H}));return ()=>cancelAnimationFrame(initialFitRafRef.current);},[]);
   const presetOpen = leftTab==='presets';
   const setPresetOpen = (open:boolean|((v:boolean)=>boolean))=>{setLeftTab(prev=>{const next=typeof open==='function'?(open as (v:boolean)=>boolean)(prev==='presets'):open;return next?'presets':(prev==='presets'?null:prev);});};
   const [pendingPreset,setPendingPreset] = useState<PanelPreset|null>(null);
@@ -1193,10 +1202,55 @@ export default function App() {
   useEffect(()=>{const onKeyUp=(event:KeyboardEvent)=>{if(event.key.startsWith('Arrow'))finishNudge();};window.addEventListener('keyup',onKeyUp);return()=>window.removeEventListener('keyup',onKeyUp);},[images,bubbles]);
   const download=(blob:Blob,name:string):boolean=>{if(!isNonEmptyBlob(blob))return false;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);return true;};
   const save=()=>{try{download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'manga-project.json');setNotice('プロジェクトを保存しました');}catch{setNotice('保存に失敗しました');}};
-  const applyProject=(source:unknown)=>{const {project:p,repairs}=normalizeProjectWithReport(source);const preparedPages=prepareProjectPages(p);setPages(preparedPages);setCurrentPageId(preparedPages[0].id);setCustomSize({width:preparedPages[0].page.width,height:preparedPages[0].page.height});setAssets(p.assets);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setRecoveryCorrupted(false);setNotice(repairs.length?`プロジェクトを読み込みました（修復：${repairs.join('、')}）`:'プロジェクトを読み込みました');fitZoom({width:preparedPages[0].page.width,height:preparedPages[0].page.height});};
+  const applyProject=(source:unknown,options:{slotId?:string}={})=>{const {project:p,repairs}=normalizeProjectWithReport(source);if(options.slotId)setAutosaveSlotId(options.slotId);const preparedPages=prepareProjectPages(p);setPages(preparedPages);setCurrentPageId(preparedPages[0].id);setCustomSize({width:preparedPages[0].page.width,height:preparedPages[0].page.height});setAssets(p.assets);setHistory([]);setFuture([]);setSelected(null);setSelectedPanelId(null);setGroupingId(null);setHasUserEdited(true);setRecoveryResolved(true);setRecoveryRecord(null);setRecoveryCorrupted(false);setNotice(repairs.length?`プロジェクトを読み込みました（修復：${repairs.join('、')}）`:'プロジェクトを読み込みました');fitZoom({width:preparedPages[0].page.width,height:preparedPages[0].page.height});};
   const load=(file:File)=>{if(file.size>64*1024*1024){setNotice('ファイルが大きすぎます（64MBまで読み込めます）');return;}const r=new FileReader();r.onerror=()=>setNotice('ファイルを読み取れませんでした');r.onload=()=>{let parsed:unknown;try{parsed=JSON.parse(String(r.result));}catch{setNotice('JSONとして読み取れませんでした（ファイルが破損している可能性があります）');return;}try{applyProject(parsed);}catch(error){setNotice(`読み込めませんでした：${error instanceof Error?error.message:'不明なエラー'}`);}};r.readAsText(file);};
   const restoreRecovery=()=>{if(!recoveryRecord)return;try{applyProject(recoveryRecord.project);}catch{setNotice('自動保存データを復元できません。破棄して続行してください。');}};
   const discardRecovery=()=>{clearAutosave().then(()=>{setRecoveryRecord(null);setRecoveryCorrupted(false);setRecoveryResolved(true);setNotice('自動保存データを破棄しました');}).catch(()=>setNotice('自動保存データを破棄できませんでした'));};
+  const restoreAutosaveRecord=(record:AutosaveRecord,slotId?:string)=>{try{applyProject(record.project,slotId?{slotId}:{});setNotice('自動保存から復元しました');}catch{setNotice('自動保存データを復元できませんでした');}};
+  // External interface (docs/EXTERNAL_API.md): a host page embedding the
+  // editor can inject/read a project and request a PNG via postMessage.
+  // Injection lands in its own autosave slot and snapshots the current
+  // state to history first, so it never destroys the user's main save.
+  const externalRef=useRef<{project:Project;applyProject:typeof applyProject;renderCurrentPng:(scale?:number)=>Promise<Blob|null>;takeFontEmbedWarning:()=>string;exportErrorRef:{current:string};fontEmbedFailuresRef:{current:Set<string>}}|null>(null);
+  useEffect(()=>{externalRef.current={project,applyProject,renderCurrentPng,takeFontEmbedWarning,exportErrorRef,fontEmbedFailuresRef};});
+  useEffect(()=>{
+    const onMessage=async(event:MessageEvent)=>{
+      const parsed=parseExternalRequest(event.data);
+      if(parsed.kind==='ignore')return;
+      const reply=(payload:unknown)=>{const target=event.source as Window|null;if(target)target.postMessage(payload,event.origin&&event.origin!=='null'?event.origin:'*');};
+      if(parsed.kind==='error'){reply(externalError(parsed.id,parsed.code,parsed.message));return;}
+      const {id,method,params}=parsed.request;
+      const api=externalRef.current;
+      if(!api){reply(externalError(id,'not_ready','エディタの準備ができていません'));return;}
+      try{
+        if(method==='ping'){reply(externalSuccess(id,{version:EXTERNAL_API_VERSION,methods:[...EXTERNAL_METHODS]}));return;}
+        if(method==='getProject'){reply(externalSuccess(id,{project:api.project}));return;}
+        if(method==='loadProject'){
+          const {project:source,slotId}=parseLoadProjectParams(params);
+          const normalized=normalizeProject(source);
+          await saveAutosaveHistory(api.project,'外部投入前の状態').catch(()=>{});
+          api.applyProject(normalized,{slotId});
+          await saveAutosave(normalized,{slotId,label:'外部投入'}).catch(()=>{});
+          refreshAutosaveLists();
+          reply(externalSuccess(id,{slotId,pages:normalized.pages.length}));
+          return;
+        }
+        if(method==='exportPng'){
+          const {scale}=parseExportPngParams(params);
+          api.fontEmbedFailuresRef.current.clear();api.exportErrorRef.current='';
+          const blob=await api.renderCurrentPng(scale);
+          if(!blob){reply(externalError(id,'export_failed',api.exportErrorRef.current||'PNG出力に失敗しました'));return;}
+          const warning=api.takeFontEmbedWarning();
+          reply(externalSuccess(id,{dataUrl:await blobToDataUrl(blob),mimeType:'image/png',byteLength:blob.size,scale:scale??null,...(warning?{warning}:{})}));
+          return;
+        }
+      }catch(error){
+        reply(externalError(id,'invalid_request',error instanceof Error?error.message:'処理に失敗しました'));
+      }
+    };
+    window.addEventListener('message',onMessage);
+    return()=>window.removeEventListener('message',onMessage);
+  },[]);
   // Reads size/background from the live SVG so exporting every page in a
   // loop (switching pages between exports) cannot capture stale state:
   // the viewBox carries the page size, and a white background is already
@@ -1229,13 +1283,13 @@ export default function App() {
     clone.querySelectorAll('foreignObject > div').forEach(n=>n.setAttribute('xmlns','http://www.w3.org/1999/xhtml'));
     return new XMLSerializer().serializeToString(clone);
   };
-  const renderSvgCanvas=async(mutate?:(clone:SVGSVGElement)=>void):Promise<HTMLCanvasElement|null>=>{
+  const renderSvgCanvas=async(mutate?:(clone:SVGSVGElement)=>void,scale:number=exportScale):Promise<HTMLCanvasElement|null>=>{
     const svgText=await buildExportSvg(mutate);
     if(!svgText||!svgRef.current)return null;
     const viewBox=(svgRef.current.getAttribute('viewBox')??'').split(/\s+/).map(Number);
     const bleed=exportTrim?Math.min(printSettings.bleed,Math.floor(Math.min(viewBox[2],viewBox[3])/2)-1):0;
     const width=viewBox[2]-bleed*2,height=viewBox[3]-bleed*2;
-    const sizeCheck=checkExportCanvasSize(width,height,exportScale);
+    const sizeCheck=checkExportCanvasSize(width,height,scale);
     if(!sizeCheck.ok){exportErrorRef.current=sizeCheck.error??'出力サイズが上限を超えています';return null;}
     return new Promise(resolve=>{
       const url=URL.createObjectURL(new Blob([svgText],{type:'image/svg+xml'}));
@@ -1245,12 +1299,12 @@ export default function App() {
       img.src=url;
     });
   };
-  const renderSvgPng=async(mutate?:(clone:SVGSVGElement)=>void):Promise<Blob|null>=>{
-    const canvas=await renderSvgCanvas(mutate);
+  const renderSvgPng=async(mutate?:(clone:SVGSVGElement)=>void,scale?:number):Promise<Blob|null>=>{
+    const canvas=await renderSvgCanvas(mutate,scale);
     if(!canvas)return null;
     return new Promise(resolve=>canvas.toBlob(b=>{if(!isNonEmptyBlob(b))exportErrorRef.current='PNGデータが空でした。出力倍率を下げて再試行してください';resolve(isNonEmptyBlob(b)?b:null);},'image/png'));
   };
-  const renderCurrentPng=()=>renderSvgPng();
+  const renderCurrentPng=(scale?:number)=>renderSvgPng(undefined,scale);
   const exportCurrentPng=async(filename:string):Promise<boolean>=>{const blob=await renderCurrentPng();if(!blob)return false;download(blob,filename);return true;};
   // Layered ORA (OpenRaster) for post-editing in Krita: base art, bubble
   // bodies, and dialogue text as separate transparent layers.
@@ -1729,7 +1783,11 @@ export default function App() {
           <div className="page-custom-row"><span className="page-custom-label">カスタム</span><NumberField ariaLabel="ページ幅" min={PAGE_SIZE_MIN} max={PAGE_SIZE_MAX} value={customSize.width} onCommit={value=>applyPageDimension('width',value)}/><span className="page-custom-x">×</span><NumberField ariaLabel="ページ高さ" min={PAGE_SIZE_MIN} max={PAGE_SIZE_MAX} value={customSize.height} onCommit={value=>applyPageDimension('height',value)}/><button type="button" className="action-button page-swap" aria-label="縦横入替" title="縦横入替" onClick={()=>resizePage({width:pageSize.height,height:pageSize.width})}>⇄</button></div>
           <p className="hint">プリセットは押すとすぐ反映されます。カスタムは数値を入れて Enter で反映されます。</p>
         </section>
-        <section className="property-section"><label>コマ割り領域</label>
+        <section className="property-section"><label>自動保存</label>
+          <p className="hint">現在の保存先スロット：{autosaveSlotId}。外部投入は別スロットに入るため、メインの自動保存は上書きされません。</p>
+          {autosaveSlots.map(slot=><div className="field-row" key={slot.slotId}><span>{slot.slotId}{slot.label?`（${slot.label}）`:''} {new Date(slot.savedAt).toLocaleString('ja-JP')}</span><button className="action-button" aria-label={`スロット ${slot.slotId} を復元`} onClick={()=>{loadAutosave(slot.slotId).then(record=>{if(record)restoreAutosaveRecord(record,slot.slotId);else setNotice('自動保存データがありません');}).catch(()=>setNotice('自動保存データを読み取れませんでした'));}}>復元</button></div>)}
+          {autosaveHistory.length>0&&<><p className="hint">履歴（最大10件）</p>{autosaveHistory.map(entry=><div className="field-row" key={entry.historyId}><span>{entry.label??'自動保存'} {new Date(entry.savedAt).toLocaleString('ja-JP')}</span><button className="action-button" aria-label={`履歴 ${entry.label??''} を復元`} onClick={()=>restoreAutosaveRecord(entry)}>復元</button></div>)}</>}
+        </section><section className="property-section"><label>コマ割り領域</label>
           <p className="hint">領域だけ先に決めて、コマは後から合わせられます。外側にタイトルなどを置けます。境界線のダブルクリックで分割を削除（結合）できます。</p>
           {panelArea?<>
             <div className="field-grid">{([['x','左'],['y','上'],['width','幅'],['height','高さ']] as const).map(([k,label])=><div className="field-row" key={k}><label>{label}</label><NumberField ariaLabel={`領域の${label}`} min={k==='width'||k==='height'?80:0} value={Math.round(panelArea[k])} onCommit={v=>setPanelArea({...panelArea,[k]:v})}/></div>)}</div>
