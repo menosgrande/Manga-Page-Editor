@@ -67,7 +67,7 @@ export function normalizePanelBorder(value: unknown): PanelBorderSettings {
 
 function normalizeBorderWidth(value: unknown): number {
   if (value === undefined) return DEFAULT_PANEL_BORDER.width;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 40) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 40) {
     throw new Error('ページ設定が不正です');
   }
   return value;
