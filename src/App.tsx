@@ -264,6 +264,7 @@ export default function App() {
   const refreshAutosaveLists=()=>{listAutosaveSlots().then(setAutosaveSlots).catch(()=>{});listAutosaveHistory().then(setAutosaveHistory).catch(()=>{});};
   const [zoom,setZoom] = useState(.62);
   const initialFitRef = useRef(false);
+  const initialFitRafRef = useRef(0);
   const [exportScale,setExportScaleState] = useState(()=>{try{const v=Number(localStorage.getItem('mpe-export-scale'));return [1,2,3,4].includes(v)?v:2;}catch{return 2;}});
   const setExportScale=(v:number)=>{setExportScaleState(v);try{localStorage.setItem('mpe-export-scale',String(v));}catch{}};
   const [exportMenuOpen,setExportMenuOpen] = useState(false);
@@ -426,7 +427,7 @@ export default function App() {
   const resizePage = (nextSize:{width:number;height:number}) => {
     if(nextSize.width===pageSize.width&&nextSize.height===pageSize.height)return;
     const resized=resizePageContents(panels,images,bubbles,pageSize,nextSize,gutter,effects);
-    setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setCustomSize(nextSize);setPanels(resized.panels);setTopology(resized.topology);setImages(resized.images);setBubbles(resized.bubbles);setEffects(resized.effects);setHasUserEdited(true);setNotice('ページサイズを変更しました');fitZoom(nextSize);
+    setHistory(h=>[...h.slice(-49),snapshot()]);setFuture([]);setPageSize(nextSize);setCustomSize(nextSize);setPanels(resized.panels);setTopology(resized.topology);setImages(resized.images);setBubbles(resized.bubbles);setEffects(resized.effects);setHasUserEdited(true);setNotice('ページサイズを変更しました');cancelAnimationFrame(initialFitRafRef.current);fitZoom(nextSize);
   };
   const changeGutter = (nextGutter:number) => {
     if(nextGutter===gutter)return;
@@ -1148,7 +1149,7 @@ export default function App() {
   useEffect(()=>{const el=canvasScrollRef.current;if(!el)return;const wrap=el.querySelector('.page-wrap') as HTMLElement|null;if(!wrap)return;el.scrollLeft=Math.max(0,(wrap.offsetWidth-el.clientWidth)/2);el.scrollTop=Math.max(0,(wrap.offsetHeight-el.clientHeight)/2);},[leftTab]);
   // Open at whole-page fit instead of a fixed 62% that left the page small
   // in the middle of the workspace.
-  useEffect(()=>{if(initialFitRef.current)return;initialFitRef.current=true;const raf=requestAnimationFrame(()=>fitZoom({width:PAGE_W,height:PAGE_H}));return ()=>cancelAnimationFrame(raf);},[]);
+  useEffect(()=>{if(initialFitRef.current)return;initialFitRef.current=true;initialFitRafRef.current=requestAnimationFrame(()=>fitZoom({width:PAGE_W,height:PAGE_H}));return ()=>cancelAnimationFrame(initialFitRafRef.current);},[]);
   const presetOpen = leftTab==='presets';
   const setPresetOpen = (open:boolean|((v:boolean)=>boolean))=>{setLeftTab(prev=>{const next=typeof open==='function'?(open as (v:boolean)=>boolean)(prev==='presets'):open;return next?'presets':(prev==='presets'?null:prev);});};
   const [pendingPreset,setPendingPreset] = useState<PanelPreset|null>(null);
