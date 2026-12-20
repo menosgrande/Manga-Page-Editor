@@ -1,39 +1,140 @@
-# プロジェクト保存形式
+# プロジェクト保存形式（Project JSON）
 
-## Version 2
+外部からプロジェクトを組み立てる場合の正本。検証・修復の実装は
+`src/core/project.ts` の `normalizeProjectWithReport` で、本書と食い違う場合は
+実装が正しい。
 
-Project v2 は編集可能なページ構成を JSON で保持する。画像の実データは `assets` に一度だけ格納し、`images` は配置情報だけを保持する。
+## Version 3（現行）
 
-主要フィールド：
+```jsonc
+{
+  "version": 3,
+  "pages": [ /* PageData、1件以上 */ ],
+  "assets": [ /* ImageAsset */ ]
+}
+```
 
-- `version`：形式バージョン。現在は `2`。
-- `page`：ページ寸法と背景設定。現在のプリセットはA4／B5／A5縦。`page.panelBorder` にコマ枠設定（`color`: `white`／`black`、`visible`: 真偽値）を保持する。この項目を持たない旧データは初期値（白・表示）として読み込む。
-- `panels`：互換用のコマ領域ポリゴン。各コマは安定したIDを持つ。
-- `topology`：Vertex / Boundary / Edge / HalfEdge / Face の共有接続構造。コマ境界編集の正本として保存する。
-- `assets`：元画像の実データ、ファイル名、元寸法。1つのアセットを複数配置から参照できる。
-- `images`：画像配置。`assetId`、位置、表示寸法、回転、所属コマ、透明度を保持する。
-- `bubbles`：吹き出し位置・寸法・先端・テキスト・文字設定（フォント、行間、字間）・形状・トゲ寸法を保持する。
+### PageData
 
-## 画像アセットと配置
+```jsonc
+{
+  "id": "page-1",                 // 全要素で一意な文字列ID（重複はエラー）
+  "page": {
+    "width": 800,                 // 50〜10000
+    "height": 1131,               // 50〜10000
+    "background": "#ffffff",      // #rgb / #rrggbb / "transparent"
+    "panelBorder": {              // 省略可（既定：黒・表示・幅5・溝0）
+      "color": "#111111", "visible": true,
+      "width": 5, "outerWidth": 5, "gutter": 0, "fill": "none"
+    },
+    "panelArea": { "x": 24, "y": 140, "width": 752, "height": 967 }, // 省略可。コマ割り領域（タイトル帯など）
+    "print": { "bleed": 12, "safe": 26 },  // 省略可。塗り足し・安全領域
+    "pageNumber": true            // 省略可。ノンブル表示
+  },
+  "panels": [ /* Panel、1件以上 */ ],
+  "images": [ /* ImageItem */ ],
+  "bubbles": [ /* Bubble */ ],
+  "effects": [ /* EffectItem、省略可 */ ],
+  "topology": { /* 省略可。共有境界トポロジー。無ければpanelsから再構築 */ }
+}
+```
 
-同じ元画像を複数コマへ表示する場合、`assets` の同じIDを複数の画像配置から参照する。コマ分割時は配置情報を左右の新コマへ複製し、元画像アセットは共有する。
+### Panel
 
-`panelId` が指定されている配置は、そのコマ形状をSVGクリッピングマスクとして使う。元画像データや画像自体のピクセルは変更しない。`panelId: null` はマスクなしを表す。
+```jsonc
+{
+  "id": "panel-1",
+  "points": [{ "x": 0, "y": 0 }, { "x": 800, "y": 0 },
+             { "x": 800, "y": 565 }, { "x": 0, "y": 565 }], // 3点以上
+  "strokeWidth": 5,
+  "fill": "none",        // 省略可。"none" | "tone" | "tone-light" | "tone-dark" | 色
+  "borderColor": "#111111", "borderWidth": 5,   // 省略可
+  "borderStyle": "solid",  // 省略可。solid | dashed | double | rounded
+  "borderVisible": true    // 省略可
+}
+```
 
-## Version 1 からの移行
+### ImageAsset / ImageItem
 
-読み込み時に v1 の `images[].src` をアセットへ変換する。同一の画像データURLは1つのアセットにまとめ、各配置に `assetId` を設定する。v1のJSONを読み込んでも、読み込み後の保存形式はv2になる。
+画像の実データは `assets` に一度だけ格納し、配置は `assetId` で参照する。
 
-## 自動保存とPNG出力
+```jsonc
+// assets[]
+{ "id": "asset-1", "src": "data:image/png;base64,…", "name": "a.png",
+  "width": 1024, "height": 1024, "hasAlpha": false, "library": true }
 
-- IndexedDBの自動保存はブラウザ内に別途保存する。JSONプロジェクトファイルには自動保存レコードを含めない。
-- PNG出力は1x／2x／3xの倍率を選択できる。出力倍率はプロジェクトデータには含めない。
+// images[]
+{ "id": "image-1", "assetId": "asset-1", "name": "a.png",
+  "x": 0, "y": 0, "width": 800, "height": 565, "rotation": 0,
+  "panelId": "panel-1",   // nullでコマ外（マスクなし）
+  "opacity": 1,
+  "coverMode": true, "backgroundFixed": true,  // 省略可
+  "keepAspectRatio": true, "flipX": false,     // 省略可
+  "grayscale": false, "contrast": 1 }          // 省略可
+```
 
-## 現在の制約
+- 配置から参照されないアセットは素材ライブラリ扱い（`library: true`）として保持される。
+- `assetId` の参照先が無い配置は、`src`（data URL）があればアセット化され、
+  無ければエラーになる。
+- 全要素共通の省略可フィールド：`zIndex`、`hidden`、`locked`、`groupId`。
 
-- `panels` は旧形式互換のため併存する。v2では共有境界トポロジー（Vertex / Edge / HalfEdge / Face / Boundary）を保存し、読み込み時に整合性検証を行う。トポロジーがないv1/v2データはポリゴンから再構築する。
-- 吹き出しの輪郭は位置・寸法・先端・形状種別から再生成する。SVGパス自体を保存する方式ではない。
-- フォントファイルはプロジェクトに埋め込まない。表示環境により代替フォントが使われる可能性がある。
-- PSD / ORA 等の外部形式への変換は未実装。
+### Bubble
+
+必須は `id, x, y, width, height, tailX, tailY, text, fontSize, kind, vertical`。
+他は省略可で、未設定時は既定値で描画される。
+
+```jsonc
+{ "id": "bubble-1", "x": 480, "y": 60, "width": 180, "height": 240,
+  "tailX": 560, "tailY": 340,          // トゲ先端
+  "text": "セリフ",                     // ルビは ｜漢字《かんじ》 形式
+  "fontSize": 24,                       // 8〜96に丸められる
+  "kind": "oval",                       // oval | shout | rounded | rect | cloud | hex | tag
+  "vertical": true,
+  "panelId": "panel-1",                 // 省略可。存在しないIDはnullに修復
+  "fontFamily": null,                   // 省略可。同梱書体の値のみ有効
+  "lineSpacing": 1.25, "letterSpacing": 0,
+  "tailLength": 13, "tailWidth": 12, "tailCurve": 0.25,
+  "tailHidden": false, "thoughtTail": false, "doubleFrame": false,
+  "fill": "#ffffff", "fillOpacity": 0.9,
+  "strokeColor": "#17191d", "strokeWidth": 2,
+  "strokeStyle": "dotted",              // dotted=ささやき / wavy=震え声
+  "bluntness": 0.5,                     // アール（丸み）
+  "wobble": 0.9, "wobbleSeed": 1.2,
+  "cloudBumps": 9, "shoutSpikes": 16 }
+```
+
+範囲外の数値はエラーではなく範囲内に丸められ、修復として報告される。
+未知の `kind` は `oval` に修復される。`tailLength` 未設定の旧データには
+短い既定値（13）が補われる。
+
+### EffectItem
+
+```jsonc
+{ "id": "effect-1", "kind": "concentration",  // concentration=集中線 | speed=流線
+  "x": 0, "y": 0, "width": 800, "height": 565,
+  "panelId": "panel-1", "color": "#111111", "opacity": 0.28,
+  "density": 40, "innerRadius": 0.3, "angle": 0, "lineWidth": 2, "seed": 1 }
+```
+
+## 検証と修復の方針
+
+- 構造的破損（必須データ欠落、ID重複、非有限の座標、トポロジー不整合）は
+  具体的なメッセージ付きで拒否される。
+- 安全に直せる問題（参照先のない `panelId`、範囲外の値、未知の形状）は
+  修復され、読み込み時に修復内容が通知される。
+
+## 旧バージョン
+
+- v2：単一ページ形式（`page` / `panels` / `images` / `bubbles` / `topology` / `assets`）。
+- v1：`images[].src` に実データを持つ形式。読み込み時にアセットへ変換される。
+- どちらも読み込み後はv3として保存される。
+
+## 自動保存と出力
+
+- 自動保存はIndexedDB内の名前付きスロット＋履歴（最大10件）に保存され、
+  JSONファイルには含まれない。外部投入は既定で `external` スロットに入り、
+  メインの自動保存を上書きしない。詳細は [EXTERNAL_API.md](EXTERNAL_API.md)。
+- PNG出力は1x〜4x。出力倍率はプロジェクトデータに含まれない。
+- フォントファイルはプロジェクトに埋め込まれない。
 
 保存形式を変更する場合は、旧バージョンの読み込み互換性を維持する移行関数とテストを追加する。

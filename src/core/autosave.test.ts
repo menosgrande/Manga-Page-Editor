@@ -37,3 +37,39 @@ describe('IndexedDB autosave', () => {
     expect(await loadAutosave()).toBeNull();
   });
 });
+
+import {
+  clearAutosaveHistory,
+  listAutosaveHistory,
+  listAutosaveSlots,
+  saveAutosaveHistory,
+} from './autosave';
+
+describe('autosave slots and history', () => {
+  afterEach(async () => {
+    await clearAutosave('external');
+    await clearAutosaveHistory();
+  });
+
+  it('keeps slots independent so an external load cannot overwrite main', async () => {
+    const other: Project = { ...project, pages: [{ ...project.pages[0], id: 'page-ext' }] };
+    await saveAutosave(project);
+    await saveAutosave(other, { slotId: 'external' });
+    expect((await loadAutosave())?.project.pages[0].id).toBe('page-1');
+    expect((await loadAutosave('external'))?.project.pages[0].id).toBe('page-ext');
+    const slots = await listAutosaveSlots();
+    expect(slots.map((s) => s.slotId).sort()).toEqual(['external', 'main']);
+  });
+
+  it('appends history at most once per interval and prunes to the limit', async () => {
+    await saveAutosave(project, { now: 1_000_000 });
+    await saveAutosave(project, { now: 1_001_000 });
+    expect(await listAutosaveHistory()).toHaveLength(1);
+    await saveAutosave(project, { now: 1_000_000 + 61_000 });
+    expect(await listAutosaveHistory()).toHaveLength(2);
+    for (let i = 0; i < 12; i++) await saveAutosaveHistory(project, `snap-${i}`, 2_000_000 + i);
+    const history = await listAutosaveHistory();
+    expect(history).toHaveLength(10);
+    expect(history[0].label).toBe('snap-11');
+  });
+});
