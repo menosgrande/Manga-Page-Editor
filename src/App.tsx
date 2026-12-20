@@ -1244,7 +1244,7 @@ export default function App() {
   const renderSvgPng=async(mutate?:(clone:SVGSVGElement)=>void):Promise<Blob|null>=>{
     const canvas=await renderSvgCanvas(mutate);
     if(!canvas)return null;
-    return new Promise(resolve=>canvas.toBlob(b=>resolve(b),'image/png'));
+    return new Promise(resolve=>canvas.toBlob(b=>resolve(b&&b.size>0?b:null),'image/png'));
   };
   const renderCurrentPng=()=>renderSvgPng();
   const exportCurrentPng=async(filename:string):Promise<boolean>=>{const blob=await renderCurrentPng();if(!blob)return false;download(blob,filename);return true;};
