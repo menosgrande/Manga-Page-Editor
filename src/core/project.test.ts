@@ -76,7 +76,10 @@ describe('project normalization', () => {
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: 'yes' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     const custom = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'black', visible: true, width: 3, outerWidth: 12 } }, panels: [panel], assets: [], images: [], bubbles: [] });
     expect(custom.pages[0].page.panelBorder).toEqual({ color: '#000000', visible: true, width: 3, outerWidth: 12, gutter: 0, fill: 'none' });
-    expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, width: 0 } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
+    // Width 0 is valid since the thickness sliders landed (0 = no line).
+    const zero = normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, width: 0, outerWidth: 0 } }, panels: [panel], assets: [], images: [], bubbles: [] });
+    expect(zero.pages[0].page.panelBorder).toEqual({ color: '#ffffff', visible: true, width: 0, outerWidth: 0, gutter: 0, fill: 'none' });
+    expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, width: -1 } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
     expect(() => normalizeProject({ version: 2, page: { ...page, panelBorder: { color: 'white', visible: true, outerWidth: 'thick' } }, panels: [panel], assets: [], images: [], bubbles: [] })).toThrow('ページ設定が不正です');
   });
 
