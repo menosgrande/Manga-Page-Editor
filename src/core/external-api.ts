@@ -1,5 +1,3 @@
-import { sanitizeAutosaveSlotId } from './autosave';
-
 /**
  * External interface over window.postMessage, so a host page (or another
  * tool embedding the editor in an iframe) can inject a project, read the
@@ -61,8 +59,13 @@ export function externalError(id: string | number | null, code: string, message:
 export function parseLoadProjectParams(params: Record<string, unknown>): { project: unknown; slotId: string } {
   if (!('project' in params)) throw new Error('params.project（Project JSON）が必要です');
   // Default to a dedicated slot so injection never overwrites the main autosave.
-  const slotId = params.slotId === undefined ? 'external' : sanitizeAutosaveSlotId(params.slotId);
-  return { project: params.project, slotId };
+  // An explicit slot must be valid and must not be 'main': invalid values are
+  // rejected, never rounded to 'main' (that rounding was an overwrite hole).
+  if (params.slotId === undefined) return { project: params.project, slotId: 'external' };
+  if (typeof params.slotId !== 'string' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(params.slotId) || params.slotId === 'main') {
+    throw new Error("params.slotIdは'main'以外の[a-z0-9][a-z0-9-]{0,31}で指定してください");
+  }
+  return { project: params.project, slotId: params.slotId };
 }
 
 /** exportPng params: optional scale 1-4 (defaults to the editor's current setting). */
@@ -81,4 +84,31 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error('PNGの読み取りに失敗しました'));
     reader.readAsDataURL(blob);
   });
+}
+
+/**
+ * Origins allowed to call non-ping methods, from the editor URL:
+ *   ?mpeAllowOrigin=https://host.example
+ * Repeatable and comma-separated. Only http(s) origins are kept; paths,
+ * wildcards and malformed values are dropped. Same-origin callers are
+ * always allowed; everyone else is denied by default.
+ */
+export function parseAllowedExternalOrigins(search: string): string[] {
+  const allowed: string[] = [];
+  for (const value of new URLSearchParams(search).getAll('mpeAllowOrigin')) {
+    for (const part of value.split(',')) {
+      try {
+        const url = new URL(part.trim());
+        if ((url.protocol === 'https:' || url.protocol === 'http:') && !allowed.includes(url.origin)) {
+          allowed.push(url.origin);
+        }
+      } catch { /* malformed entry: ignore */ }
+    }
+  }
+  return allowed;
+}
+
+export function isExternalOriginAllowed(origin: string, selfOrigin: string, allowedOrigins: readonly string[]): boolean {
+  if (!origin || origin === 'null') return false;
+  return origin === selfOrigin || allowedOrigins.includes(origin);
 }

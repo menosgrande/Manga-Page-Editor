@@ -46,8 +46,8 @@ async function renderApp(): Promise<HTMLElement> {
   return container;
 }
 
-async function send(data: unknown) {
-  const event = new window.MessageEvent('message', { data, origin: 'https://host.example' });
+async function send(data: unknown, origin: string = window.location.origin) {
+  const event = new window.MessageEvent('message', { data, origin });
   Object.defineProperty(event, 'source', {
     value: { postMessage: (payload: unknown) => { replies.push(payload); } },
   });
@@ -102,6 +102,23 @@ describe('external postMessage interface', () => {
     await send({ type: 'mpe:request', id: 'g2', method: 'getProject' });
     const get = replies[1] as { result: { project: Project } };
     expect(get.result.project.pages[0].id).toBe('ext-page');
+  });
+
+  it('denies cross-origin non-ping calls unless explicitly allowed', async () => {
+    await renderApp();
+    await send({ type: 'mpe:request', id: 'p2', method: 'ping' }, 'https://host.example');
+    expect(replies[0]).toMatchObject({ ok: true });
+    await send({ type: 'mpe:request', id: 'g3', method: 'getProject' }, 'https://host.example');
+    expect(replies[1]).toMatchObject({ ok: false, error: { code: 'forbidden_origin' } });
+    await send({ type: 'mpe:request', id: 'l2', method: 'loadProject', params: { project: externalProject, slotId: 'main' } });
+    expect(replies[2]).toMatchObject({ ok: false, error: { code: 'invalid_request' } });
+    window.history.pushState(null, '', '/?mpeAllowOrigin=https://host.example');
+    try {
+      await send({ type: 'mpe:request', id: 'g4', method: 'getProject' }, 'https://host.example');
+      expect(replies[3]).toMatchObject({ ok: true });
+    } finally {
+      window.history.pushState(null, '', '/');
+    }
   });
 
   it('rejects an invalid project with an error envelope', async () => {
