@@ -151,3 +151,13 @@ describe('centerBubbleInPanel', () => {
     expect(placed.y).toBe(bounds.top + 8);
   });
 });
+
+
+describe('placeBubbleInPanel focal avoidance', () => {
+  it('avoids the panel image focal point instead of the default zone', () => {
+    // Focal face in the top-right: first bubble should not sit there.
+    const placed = placeBubbleInPanel(bubble(), bounds, [], undefined, { x: 350, y: 60 });
+    const overlapsFocal = placed.x < 350 && placed.x + placed.width > 350 && placed.y < 60 && placed.y + placed.height > 60;
+    expect(overlapsFocal).toBe(false);
+  });
+});

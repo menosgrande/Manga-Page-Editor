@@ -70,7 +70,7 @@ function fieldValue(el: HTMLElement, label: string): number {
 }
 
 describe('layout-feel defaults', () => {
-  it('adds a panel bubble near the panel center, ready to type', async () => {
+  it('adds a panel bubble in a corner avoiding the center, ready to type', async () => {
     const el = await renderApp();
     await click(el.querySelector('.layer-group-head'));
     const bar = el.querySelector('.context-strip') as HTMLElement;
@@ -79,12 +79,12 @@ describe('layout-feel defaults', () => {
     const x = fieldValue(el, 'X位置');
     const y = fieldValue(el, 'Y位置');
     const width = fieldValue(el, '幅');
-    // Page is 800x1131 with a 16px gutter: the fresh bubble centers
-    // on the panel (400, 565.5) so typing starts with no adjustment;
-    // corner seating is the explicit re-seat action instead.
+    // Page is 800x1131 with a 16px gutter: the fresh bubble seats in
+    // the reading-order corner (top-right), avoiding the panel center
+    // where the face usually is; typing grows it from there.
     const height = fieldValue(el, '高さ');
-    expect(x + width / 2).toBe(400);
-    expect(Math.abs(y + height / 2 - 565.5)).toBeLessThanOrEqual(1);
+    expect(x + width / 2).toBeGreaterThan(500);
+    expect(y + height / 2).toBeLessThan(300);
     expect(fieldValue(el, '行間')).toBe(1.25);
     // Color-page bubble defaults: 90% white, fine 2px outline.
     const fillOpacity = el.querySelector('input[aria-label="吹き出しの中の不透明度"]') as HTMLInputElement | null;

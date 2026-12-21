@@ -370,20 +370,21 @@ describe('fresh page and bubble defaults', () => {
     expect(guide?.querySelector('li.current')?.textContent).toContain('コマ割り');
   });
 
-  it('adds a bubble near the panel center, ready to type, with shape/tail/size first and fonts folded', async () => {
+  it('adds a bubble in a panel corner avoiding the center, ready to type, with shape/tail/size first and fonts folded', async () => {
     const el = await renderFresh();
     const svg = el.querySelector('svg.page-svg');
     await act(async () => {
       svg?.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 500, button: 0 }));
     });
     await clickButton(el, (b) => b.getAttribute('aria-label') === 'このコマに吹き出しを追加', 'add bubble');
-    // Inline editor is open on the fresh bubble, centered in the panel.
+    // Inline editor is open on the fresh bubble, seated in the
+    // reading-order corner (top-right) instead of over the panel center.
     const editor = el.querySelector('foreignObject');
     expect(editor).toBeTruthy();
     const cx = Number(editor?.getAttribute('x')) + Number(editor?.getAttribute('width')) / 2;
     const cy = Number(editor?.getAttribute('y')) + Number(editor?.getAttribute('height')) / 2;
-    expect(Math.abs(cx - 400)).toBeLessThan(60);
-    expect(Math.abs(cy - 565)).toBeLessThan(80);
+    expect(cx).toBeGreaterThan(500);
+    expect(cy).toBeLessThan(300);
     expect(el.querySelector('.bubble-inline-edit')).toBeTruthy();
     // Right panel order: shape, tail, size, then folded fonts and detail.
     const pane = el.querySelector('.property-pane');

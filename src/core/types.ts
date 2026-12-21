@@ -24,6 +24,10 @@ export type ImageItem = {
   width: number; height: number; rotation: number; panelId: string | null; opacity: number; keepAspectRatio?: boolean; flipX?: boolean;
   zIndex?: number; hidden?: boolean; locked?: boolean; groupId?: string;
   coverMode?: boolean;
+  /** Focal point in image coordinates, 0..1. Cover remaps keep this
+   * point at the same relative position in the panel; undefined =
+   * derived from the panel center on first remap. */
+  focalX?: number; focalY?: number;
   /** Monochrome / contrast adjustment for print conversion. Contrast 1 = unchanged. */
   grayscale?: boolean; contrast?: number;
   /** Panel background state: cover is maintained, the image sits at the

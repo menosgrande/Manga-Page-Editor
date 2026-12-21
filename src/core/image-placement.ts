@@ -164,6 +164,30 @@ export function pointInPlacement(placement: Placement, rotation: number, point: 
  * enlarging a panel never reveals empty margins. Other images scale
  * uniformly to stay inside proportionally.
  */
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/** Focal point (image coords 0..1) currently at the panel center. */
+export function deriveFocal(image: Placement, bounds: Bounds): { focalX: number; focalY: number } {
+  return {
+    focalX: clamp01((bounds.left + bounds.width / 2 - image.x) / Math.max(1, image.width)),
+    focalY: clamp01((bounds.top + bounds.height / 2 - image.y) / Math.max(1, image.height)),
+  };
+}
+
+/** Reposition a cover image so the focal point sits at the panel center
+ * (pan-clamped so coverage is kept), and store the focal point. */
+export function applyFocal(image: ImageItem, bounds: Bounds, focal: { focalX: number; focalY: number }): ImageItem {
+  const focalX = clamp01(focal.focalX);
+  const focalY = clamp01(focal.focalY);
+  const placement = clampPan({
+    x: bounds.left + bounds.width / 2 - focalX * image.width,
+    y: bounds.top + bounds.height / 2 - focalY * image.height,
+    width: image.width,
+    height: image.height,
+  }, bounds);
+  return { ...image, ...placement, focalX, focalY };
+}
+
 export function remapImageToBounds(image: ImageItem, oldBounds: Bounds, newBounds: Bounds): ImageItem {
   if (oldBounds.width <= 0 || oldBounds.height <= 0 || newBounds.width <= 0 || newBounds.height <= 0) {
     return image;
@@ -187,8 +211,22 @@ export function remapImageToBounds(image: ImageItem, oldBounds: Bounds, newBound
     width,
     height,
   };
-  if (coverIntent) placement = clampPan(placement, newBounds);
-  return { ...image, ...placement };
+  if (!coverIntent) return { ...image, ...placement };
+  // Keep the focal point (face/subject) at the same relative position
+  // in the panel across resize / re-layout, instead of drifting with
+  // the image center when the crop aspect changes.
+  const focal = image.focalX !== undefined && image.focalY !== undefined
+    ? { focalX: clamp01(image.focalX), focalY: clamp01(image.focalY) }
+    : deriveFocal(image, oldBounds);
+  const relX = (image.x + focal.focalX * image.width - oldBounds.left) / oldBounds.width;
+  const relY = (image.y + focal.focalY * image.height - oldBounds.top) / oldBounds.height;
+  placement = clampPan({
+    x: newBounds.left + relX * newBounds.width - focal.focalX * width,
+    y: newBounds.top + relY * newBounds.height - focal.focalY * height,
+    width,
+    height,
+  }, newBounds);
+  return { ...image, ...placement, ...focal };
 }
 
 
@@ -406,6 +444,8 @@ export type AssetPlacement = Placement & {
   kind: AssetPlacementKind;
   coverMode?: boolean;
   backgroundFixed?: boolean;
+  focalX?: number;
+  focalY?: number;
 };
 
 /**
@@ -437,10 +477,12 @@ export function placementForAsset(
     if (asset.hasAlpha) {
       return { ...groundedPlacement(aspect, target.bounds), kind: 'front' };
     }
+    const fit = coverFit(aspect, target.bounds);
+    const focal = deriveFocal(fit, target.bounds);
     if (!target.panelImageCount) {
-      return { ...coverFit(aspect, target.bounds), kind: 'cover', coverMode: true };
+      return { ...fit, ...focal, kind: 'cover', coverMode: true };
     }
-    return { ...coverFit(aspect, target.bounds), kind: 'background', coverMode: true, backgroundFixed: true };
+    return { ...fit, ...focal, kind: 'background', coverMode: true, backgroundFixed: true };
   }
   if (asset.hasAlpha) {
     const sprite = spritePlacement(aspect, target.pageSize, 'center');
