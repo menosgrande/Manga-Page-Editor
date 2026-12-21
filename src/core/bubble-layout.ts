@@ -123,9 +123,20 @@ export function placeBubbleInPanel(
   bounds: PanelBounds,
   existing: Bubble[],
   inset = PANEL_EDGE_INSET,
+  focalPoint?: { x: number; y: number } | null,
 ): Bubble {
   let best: { corner: Corner; x: number; y: number; score: number } | null = null;
-  const zone = faceRiskZone(bounds);
+  // When the panel image carries a focal point (face/subject), avoid
+  // that spot specifically; otherwise fall back to the upper-middle
+  // face-risk prior.
+  const zone = focalPoint
+    ? {
+        x: focalPoint.x - bounds.width * 0.23,
+        y: focalPoint.y - bounds.height * 0.24,
+        width: bounds.width * 0.46,
+        height: bounds.height * 0.48,
+      }
+    : faceRiskZone(bounds);
   CORNER_ORDER.forEach((corner, index) => {
     const cornerPos = cornerPosition(corner, bubble, bounds, inset);
     // A bubble larger than the panel cannot be made to fit by corner

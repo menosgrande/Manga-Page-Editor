@@ -391,6 +391,8 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         keepAspectRatio: typeof raw.keepAspectRatio === 'boolean' ? raw.keepAspectRatio : undefined,
         flipX: typeof raw.flipX === 'boolean' ? raw.flipX : undefined,
         coverMode: typeof raw.coverMode === 'boolean' ? raw.coverMode : undefined,
+        focalX: isFiniteNumber(raw.focalX) ? clamp(raw.focalX, 0, 1) : undefined,
+        focalY: isFiniteNumber(raw.focalY) ? clamp(raw.focalY, 0, 1) : undefined,
         backgroundFixed: typeof raw.backgroundFixed === 'boolean' ? raw.backgroundFixed : undefined,
         grayscale: typeof raw.grayscale === 'boolean' ? raw.grayscale : undefined,
         contrast: isFiniteNumber(raw.contrast) ? clamp(raw.contrast, 0.3, 2.5) : undefined,

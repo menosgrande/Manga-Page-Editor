@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampPan, containFit, coverFit, coversBounds, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, placementForAsset, pointInPlacement, resolveImagePlacementTarget, scaleFromHandle, zoomAtPoint } from './image-placement';
+import { applyFocal, clampPan, deriveFocal, remapImageToBounds, containFit, coverFit, coversBounds, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, placementForAsset, pointInPlacement, resolveImagePlacementTarget, scaleFromHandle, zoomAtPoint } from './image-placement';
 import { buildPanelTopology, splitPanelTopology } from './topology';
 import type { Panel } from './types';
 
@@ -270,5 +270,45 @@ describe('resolveImagePlacementTarget', () => {
   it('stale ids fall through to the next rule', () => {
     expect(resolveImagePlacementTarget('gone', 'p1', panels)).toBe('p1');
     expect(resolveImagePlacementTarget('gone', 'also-gone', panels)).toBeNull();
+  });
+});
+
+describe('focal point retention', () => {
+  const coverImage = (partial = {}) => ({
+    id: 'img', name: 'a.png', x: -100, y: 50, width: 800, height: 400,
+    rotation: 0, panelId: 'panel-1', opacity: 1, coverMode: true, ...partial,
+  });
+
+  it('placementForAsset stores a focal point for cover placements', () => {
+    const placed = placementForAsset({ width: 400, height: 800, hasAlpha: false }, { bounds, panelImageCount: 0, pageSize: { width: 800, height: 1131 } });
+    expect(placed.focalX).toBeCloseTo(0.5);
+    expect(placed.focalY).toBeGreaterThan(0);
+    expect(placed.focalY).toBeLessThan(0.5);
+  });
+
+  it('remap keeps the focal point at the same relative panel position', () => {
+    // Focal face at image x=25%: screen x = -100 + 200 = 100 (panel left edge area, rel 0).
+    const image = coverImage({ focalX: 0.25, focalY: 0.5 });
+    const wide = panelBounds([{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 600 }, { x: 0, y: 600 }]);
+    const moved = remapImageToBounds(image, bounds, wide);
+    expect(moved.focalX).toBe(0.25);
+    const relX = (moved.x + 0.25 * moved.width - wide.left) / wide.width;
+    expect(relX).toBeCloseTo(0, 1);
+    expect(coversBounds(moved, wide)).toBe(true);
+  });
+
+  it('remap derives and stores focal for legacy images without one', () => {
+    const wide = panelBounds([{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 300 }, { x: 0, y: 300 }]);
+    const moved = remapImageToBounds(coverImage(), bounds, wide);
+    expect(moved.focalX).toBeCloseTo(0.5);
+    expect(moved.focalY).toBeCloseTo(0.5);
+  });
+
+  it('applyFocal centers the focal point and keeps coverage', () => {
+    const moved = applyFocal(coverImage(), bounds, { focalX: 0.25, focalY: 0.5 });
+    expect(moved.x + 0.25 * moved.width).toBeCloseTo(bounds.left + bounds.width / 2);
+    expect(moved.focalX).toBe(0.25);
+    expect(coversBounds(moved, bounds)).toBe(true);
+    expect(deriveFocal(moved, bounds).focalX).toBeCloseTo(0.25);
   });
 });
