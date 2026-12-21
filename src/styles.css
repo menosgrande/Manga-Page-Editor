@@ -742,3 +742,19 @@ details.property-section[open]>summary{margin-bottom:4px}
 .minibar-value{font-size:11px;color:#aeb8c6;min-width:20px;text-align:center;font-variant-numeric:tabular-nums}
 .boundary-dim{position:absolute;z-index:58;pointer-events:none;background:rgba(20,20,24,.92);color:#fff;font-size:12px;font-weight:700;padding:4px 9px;border-radius:999px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .preset-toggle{width:100%;margin:2px 0 10px}
+
+/* Inspection preview (display only; badges carry .editor-only so export
+   strips them, and gray/silent are CSS classes the exporter never sees) */
+.inspect-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 14px;border-bottom:1px solid var(--line,#30343c);background:#23262e}
+.inspect-bar-label{font-size:11px;font-weight:700;color:#c6cdd8;margin-right:2px}
+.inspect-toggle{height:26px;border:1px solid #393e48;border-radius:13px;background:#252931;color:#aeb5c0;padding:0 12px;font:inherit;font-size:11px;cursor:pointer}
+.inspect-toggle:hover{background:#303641;color:#fff}
+.inspect-toggle.on{background:#e5e8ed;color:#1d2026;border-color:#e5e8ed;font-weight:700}
+.inspect-bar-note{font-size:10px;color:#77818f;margin-left:4px}
+.page-svg.preview .editor-only.inspect-only{display:block}
+.page-svg.inspect-gray{filter:grayscale(1)}
+.page-svg.inspect-silent [data-layer="bubble"]{display:none}
+.inspect-order-badge{fill:#d84e55;stroke:#fff;stroke-width:2.5}
+.inspect-order-num{fill:#fff;font-size:19px;font-weight:800;font-family:Inter,sans-serif}
+.inspect-area-pill{fill:rgba(20,22,27,.82)}
+.inspect-area-text{fill:#fff;font-size:16px;font-weight:700;font-family:Inter,sans-serif}
