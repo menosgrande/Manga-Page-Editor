@@ -15,7 +15,7 @@ import { bubbleDialogueAdvice, panelDialogueLoad, suggestPanelAllocations } from
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
 import { alignSprite, clampPan, containFit, coverFit, coversBounds, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
 import { clearAutosave, listAutosaveHistory, listAutosaveSlots, loadAutosave, saveAutosave, saveAutosaveHistory, type AutosaveHistoryEntry, type AutosaveRecord, type AutosaveSlotInfo } from './core/autosave';
-import { blobToDataUrl, EXTERNAL_API_VERSION, EXTERNAL_METHODS, externalError, externalSuccess, parseExportPngParams, parseExternalRequest, parseLoadProjectParams } from './core/external-api';
+import { blobToDataUrl, EXTERNAL_API_VERSION, EXTERNAL_METHODS, externalError, externalSuccess, parseAllowedExternalOrigins, isExternalOriginAllowed, parseExportPngParams, parseExternalRequest, parseLoadProjectParams } from './core/external-api';
 import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelArea, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
 import { effectLines, EFFECT_LABELS } from './core/effects';
 import { createBlankPage, duplicatePage } from './core/pages';
@@ -1225,6 +1225,10 @@ export default function App() {
       if(!api){reply(externalError(id,'not_ready','エディタの準備ができていません'));return;}
       try{
         if(method==='ping'){reply(externalSuccess(id,{version:EXTERNAL_API_VERSION,methods:[...EXTERNAL_METHODS]}));return;}
+        // Non-ping methods expose/overwrite project data: same-origin by
+        // default, cross-origin only when explicitly allowed via
+        // ?mpeAllowOrigin=<origin> on the editor URL.
+        if(!isExternalOriginAllowed(event.origin,window.location.origin,parseAllowedExternalOrigins(window.location.search))){reply(externalError(id,'forbidden_origin','このoriginからは呼び出せません（同一origin、またはURLのmpeAllowOriginで許可されたoriginのみ）'));return;}
         if(method==='getProject'){reply(externalSuccess(id,{project:api.project}));return;}
         if(method==='loadProject'){
           const {project:source,slotId}=parseLoadProjectParams(params);

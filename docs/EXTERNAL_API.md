@@ -35,6 +35,7 @@ iframe.contentWindow.postMessage(
 | `unknown_method` | 未対応のmethod |
 | `export_failed` | PNG生成失敗（理由はmessage） |
 | `not_ready` | エディタ初期化前 |
+| `forbidden_origin` | 許可されていないoriginからの非ping呼び出し |
 
 ## メソッド
 
@@ -51,7 +52,8 @@ iframe.contentWindow.postMessage(
   `invalid_request` で、エディタ状態は変わらない。
 - 投入先の自動保存スロットは既定で `external`。**メインの自動保存
   （`main`）は上書きされない。** 以後の編集の自動保存もそのスロットへ行く。
-  `slotId` は `[a-z0-9][a-z0-9-]{0,31}` のみ有効で、不正な値は `main` に丸められる。
+  `slotId` は `main` 以外の `[a-z0-9][a-z0-9-]{0,31}` のみ有効。`main` 指定や不正な値は
+  `invalid_request` で拒否される（丸められない）。
 - 投入直前のエディタ状態は自動保存履歴にスナップショットされる。
 - 結果：`{ slotId, pages }`（投入先スロットとページ数）
 
@@ -84,8 +86,10 @@ iframe.contentWindow.postMessage(
 ## セキュリティ上の注意
 
 - 応答はリクエストの送信元ウィンドウへ、その `origin` 宛てに返す。
-- 受け付け側でoriginの許可リストは持っていない。任意の埋め込み元から
-  プロジェクト投入・取得・出力が可能になるため、機密プロジェクトを
-  開いた状態で未知のページに埋め込まないこと。投入がメイン自動保存を
-  上書きしない設計は、誤操作・事故の被害を抑えるためのもので、
-  悪意ある埋め込み元への防御ではない。
+- `ping` 以外（`loadProject` / `getProject` / `exportPng`）は、同一originからの
+  呼び出しのみ既定で許可される。別originのホストから使う場合は、エディタの
+  URLに `?mpeAllowOrigin=https://host.example` を付けて明示的に許可する
+  （繰り返し指定・カンマ区切り可、http/httpsのoriginのみ有効、ワイルドカード不可）。
+  許可されていないoriginには `forbidden_origin` を返す。
+- 投入先スロットに `main` は指定できない。メイン自動保存は外部投入では
+  上書きされない。
