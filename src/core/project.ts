@@ -350,6 +350,7 @@ export function normalizeProjectWithReport(input: unknown): NormalizeReport {
         panelId: typeof raw.panelId === 'string' && panelIds.has(raw.panelId) ? raw.panelId : null,
         clipToPanel: typeof raw.clipToPanel === 'boolean' ? raw.clipToPanel : undefined,
         manualSize: typeof raw.manualSize === 'boolean' ? raw.manualSize : undefined,
+        speaker: typeof raw.speaker === 'string' && raw.speaker.length <= 40 ? raw.speaker : undefined,
         textOffsetX: optionalNumber(raw.textOffsetX, -400, 400),
         textOffsetY: optionalNumber(raw.textOffsetY, -400, 400),
       });

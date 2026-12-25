@@ -92,6 +92,8 @@ export type Bubble = {
   textOffsetX?: number; textOffsetY?: number;
   /** Size was set by hand (handles / numeric): text edits no longer refit it. */
   manualSize?: boolean;
+  /** Speaker name from script assembly; informational, not rendered. */
+  speaker?: string;
 };
 /** Effect lines (効果線): concentration lines or speed lines in a box,
  * clipped to their panel when they have one. */

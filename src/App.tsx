@@ -15,7 +15,8 @@ import { bubbleDialogueAdvice, panelDialogueLoad, suggestPanelAllocations } from
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
 import { alignSprite, applyFocal, clampPan, deriveFocal, containFit, coverFit, coversBounds, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
 import { clearAutosave, listAutosaveHistory, listAutosaveSlots, loadAutosave, saveAutosave, saveAutosaveHistory, type AutosaveHistoryEntry, type AutosaveRecord, type AutosaveSlotInfo } from './core/autosave';
-import { blobToDataUrl, EXTERNAL_API_VERSION, EXTERNAL_METHODS, externalError, externalSuccess, parseAllowedExternalOrigins, isExternalOriginAllowed, parseExportPngParams, parseExternalRequest, parseLoadProjectParams } from './core/external-api';
+import { blobToDataUrl, EXTERNAL_API_VERSION, EXTERNAL_METHODS, externalError, externalSuccess, parseAllowedExternalOrigins, isExternalOriginAllowed, parseExportPngParams, parseExternalRequest, parseLoadProjectParams, parseAssemblePageParams } from './core/external-api';
+import { assembleScriptPage, type ScriptPage } from './core/script-assembly';
 import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelArea, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
 import { effectLines, EFFECT_LABELS } from './core/effects';
 import { createBlankPage, duplicatePage } from './core/pages';
@@ -1240,6 +1241,17 @@ export default function App() {
           await saveAutosave(normalized,{slotId,label:'外部投入'}).catch(()=>{});
           refreshAutosaveLists();
           reply(externalSuccess(id,{slotId,pages:normalized.pages.length}));
+          return;
+        }
+        if(method==='assemblePage'){
+          const {script,template,slotId}=parseAssemblePageParams(params);
+          const assembled=assembleScriptPage(script as ScriptPage,{template});
+          const normalized=normalizeProject(assembled.project);
+          await saveAutosaveHistory(api.project,'台本組立前の状態').catch(()=>{});
+          api.applyProject(normalized,{slotId});
+          await saveAutosave(normalized,{slotId,label:'台本組立'}).catch(()=>{});
+          refreshAutosaveLists();
+          reply(externalSuccess(id,{slotId,preset:assembled.preset,warnings:assembled.warnings,panels:assembled.panels,neededImages:assembled.neededImages}));
           return;
         }
         if(method==='exportPng'){

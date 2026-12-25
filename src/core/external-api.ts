@@ -7,12 +7,12 @@
  * Response: { type: 'mpe:response', id, ok: true, result }
  *           { type: 'mpe:response', id, ok: false, error: { code, message } }
  *
- * Methods: 'ping' | 'loadProject' | 'getProject' | 'exportPng'.
+ * Methods: 'ping' | 'loadProject' | 'getProject' | 'exportPng' | 'assemblePage'.
  * See docs/EXTERNAL_API.md for the full contract.
  */
 
 export const EXTERNAL_API_VERSION = 1;
-export const EXTERNAL_METHODS = ['ping', 'loadProject', 'getProject', 'exportPng'] as const;
+export const EXTERNAL_METHODS = ['ping', 'loadProject', 'getProject', 'exportPng', 'assemblePage'] as const;
 export type ExternalMethod = (typeof EXTERNAL_METHODS)[number];
 
 export type ExternalRequest = {
@@ -66,6 +66,32 @@ export function parseLoadProjectParams(params: Record<string, unknown>): { proje
     throw new Error("params.slotIdは'main'以外の[a-z0-9][a-z0-9-]{0,31}で指定してください");
   }
   return { project: params.project, slotId: params.slotId };
+}
+
+/** assemblePage params: storyboard script plus optional preset and slot. */
+export function parseAssemblePageParams(params: Record<string, unknown>): {
+  script: { title?: string; panels: unknown[] };
+  template?: string;
+  slotId: string;
+} {
+  const script = params.script;
+  if (!isRecord(script) || !Array.isArray(script.panels) || script.panels.length === 0) {
+    throw new Error('params.script.panels（コマの配列）が必要です');
+  }
+  if (script.panels.length > 24) throw new Error('params.script.panelsは24コマまでです');
+  for (const panel of script.panels) {
+    if (!isRecord(panel)) throw new Error('script.panelsの各要素はオブジェクトで指定してください');
+  }
+  const template = params.template === undefined ? undefined : params.template;
+  if (template !== undefined && typeof template !== 'string') {
+    throw new Error('params.templateはプリセットIDまたは名前の文字列で指定してください');
+  }
+  const { slotId } = parseLoadProjectParams({ project: null, slotId: params.slotId });
+  return {
+    script: script as { title?: string; panels: unknown[] },
+    ...(template !== undefined ? { template } : {}),
+    slotId,
+  };
 }
 
 /** exportPng params: optional scale 1-4 (defaults to the editor's current setting). */
