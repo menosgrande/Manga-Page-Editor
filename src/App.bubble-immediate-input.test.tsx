@@ -209,4 +209,34 @@ describe('bubble placement immediate text input', () => {
     await undo(); // removes the first bubble
     expect(el.querySelectorAll('[data-layer="bubble"]')).toHaveLength(0);
   });
+
+  it('prevents the placing click from stealing focus back (real-browser blur)', async () => {
+    // In a real browser the placement click's default focus change
+    // blurs the just-opened inline editor shut (focus ends on BODY),
+    // so canvas placement must preventDefault the pointerdown.
+    // jsdom does not reproduce the blur; assert the prevention and
+    // the focused editor for both canvas routes.
+    const el = await renderApp();
+    await click(buttonByLabel(el, 'テキスト'));
+    await click(buttonByLabel(el, '丸'));
+    const ev1 = new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 400, clientY: 500 });
+    await act(async () => {
+      el.querySelector('svg.page-svg')?.dispatchEvent(ev1);
+    });
+    expect(ev1.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(inlineEditor(el));
+    await act(async () => {
+      inlineEditor(el)?.blur();
+    });
+
+    await click(buttonByLabel(el, 'テキスト'));
+    await click(buttonByLabel(el, 'テキストのみ'));
+    const ev2 = new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 700 });
+    await act(async () => {
+      el.querySelector('svg.page-svg')?.dispatchEvent(ev2);
+    });
+    expect(ev2.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(inlineEditor(el));
+    expect(inlineEditor(el)?.value).toBe('文字');
+  });
 });
