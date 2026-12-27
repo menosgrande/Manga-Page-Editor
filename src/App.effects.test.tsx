@@ -76,7 +76,7 @@ describe('effect lines', () => {
 
     const effectGroup = el.querySelector('[data-layer="effect"]');
     expect(effectGroup).toBeTruthy();
-    expect(effectGroup?.querySelectorAll('line').length).toBeGreaterThan(30);
+    expect(effectGroup?.querySelectorAll('path').length).toBe(44) // weak default density;
     expect(effectGroup?.getAttribute('clip-path')).toContain('clip-');
     // Inspector shows effect controls; layer list names the effect.
     expect(el.querySelector('input[aria-label="効果線の本数"]')).toBeTruthy();

@@ -160,8 +160,8 @@ describe('layout-feel defaults', () => {
     const bar = el.querySelector('.context-strip') as HTMLElement;
     await click(buttonByLabel(bar, 'このコマに集中線を追加'));
     const inner = el.querySelector('input[aria-label="中心の空き"]') as HTMLInputElement | null;
-    expect(Number(inner?.value)).toBeCloseTo(0.62, 5);
+    expect(Number(inner?.value)).toBeCloseTo(0.68, 5);
     const opacity = el.querySelector('input[aria-label="効果線の不透明度"]') as HTMLInputElement | null;
-    expect(Number(opacity?.value)).toBeCloseTo(0.28, 5);
+    expect(Number(opacity?.value)).toBeCloseTo(0.18, 5);
   });
 });

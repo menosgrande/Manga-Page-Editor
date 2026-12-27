@@ -19,7 +19,7 @@ describe('effectLines', () => {
       const outer = Math.hypot(line.x2 - cx, line.y2 - cy);
       expect(outer).toBeGreaterThan(inner);
       // Nothing crosses the clear middle.
-      expect(inner).toBeGreaterThan(30);
+      expect(inner).toBeGreaterThan(4);
     }
   });
 
@@ -40,6 +40,38 @@ describe('effectLines', () => {
       expect(line.x2).toBeCloseTo(line.x1, 6);
       expect(line.y2).toBeGreaterThan(line.y1);
     }
+  });
+
+  it('varies line length and width widely (hand-drawn jitter)', () => {
+    const lines = effectLines({ ...base, density: 80, lineWidth: 2 });
+    const lengths = lines.map(l => Math.hypot(l.x2 - l.x1, l.y2 - l.y1));
+    const widths = lines.map(l => l.width);
+    expect(Math.max(...lengths) / Math.min(...lengths)).toBeGreaterThan(2);
+    expect(Math.max(...widths) / Math.min(...widths)).toBeGreaterThan(3);
+    const speed = effectLines({ ...base, kind: 'speed', density: 80, lineWidth: 2 });
+    const sl = speed.map(l => Math.hypot(l.x2 - l.x1, l.y2 - l.y1));
+    expect(Math.max(...sl) / Math.min(...sl)).toBeGreaterThan(3);
+  });
+
+  it('clusters with blank sectors, ragged stops and slight bends', () => {
+    const lines = effectLines({ ...base, density: 80, innerRadius: 0.5 });
+    // Every concentration line carries a bend control point off its chord.
+    const bends = lines.map(l => {
+      const mx = (l.x1 + l.x2) / 2, my = (l.y1 + l.y2) / 2;
+      return Math.hypot((l.cx ?? mx) - mx, (l.cy ?? my) - my);
+    });
+    expect(Math.max(...bends)).toBeGreaterThan(2);
+    // Inner stopping distances scatter widely (no clean elliptical rim).
+    const inners = lines.map(l => Math.hypot(l.x1 - 300, l.y1 - 250));
+    expect(Math.max(...inners) / Math.min(...inners)).toBeGreaterThan(1.8);
+    // Angular coverage has a real blank sector.
+    const angles = lines.map(l => Math.atan2(l.y1 - 250, l.x1 - 300)).sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let i = 0; i < angles.length; i++) {
+      const next = angles[(i + 1) % angles.length] + (i === angles.length - 1 ? Math.PI * 2 : 0);
+      maxGap = Math.max(maxGap, next - angles[i]);
+    }
+    expect(maxGap).toBeGreaterThan(0.35);
   });
 
   it('clamps density to a sane range', () => {
