@@ -7,6 +7,7 @@ import {
   parseLoadProjectParams,
   parseAllowedExternalOrigins,
   isExternalOriginAllowed,
+  parseUrlProjectParams,
 } from './external-api';
 
 describe('external postMessage interface', () => {
@@ -51,5 +52,35 @@ describe('external postMessage interface', () => {
   it('builds documented response envelopes', () => {
     expect(externalSuccess('a', { pong: true })).toEqual({ type: 'mpe:response', id: 'a', ok: true, result: { pong: true } });
     expect(externalError('a', 'x', 'y')).toEqual({ type: 'mpe:response', id: 'a', ok: false, error: { code: 'x', message: 'y' } });
+  });
+});
+
+describe('URL parameter project injection', () => {
+  const encode = (value: unknown) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+
+  it('returns null when the parameter is absent', () => {
+    expect(parseUrlProjectParams('?v=1')).toBeNull();
+  });
+
+  it('decodes a base64url project into the external slot by default', () => {
+    const project = { version: 3, pages: [], assets: [], note: '日本語' };
+    const parsed = parseUrlProjectParams(`?mpeProject=${encode(project)}`);
+    expect(parsed?.slotId).toBe('external');
+    expect(parsed?.project).toEqual(project);
+  });
+
+  it('accepts an explicit slot but never main or invalid names', () => {
+    const encoded = encode({ version: 3 });
+    expect(parseUrlProjectParams(`?mpeProject=${encoded}&mpeSlot=draft-2`)?.slotId).toBe('draft-2');
+    expect(() => parseUrlProjectParams(`?mpeProject=${encoded}&mpeSlot=main`)).toThrow();
+    expect(() => parseUrlProjectParams(`?mpeProject=${encoded}&mpeSlot=Bad_Name`)).toThrow();
+  });
+
+  it('rejects undecodable payloads', () => {
+    expect(() => parseUrlProjectParams('?mpeProject=%%%')).toThrow();
+    expect(() => parseUrlProjectParams(`?mpeProject=${encode('not json object')}`)).not.toThrow();
   });
 });

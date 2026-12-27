@@ -112,3 +112,46 @@ export function isExternalOriginAllowed(origin: string, selfOrigin: string, allo
   if (!origin || origin === 'null') return false;
   return origin === selfOrigin || allowedOrigins.includes(origin);
 }
+
+/** Upper bound for a URL-carried project (encoded length). Larger projects
+ * belong in loadProject / file load; URLs are for small generated pages. */
+export const MAX_URL_PROJECT_CHARS = 1_500_000;
+
+/**
+ * Project injection via URL parameters, for hosts that can only open a
+ * link: ?mpeProject=<base64url UTF-8 JSON>&mpeSlot=<slotId>
+ * The slot defaults to 'external' and may never be 'main', so opening the
+ * link cannot overwrite the user's main autosave. Returns null when the
+ * parameter is absent; throws with a user-facing message when present
+ * but invalid.
+ */
+export function parseUrlProjectParams(search: string): { project: unknown; slotId: string } | null {
+  const params = new URLSearchParams(search);
+  const encoded = params.get('mpeProject');
+  if (encoded === null) return null;
+  if (encoded.length > MAX_URL_PROJECT_CHARS) {
+    throw new Error('URLのプロジェクトが大きすぎます（loadProjectかファイル読み込みを使ってください）');
+  }
+  const slotParam = params.get('mpeSlot');
+  let slotId = 'external';
+  if (slotParam !== null) {
+    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(slotParam) || slotParam === 'main') {
+      throw new Error("mpeSlotは'main'以外の[a-z0-9][a-z0-9-]{0,31}で指定してください");
+    }
+    slotId = slotParam;
+  }
+  let json: string;
+  try {
+    const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    json = new TextDecoder().decode(bytes);
+  } catch {
+    throw new Error('URLのプロジェクトを復号できませんでした（base64url形式で指定してください）');
+  }
+  try {
+    return { project: JSON.parse(json) as unknown, slotId };
+  } catch {
+    throw new Error('URLのプロジェクトがJSONとして読めませんでした');
+  }
+}
