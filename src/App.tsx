@@ -14,7 +14,7 @@ import { anchoredBubblePosition, centerBubbleInPanel, placeBubbleInPanel, reposi
 import { bubbleDialogueAdvice, panelDialogueLoad, suggestPanelAllocations } from './core/dialogue-layout';
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
 import { alignSprite, applyFocal, clampPan, deriveFocal, containFit, coverFit, coversBounds, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
-import { clearAutosave, listAutosaveHistory, listAutosaveSlots, loadAutosave, saveAutosave, saveAutosaveHistory, type AutosaveHistoryEntry, type AutosaveRecord, type AutosaveSlotInfo } from './core/autosave';
+import { clearAutosave, deleteAutosaveHistoryEntry, listAutosaveHistory, listAutosaveSlots, loadAutosave, saveAutosave, saveAutosaveHistory, type AutosaveHistoryEntry, type AutosaveRecord, type AutosaveSlotInfo } from './core/autosave';
 import { blobToDataUrl, EXTERNAL_API_VERSION, EXTERNAL_METHODS, externalError, externalSuccess, parseAllowedExternalOrigins, isExternalOriginAllowed, parseExportPngParams, parseExternalRequest, parseLoadProjectParams } from './core/external-api';
 import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelArea, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
 import { effectLines, EFFECT_LABELS } from './core/effects';
@@ -263,6 +263,9 @@ export default function App() {
   const [autosaveSlotId,setAutosaveSlotId] = useState('main');
   const [autosaveSlots,setAutosaveSlots] = useState<AutosaveSlotInfo[]>([]);
   const [autosaveHistory,setAutosaveHistory] = useState<AutosaveHistoryEntry[]>([]);
+  const [newSlotName,setNewSlotName] = useState('');
+  const [confirmDeleteSlotId,setConfirmDeleteSlotId] = useState<string|null>(null);
+  const [confirmDeleteHistoryId,setConfirmDeleteHistoryId] = useState<string|null>(null);
   const refreshAutosaveLists=()=>{listAutosaveSlots().then(setAutosaveSlots).catch(()=>{});listAutosaveHistory().then(setAutosaveHistory).catch(()=>{});};
   const [zoom,setZoom] = useState(.62);
   const initialFitRef = useRef(false);
@@ -1231,7 +1234,11 @@ export default function App() {
   const load=(file:File)=>{if(file.size>64*1024*1024){setNotice('ファイルが大きすぎます（64MBまで読み込めます）');return;}const r=new FileReader();r.onerror=()=>setNotice('ファイルを読み取れませんでした');r.onload=()=>{let parsed:unknown;try{parsed=JSON.parse(String(r.result));}catch{setNotice('JSONとして読み取れませんでした（ファイルが破損している可能性があります）');return;}try{applyProject(parsed);}catch(error){setNotice(`読み込めませんでした：${error instanceof Error?error.message:'不明なエラー'}`);}};r.readAsText(file);};
   const restoreRecovery=()=>{if(!recoveryRecord)return;try{applyProject(recoveryRecord.project);}catch{setNotice('自動保存データを復元できません。破棄して続行してください。');}};
   const discardRecovery=()=>{clearAutosave().then(()=>{setRecoveryRecord(null);setRecoveryCorrupted(false);setRecoveryResolved(true);setNotice('自動保存データを破棄しました');}).catch(()=>setNotice('自動保存データを破棄できませんでした'));};
-  const restoreAutosaveRecord=(record:AutosaveRecord,slotId?:string)=>{try{applyProject(record.project,slotId?{slotId}:{});setNotice('自動保存から復元しました');}catch{setNotice('自動保存データを復元できませんでした');}};
+  const restoreAutosaveRecord=(record:AutosaveRecord,slotId?:string)=>{saveAutosaveHistory(project,'復元前の状態').then(refreshAutosaveLists).catch(()=>{});try{applyProject(record.project,slotId?{slotId}:{});setNotice('自動保存から復元しました（復元前の状態は履歴に残しました）');}catch{setNotice('自動保存データを復元できませんでした');}};
+  const switchAutosaveSlot=(slotId:string)=>{setAutosaveSlotId(slotId);setNotice(`自動保存の保存先をスロット「${slotId}」に切り替えました`);};
+  const createAutosaveSlot=()=>{const slotId=newSlotName.trim();if(!/^[a-z0-9][a-z0-9-]{0,31}$/.test(slotId)){setNotice('スロット名は英小文字・数字・ハイフン（先頭は英数字、32文字まで）で指定してください');return;}saveAutosave(project,{slotId,label:'手動スロット'}).then(()=>{setAutosaveSlotId(slotId);setNewSlotName('');refreshAutosaveLists();setNotice(`スロット「${slotId}」を作り、保存先に切り替えました`);}).catch(()=>setNotice('スロットを作れませんでした'));};
+  const deleteAutosaveSlot=(slotId:string)=>{if(confirmDeleteSlotId!==slotId){setConfirmDeleteSlotId(slotId);return;}setConfirmDeleteSlotId(null);clearAutosave(slotId).then(()=>{if(autosaveSlotId===slotId)setAutosaveSlotId('main');refreshAutosaveLists();setNotice(`スロット「${slotId}」を削除しました`);}).catch(()=>setNotice('スロットを削除できませんでした'));};
+  const deleteHistoryEntry=(historyId:string)=>{if(confirmDeleteHistoryId!==historyId){setConfirmDeleteHistoryId(historyId);return;}setConfirmDeleteHistoryId(null);deleteAutosaveHistoryEntry(historyId).then(()=>{refreshAutosaveLists();setNotice('履歴を1件削除しました');}).catch(()=>setNotice('履歴を削除できませんでした'));};
   // External interface (docs/EXTERNAL_API.md): a host page embedding the
   // editor can inject/read a project and request a PNG via postMessage.
   // Injection lands in its own autosave slot and snapshots the current
@@ -1830,9 +1837,10 @@ export default function App() {
           <p className="hint">プリセットは押すとすぐ反映されます。カスタムは数値を入れて Enter で反映されます。</p>
         </section>
         <section className="property-section"><label>自動保存</label>
-          <p className="hint">現在の保存先スロット：{autosaveSlotId}。外部投入は別スロットに入るため、メインの自動保存は上書きされません。</p>
-          {autosaveSlots.map(slot=><div className="field-row" key={slot.slotId}><span>{slot.slotId}{slot.label?`（${slot.label}）`:''} {new Date(slot.savedAt).toLocaleString('ja-JP')}</span><button className="action-button" aria-label={`スロット ${slot.slotId} を復元`} onClick={()=>{loadAutosave(slot.slotId).then(record=>{if(record)restoreAutosaveRecord(record,slot.slotId);else setNotice('自動保存データがありません');}).catch(()=>setNotice('自動保存データを読み取れませんでした'));}}>復元</button></div>)}
-          {autosaveHistory.length>0&&<><p className="hint">履歴（最大10件）</p>{autosaveHistory.map(entry=><div className="field-row" key={entry.historyId}><span>{entry.label??'自動保存'} {new Date(entry.savedAt).toLocaleString('ja-JP')}</span><button className="action-button" aria-label={`履歴 ${entry.label??''} を復元`} onClick={()=>restoreAutosaveRecord(entry)}>復元</button></div>)}</>}
+          <p className="hint">現在の保存先スロット：{autosaveSlotId}。外部投入は別スロットに入るため、メインの自動保存は上書きされません。復元すると復元前の状態が履歴に残ります。</p>
+          {autosaveSlots.map(slot=><div className="field-row" key={slot.slotId}><span>{slot.slotId}{slot.slotId===autosaveSlotId?'（保存先）':''}{slot.label?`（${slot.label}）`:''} {new Date(slot.savedAt).toLocaleString('ja-JP')}</span><span className="style-control"><button className="action-button" aria-label={`スロット ${slot.slotId} を復元`} onClick={()=>{loadAutosave(slot.slotId).then(record=>{if(record)restoreAutosaveRecord(record,slot.slotId);else setNotice('自動保存データがありません');}).catch(()=>setNotice('自動保存データを読み取れませんでした'));}}>復元</button>{slot.slotId!==autosaveSlotId&&<button className="action-button" aria-label={`保存先をスロット ${slot.slotId} に切り替え`} onClick={()=>switchAutosaveSlot(slot.slotId)}>保存先にする</button>}<button className={confirmDeleteSlotId===slot.slotId?'action-button danger-arm':'action-button'} aria-label={`スロット ${slot.slotId} を削除`} onClick={()=>deleteAutosaveSlot(slot.slotId)}>{confirmDeleteSlotId===slot.slotId?'本当に削除？':'削除'}</button></span></div>)}
+          <div className="field-row"><input aria-label="新しいスロット名" placeholder="新しいスロット名（英小文字・数字・-）" value={newSlotName} onChange={e=>setNewSlotName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')createAutosaveSlot();}}/><button className="action-button" onClick={createAutosaveSlot}>スロットを作って保存先にする</button></div>
+          {autosaveHistory.length>0&&<><p className="hint">履歴（最大10件）</p>{autosaveHistory.map(entry=><div className="field-row" key={entry.historyId}><span>{entry.label??'自動保存'} {new Date(entry.savedAt).toLocaleString('ja-JP')}</span><span className="style-control"><button className="action-button" aria-label={`履歴 ${entry.label??''} を復元`} onClick={()=>restoreAutosaveRecord(entry)}>復元</button><button className={confirmDeleteHistoryId===entry.historyId?'action-button danger-arm':'action-button'} aria-label={`履歴 ${entry.label??''} を削除`} onClick={()=>deleteHistoryEntry(entry.historyId)}>{confirmDeleteHistoryId===entry.historyId?'本当に削除？':'削除'}</button></span></div>)}</>}
         </section><section className="property-section"><label>コマ割り領域</label>
           <p className="hint">領域だけ先に決めて、コマは後から合わせられます。外側にタイトルなどを置けます。境界線をクリックして選び、Deleteキー（または「この線を消す」）で分割を削除（結合）できます。ダブルクリックでも消せます。</p>
           {panelArea?<>

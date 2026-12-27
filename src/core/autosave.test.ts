@@ -40,6 +40,7 @@ describe('IndexedDB autosave', () => {
 
 import {
   clearAutosaveHistory,
+  deleteAutosaveHistoryEntry,
   listAutosaveHistory,
   listAutosaveSlots,
   saveAutosaveHistory,
@@ -71,5 +72,15 @@ describe('autosave slots and history', () => {
     const history = await listAutosaveHistory();
     expect(history).toHaveLength(10);
     expect(history[0].label).toBe('snap-11');
+  });
+
+  it('deletes a single history entry without touching slots', async () => {
+    await saveAutosave(project);
+    const entry = await saveAutosaveHistory(project, 'keep-slot');
+    await saveAutosaveHistory(project, 'other');
+    await deleteAutosaveHistoryEntry(entry.historyId);
+    const history = await listAutosaveHistory();
+    expect(history.map((h) => h.label)).not.toContain('keep-slot');
+    expect((await loadAutosave())?.project.pages[0].id).toBe('page-1');
   });
 });
