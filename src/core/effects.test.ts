@@ -42,6 +42,17 @@ describe('effectLines', () => {
     }
   });
 
+  it('varies line length and width widely (hand-drawn jitter)', () => {
+    const lines = effectLines({ ...base, density: 80, lineWidth: 2 });
+    const lengths = lines.map(l => Math.hypot(l.x2 - l.x1, l.y2 - l.y1));
+    const widths = lines.map(l => l.width);
+    expect(Math.max(...lengths) / Math.min(...lengths)).toBeGreaterThan(2);
+    expect(Math.max(...widths) / Math.min(...widths)).toBeGreaterThan(3);
+    const speed = effectLines({ ...base, kind: 'speed', density: 80, lineWidth: 2 });
+    const sl = speed.map(l => Math.hypot(l.x2 - l.x1, l.y2 - l.y1));
+    expect(Math.max(...sl) / Math.min(...sl)).toBeGreaterThan(3);
+  });
+
   it('clamps density to a sane range', () => {
     expect(effectLines({ ...base, density: 10000 })).toHaveLength(240);
     expect(effectLines({ ...base, density: 1 })).toHaveLength(4);

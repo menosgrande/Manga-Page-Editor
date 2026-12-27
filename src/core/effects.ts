@@ -38,21 +38,24 @@ export function effectLines(effect: EffectItem): EffectLine[] {
     const rx = effect.width / 2;
     const ry = effect.height / 2;
     for (let i = 0; i < density; i++) {
-      const angle = (i / density) * Math.PI * 2 + (random() - 0.5) * (Math.PI * 2 / density) * 0.9;
+      // Clustered spacing: jitter wider than one slot leaves real gaps
+      // and bunches, the way hand-drawn lines gather instead of
+      // marching at equal angles (the computed look).
+      const angle = (i / density) * Math.PI * 2 + (random() - 0.5) * (Math.PI * 2 / density) * 2.2;
       const ux = Math.cos(angle);
       const uy = Math.sin(angle);
       // Ellipse radius in this direction; lines start at the clear
       // center's edge (with jitter) and run past the box edge, where
       // the panel/rect clip cuts them.
       const radius = 1 / Math.sqrt((ux * ux) / (rx * rx) + (uy * uy) / (ry * ry));
-      const inner = radius * innerRatio * (0.82 + random() * 0.36);
-      const outer = radius * (1.02 + random() * 0.3);
+      const inner = radius * innerRatio * (0.72 + random() * 0.68);
+      const outer = radius * (0.78 + random() * 0.55);
       lines.push({
         x1: cx + ux * inner,
         y1: cy + uy * inner,
         x2: cx + ux * outer,
         y2: cy + uy * outer,
-        width: baseWidth * (0.4 + random() * 0.85),
+        width: baseWidth * (random() < 0.12 ? 1.1 + random() * 0.9 : 0.25 + random() * 0.75),
       });
     }
     return lines;
@@ -68,8 +71,8 @@ export function effectLines(effect: EffectItem): EffectLine[] {
   const halfAlong = (Math.abs(ux) * effect.width + Math.abs(uy) * effect.height) / 2;
   const halfAcross = (Math.abs(px) * effect.width + Math.abs(py) * effect.height) / 2;
   for (let i = 0; i < density; i++) {
-    const across = -halfAcross + (2 * halfAcross * (i + random() * 0.8)) / density;
-    const length = halfAlong * 2 * (0.35 + random() * 0.65);
+    const across = -halfAcross + (2 * halfAcross * (i + (random() - 0.5) * 2.4)) / density;
+    const length = halfAlong * 2 * (0.16 + random() * 0.84);
     const startAlong = -halfAlong + random() * Math.max(0, halfAlong * 2 - length);
     const sx = cx + px * across + ux * startAlong;
     const sy = cy + py * across + uy * startAlong;
@@ -78,7 +81,7 @@ export function effectLines(effect: EffectItem): EffectLine[] {
       y1: sy,
       x2: sx + ux * length,
       y2: sy + uy * length,
-      width: baseWidth * (0.5 + random() * 1.2),
+      width: baseWidth * (random() < 0.12 ? 1.2 + random() * 1.0 : 0.3 + random() * 0.8),
     });
   }
   return lines;
