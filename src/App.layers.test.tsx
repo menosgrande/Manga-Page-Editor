@@ -127,7 +127,7 @@ describe('layers', () => {
       svg?.dispatchEvent(pointer('pointerup', 500, 560));
     });
     const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('350');
+    expect(inputs[0]?.value).toBe('346');
     await click(rowButton(itemRows(el)[0], '解除'));
     await act(async () => {
       bubbleGroups(el)[0].dispatchEvent(pointer('pointerdown', 400, 500));
@@ -139,7 +139,7 @@ describe('layers', () => {
       svg?.dispatchEvent(pointer('pointerup', 500, 560));
     });
     const inputsAfter = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
-    expect(inputsAfter[0]?.value).toBe('450');
+    expect(inputsAfter[0]?.value).toBe('446');
   });
 
   it('moves grouped bubbles together', async () => {
@@ -168,6 +168,6 @@ describe('layers', () => {
     const firstRow = itemRows(el)[1];
     await click(firstRow?.querySelector('.layer-name'));
     const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('310');
+    expect(inputs[0]?.value).toBe('306');
   });
 });

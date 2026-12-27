@@ -146,8 +146,8 @@ describe('bubbleTextBox', () => {
     expect(oval.x).toBeGreaterThan(rect.x);
     // Oval margin is the 0.95em base at the default 22px:
     // the generous white of a normal manga bubble.
-    expect(oval.x).toBeCloseTo(22 * 0.95, 5);
-    expect(oval.y).toBeCloseTo(22 * 0.95, 5);
+    expect(oval.x).toBeCloseTo(22 * 1.15, 5);
+    expect(oval.y).toBeCloseTo(22 * 1.15, 5);
   });
 
   it('treats only strokeWidth 0 as frameless, not a transparent fill alone', () => {
@@ -390,7 +390,7 @@ describe('uniform text margin', () => {
     const box = bubbleTextBox({ x: 0, y: 0, width: 250, height: 340, kind: 'oval', fontSize: 22 });
     expect(box.x).toBeCloseTo(box.y, 5);
     expect(250 - box.width).toBeCloseTo(340 - box.height, 5);
-    expect(box.x).toBeCloseTo(22 * 0.95, 5);
+    expect(box.x).toBeCloseTo(22 * 1.15, 5);
   });
 
   it('fit size is the text block plus the uniform margin', () => {

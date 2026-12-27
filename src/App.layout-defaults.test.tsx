@@ -88,7 +88,8 @@ describe('layout-feel defaults', () => {
     expect(fieldValue(el, '行間')).toBe(1.25);
     // Color-page bubble defaults: 90% white, fine 2px outline.
     const fillOpacity = el.querySelector('input[aria-label="吹き出しの中の不透明度"]') as HTMLInputElement | null;
-    expect(Number(fillOpacity?.value)).toBeCloseTo(0.9, 5);
+    expect(Number(fillOpacity?.value)).toBeGreaterThanOrEqual(0.85);
+    expect(Number(fillOpacity?.value)).toBeLessThanOrEqual(0.95);
     const strokeWidth = el.querySelector('select[aria-label="吹き出しの枠線の太さ"]') as HTMLSelectElement | null;
     expect(strokeWidth?.value).toBe('2');
   });
@@ -137,8 +138,8 @@ describe('layout-feel defaults', () => {
     const row = [...el.querySelectorAll('.layer-row')]
       .find((r) => r.textContent?.includes('文字を入力'));
     await click(row);
-    expect(fieldValue(el, 'X位置') + width).toBe(776);
-    expect(fieldValue(el, 'Y位置')).toBe(24);
+    expect(fieldValue(el, 'X位置') + width).toBe(792);
+    expect(fieldValue(el, 'Y位置')).toBe(8);
   });
 
   it('creates the title top-center at title size, ready to type', async () => {

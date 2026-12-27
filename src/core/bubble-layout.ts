@@ -21,8 +21,11 @@ export type PanelBounds = {
   height: number;
 };
 
-/** Gap kept between a placed bubble and the panel frame. */
-export const PANEL_EDGE_INSET = 8;
+/** Placed bubbles bleed slightly over the panel frame, the way a
+ * hand-lettered bubble is cut by the frame instead of floating
+ * inside it with a uniform gap (the main source of the pasted-on,
+ * artificial look measured against a finished page). */
+export const PANEL_EDGE_INSET = -8;
 
 /**
  * The part of a panel where a face most often sits: upper-middle.
@@ -247,12 +250,14 @@ export function snapBubbleToPanelEdges(
   inset = PANEL_EDGE_INSET,
 ): Bubble {
   let { x, y } = bubble;
-  if (Math.abs(x - (bounds.left + inset)) <= threshold) x = bounds.left + inset;
-  else if (Math.abs(x + bubble.width - (bounds.right - inset)) <= threshold) {
+  // Proximity is judged against the frame itself; the resting
+  // position bleeds over it by the inset.
+  if (Math.abs(x - bounds.left) <= threshold) x = bounds.left + inset;
+  else if (Math.abs(x + bubble.width - bounds.right) <= threshold) {
     x = bounds.right - inset - bubble.width;
   }
-  if (Math.abs(y - (bounds.top + inset)) <= threshold) y = bounds.top + inset;
-  else if (Math.abs(y + bubble.height - (bounds.bottom - inset)) <= threshold) {
+  if (Math.abs(y - bounds.top) <= threshold) y = bounds.top + inset;
+  else if (Math.abs(y + bubble.height - bounds.bottom) <= threshold) {
     y = bounds.bottom - inset - bubble.height;
   }
   const dx = x - bubble.x;

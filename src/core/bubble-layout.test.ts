@@ -24,8 +24,8 @@ function bubble(partial: Partial<Bubble> = {}): Bubble {
 describe('placeBubbleInPanel', () => {
   it('puts the first bubble in the top-right reading-order corner', () => {
     const placed = placeBubbleInPanel(bubble(), bounds, []);
-    expect(placed.x + placed.width).toBe(bounds.right - 8);
-    expect(placed.y).toBe(bounds.top + 8);
+    expect(placed.x + placed.width).toBe(bounds.right + 8);
+    expect(placed.y).toBe(bounds.top - 8);
     // Tail points diagonally inward (down-left), short of the center.
     expect(placed.tailX).toBeLessThan(placed.x + placed.width / 2);
     expect(placed.tailY).toBeGreaterThan(placed.y + placed.height / 2);
@@ -35,18 +35,18 @@ describe('placeBubbleInPanel', () => {
   it('puts the second bubble in the diagonal opposite corner', () => {
     const first = placeBubbleInPanel(bubble(), bounds, []);
     const second = placeBubbleInPanel(bubble({ id: 'b2' }), bounds, [first]);
-    expect(second.x).toBe(bounds.left + 8);
-    expect(second.y + second.height).toBe(bounds.bottom - 8);
+    expect(second.x).toBe(bounds.left - 8);
+    expect(second.y + second.height).toBe(bounds.bottom + 8);
     expect(second.tailX).toBeGreaterThan(second.x + second.width / 2);
     expect(second.tailY).toBeLessThan(second.y + second.height / 2);
   });
 
   it('starts a large bubble from the lower diagonal to leave the face area', () => {
     const placed = placeBubbleInPanel(bubble({ width: 180, height: 220 }), bounds, []);
-    expect(placed.x).toBe(bounds.left + 8);
-    expect(placed.y + placed.height).toBe(bounds.bottom - 8);
+    expect(placed.x).toBe(bounds.left - 8);
+    expect(placed.y + placed.height).toBe(bounds.bottom + 8);
     expect(bubbleFaceZoneCoverage(placed, bounds)).toBeLessThan(
-      bubbleFaceZoneCoverage({ x: 212, y: 8, width: 180, height: 220 }, bounds),
+      bubbleFaceZoneCoverage({ x: 228, y: -8, width: 180, height: 220 }, bounds),
     );
   });
 
@@ -66,10 +66,10 @@ describe('repositionBubblesInPanel', () => {
     const first = bubble({ x: 150, y: 70 });
     const second = bubble({ id: 'b2', x: 140, y: 90, text: '返事' });
     const [movedFirst, movedSecond] = repositionBubblesInPanel([first, second], bounds);
-    expect(movedFirst.x + movedFirst.width).toBe(bounds.right - 8);
-    expect(movedFirst.y).toBe(bounds.top + 8);
-    expect(movedSecond.x).toBe(bounds.left + 8);
-    expect(movedSecond.y + movedSecond.height).toBe(bounds.bottom - 8);
+    expect(movedFirst.x + movedFirst.width).toBe(bounds.right + 8);
+    expect(movedFirst.y).toBe(bounds.top - 8);
+    expect(movedSecond.x).toBe(bounds.left - 8);
+    expect(movedSecond.y + movedSecond.height).toBe(bounds.bottom + 8);
     expect(movedFirst.width).toBe(first.width);
     expect(movedSecond.height).toBe(second.height);
   });
@@ -87,8 +87,8 @@ describe('snapBubbleToPanelEdges', () => {
   it('snaps a near-edge bubble flush to the frame and carries the tail', () => {
     const near = bubble({ x: 268, y: 20, tailX: 300, tailY: 270 });
     const snapped = snapBubbleToPanelEdges(near, bounds);
-    expect(snapped.x + snapped.width).toBe(bounds.right - 8);
-    expect(snapped.y).toBe(bounds.top + 8);
+    expect(snapped.x + snapped.width).toBe(bounds.right + 8);
+    expect(snapped.y).toBe(bounds.top - 8);
     expect(snapped.tailX - near.tailX).toBe(snapped.x - near.x);
     expect(snapped.tailY - near.tailY).toBe(snapped.y - near.y);
   });
@@ -147,8 +147,8 @@ describe('centerBubbleInPanel', () => {
   });
   it('clamps a bubble larger than the panel inside the frame', () => {
     const placed = centerBubbleInPanel(bubble({ width: 500, height: 400 }), bounds, 0);
-    expect(placed.x).toBe(bounds.left + 8);
-    expect(placed.y).toBe(bounds.top + 8);
+    expect(placed.x).toBe(bounds.left - 8);
+    expect(placed.y).toBe(bounds.top - 8);
   });
 });
 

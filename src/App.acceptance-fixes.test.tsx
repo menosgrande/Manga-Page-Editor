@@ -162,8 +162,8 @@ describe('acceptance fixes 2026-12-11', () => {
       return (row?.querySelector('input') as HTMLInputElement | null)?.value;
     };
     // At least 48px of the bubble stays on the page on each axis.
-    expect(fieldValue('X位置')).toBe('-52');
-    expect(fieldValue('Y位置')).toBe('-76');
+    expect(fieldValue('X位置')).toBe('-61');
+    expect(fieldValue('Y位置')).toBe('-85');
     // Line spacing displays as 1.25, never 1.2499999…
     expect(fieldValue('行間')).toBe('1.25');
   });
