@@ -395,7 +395,7 @@ describe('bubble catalog', () => {
     // the hex shape choice selected.
     const width = Number(([...el.querySelectorAll('.inspector .field-row')].find((row) => row.querySelector('label')?.textContent === '幅')?.querySelector('input') as HTMLInputElement).value);
     // Diamond composition + uniform margin fit for the placeholder.
-    expect(width).toBe(177);
+    expect(width).toBe(193);
     const hexChoice = [...el.querySelectorAll('.inspector .bubble-choice')].find((b) => b.textContent?.includes('六角'));
     expect(hexChoice?.className).toContain('selected');
     expect(el.querySelector('input[aria-label="輪郭の揺れ"]')).toBeTruthy();

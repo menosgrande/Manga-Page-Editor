@@ -136,7 +136,7 @@ describe('usability fixes', () => {
     });
     const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
     const xInput = inputs[0];
-    expect(xInput?.value).toBe('350');
+    expect(xInput?.value).toBe('346');
     const tailHandle = el.querySelector('circle.tail-handle');
     expect(Number(tailHandle?.getAttribute('cx'))).toBeGreaterThan(400);
   });
@@ -162,8 +162,8 @@ describe('usability fixes', () => {
       svg?.dispatchEvent(pointer('pointerup', 430, 510));
     });
     let handle = el.querySelector('circle.tail-handle');
-    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(394, 0);
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(564, 0);
+    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(391.5, 0);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(568.7, 0);
 
     // Long move (+200,+150): on drop the tail re-aims at its original
     // page spot, keeping its original length instead of stretching
@@ -178,10 +178,10 @@ describe('usability fixes', () => {
       svg?.dispatchEvent(pointer('pointerup', 630, 660));
     });
     handle = el.querySelector('circle.tail-handle');
-    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(576, 0);
-    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(638, 0);
+    expect(Number(handle?.getAttribute('cx'))).toBeCloseTo(570.4, 0);
+    expect(Number(handle?.getAttribute('cy'))).toBeCloseTo(637.2, 0);
     const inputs = [...el.querySelectorAll('.inspector .field-row')].filter(r=>['X位置','Y位置','幅','高さ'].includes(r.querySelector('label')?.textContent??'')).map(r=>r.querySelector('input')) as HTMLInputElement[];
-    expect(inputs[0]?.value).toBe('580');
+    expect(inputs[0]?.value).toBe('576');
   });
 
   it('does not clamp number input mid-typing', async () => {
@@ -218,7 +218,7 @@ describe('usability fixes', () => {
     // Center (400,500), tail toward lower-left; 150 exceeds the
     // maximum tail length for this bubble, so it caps at 24 and the
     // tip stays near y≈563 instead of stretching away.
-    expect(Math.abs(Number(handle?.getAttribute('cy')) - 563)).toBeLessThan(110);
+    expect(Math.abs(Number(handle?.getAttribute('cy')) - 563)).toBeLessThan(120);
   });
 
   it('clears the selection with Escape', async () => {

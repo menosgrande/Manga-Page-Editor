@@ -379,7 +379,7 @@ export type BubbleTextBoxInput = { x: number; y: number; width: number; height: 
 export function bubbleTextMargin(input: { kind?: string; fill?: string; strokeWidth?: number; fontSize?: number }): { x: number; y: number } {
   const frameless = input.fill === 'none' && !(input.strokeWidth ?? 3);
   if (frameless) return { x: 9, y: 8 };
-  const base = Math.max(14, Math.min(44, (input.fontSize ?? 22) * 0.95));
+  const base = Math.max(16, Math.min(52, (input.fontSize ?? 22) * 1.15));
   if (input.kind === 'hex') return { x: base * 1.5, y: base * 0.9 };
   if (input.kind === 'shout') return { x: base * 1.15, y: base * 1.15 };
   if (input.kind === 'cloud') return { x: base * 0.9, y: base * 0.9 };
