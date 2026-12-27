@@ -207,6 +207,17 @@ export async function clearAutosave(slotId: string = DEFAULT_AUTOSAVE_SLOT): Pro
   }
 }
 
+export async function deleteAutosaveHistoryEntry(historyId: string): Promise<void> {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction(STORE_NAME, 'readwrite');
+    transaction.objectStore(STORE_NAME).delete(HISTORY_PREFIX + historyId);
+    await transactionComplete(transaction);
+  } finally {
+    database.close();
+  }
+}
+
 export async function clearAutosaveHistory(): Promise<void> {
   const entries = await readAllEntries();
   const database = await openDatabase();
