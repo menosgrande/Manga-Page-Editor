@@ -15,7 +15,7 @@ import { bubbleDialogueAdvice, panelDialogueLoad, suggestPanelAllocations } from
 import { PAGE_PRESETS, PAGE_SIZE_MAX, PAGE_SIZE_MIN, resizePageContents } from './core/page';
 import { alignSprite, applyFocal, clampPan, deriveFocal, containFit, coverFit, coversBounds, groundedPlacement, handlePositions, panelBounds, panelDisplayBounds, panelDisplayPolygon, pointInPlacement, remapImagesForPanelChange, remapImageToBounds, scaleFromHandle, placementForAsset, resolveImagePlacementTarget, zoomAtPoint, type HandleId, type SpritePosition } from './core/image-placement';
 import { clearAutosave, deleteAutosaveHistoryEntry, listAutosaveHistory, listAutosaveSlots, loadAutosave, saveAutosave, saveAutosaveHistory, type AutosaveHistoryEntry, type AutosaveRecord, type AutosaveSlotInfo } from './core/autosave';
-import { blobToDataUrl, EXTERNAL_API_VERSION, EXTERNAL_METHODS, externalError, externalSuccess, parseAllowedExternalOrigins, isExternalOriginAllowed, parseExportPngParams, parseExternalRequest, parseLoadProjectParams } from './core/external-api';
+import { blobToDataUrl, EXTERNAL_API_VERSION, EXTERNAL_METHODS, externalError, externalSuccess, parseAllowedExternalOrigins, isExternalOriginAllowed, parseExportPngParams, parseExternalRequest, parseLoadProjectParams, parseUrlProjectParams } from './core/external-api';
 import { PAGE_H, PAGE_W, uid, type Bubble, type EffectItem, type ImageAsset, type ImageItem, type PageData, type Panel, type PanelArea, type PanelBorderSettings, type PanelTopology, type Point, type Project } from './core/types';
 import { effectLines, EFFECT_LABELS } from './core/effects';
 import { createBlankPage, duplicatePage } from './core/pages';
@@ -204,17 +204,32 @@ function prepareProjectPages(p:Project):PageData[]{
 // runs. The published editor sets nothing and still opens blank; an
 // injected project goes through the same normalization as a loaded file,
 // and the previous autosave is left untouched until the user edits.
-function injectedInitialProject():Project|null{
+function injectedInitialProject():{project:Project|null;slotId:string|null;error:string|null}{
   try{
     const raw=(window as unknown as {__MPE_INITIAL_PROJECT__?:unknown}).__MPE_INITIAL_PROJECT__;
-    if(!raw)return null;
-    const p=normalizeProject(raw);
-    return {...p,pages:prepareProjectPages(p)};
-  }catch{return null;}
+    if(raw){
+      const p=normalizeProject(raw);
+      return {project:{...p,pages:prepareProjectPages(p)},slotId:null,error:null};
+    }
+  }catch{/* fall through to the URL parameter */}
+  // URL parameter injection (?mpeProject=<base64url JSON>&mpeSlot=<slot>):
+  // lands in its own autosave slot (never 'main'), so opening the link
+  // cannot overwrite the user's main autosave.
+  try{
+    const fromUrl=parseUrlProjectParams(window.location.search);
+    if(fromUrl){
+      const p=normalizeProject(fromUrl.project);
+      return {project:{...p,pages:prepareProjectPages(p)},slotId:fromUrl.slotId,error:null};
+    }
+  }catch(error){
+    return {project:null,slotId:null,error:error instanceof Error?error.message:'URLのプロジェクトを読み込めませんでした'};
+  }
+  return {project:null,slotId:null,error:null};
 }
 
 export default function App() {
-  const [initialProject] = useState<Project|null>(()=>injectedInitialProject());
+  const [initial] = useState(()=>injectedInitialProject());
+  const initialProject:Project|null = initial.error?null:initial.project;
   const [tool,setTool] = useState<Tool>('select');
   const [pages,setPages] = useState<PageData[]>(()=>initialProject?.pages ?? [initialPage]);
   const [currentPageId,setCurrentPageId] = useState(()=>initialProject?.pages[0].id ?? initialPage.id);
@@ -260,7 +275,7 @@ export default function App() {
   const [hasUserEdited,setHasUserEdited] = useState(false);
   // Which autosave slot edits go to. External injection switches this to
   // its own slot so it can never overwrite the user's main autosave.
-  const [autosaveSlotId,setAutosaveSlotId] = useState('main');
+  const [autosaveSlotId,setAutosaveSlotId] = useState(()=>initial.slotId??'main');
   const [autosaveSlots,setAutosaveSlots] = useState<AutosaveSlotInfo[]>([]);
   const [autosaveHistory,setAutosaveHistory] = useState<AutosaveHistoryEntry[]>([]);
   const [newSlotName,setNewSlotName] = useState('');
@@ -279,7 +294,7 @@ export default function App() {
   const [splitStart,setSplitStart] = useState<Point|null>(null);
   const [snapGuides,setSnapGuides] = useState<SnapGuide[]>([]);
   const [splitEnd,setSplitEnd] = useState<Point|null>(null);
-  const [notice,setNotice] = useState(()=>initialProject?'作成済みテストページを読み込みました':'準備完了');
+  const [notice,setNotice] = useState(()=>initial.error??(initialProject?(initial.slotId?`URLのプロジェクトを読み込みました（保存先スロット：${initial.slotId}）`:'作成済みテストページを読み込みました'):'準備完了'));
   const svgRef = useRef<SVGSVGElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const replaceModeRef = useRef<'frame'|'keepRect'>('frame');
